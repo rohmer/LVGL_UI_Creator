@@ -55,6 +55,7 @@ static inline void lv_obj_set_flag(lv_obj_t* o, lv_obj_flag_t f, bool value) { i
 #if LV_COLOR_DEPTH != 32
 #error LVGL 8.3 runtime images require LV_COLOR_DEPTH 32
 #endif
+#define lv_event_get_current_target_obj(event) ((lv_obj_t *)lv_event_get_current_target(event))
 typedef int lv_bar_orientation_t;
 typedef int lv_slider_orientation_t;
 static inline int lv_bar_get_orientation(lv_obj_t*) { return 0; }

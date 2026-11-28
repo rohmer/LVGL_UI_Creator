@@ -7,6 +7,7 @@
 #include <Serialization/ImageAsset.h>
 #include <Serialization/Style.h>
 #include <Serialization/Area.h>
+#include <Serialization/AdvancedControls.h>
 #include <set>
 
 namespace
@@ -51,6 +52,30 @@ namespace
         if (type == "textBox") CustomWidgets::Apply(object, {{"title", "Level"}, {"value", 65}, {"step", 5}});
         if (type == "layerView") CustomWidgets::Apply(object, {{"title", "Hierarchy"}, {"selected", 2}, {"indent", 20}});
         if (type == "qrcode") CodeWidgets::Apply(object, {{"size", 200}});
+#if LVSERIAL_USE_RADIO_GROUP
+        if (type == "radioGroup") AdvancedControls::Apply(object, {{"title", "Signals"}, {"horizontal", false}, {"selected", 1},
+            {"options", {{{"text", "Red"}, {"disabled", false}}, {{"text", "Green"}, {"disabled", false}}, {{"text", "Blue"}, {"disabled", true}}}}});
+#endif
+#if LVSERIAL_USE_CHECKBOX_BUTTON
+        if (type == "checkboxButton") AdvancedControls::Apply(object, {{"text", "Opt in"}, {"checked", true}, {"disabled", true}});
+#endif
+#if LVSERIAL_USE_LABELED_CHECKBOX
+        if (type == "labeledCheckbox") AdvancedControls::Apply(object, {{"text", "Breakfast"}, {"description", "Include breakfast with the room"}, {"checked", true}});
+#endif
+#if LVSERIAL_USE_DATE_PICKER
+        if (type == "datePicker") AdvancedControls::Apply(object, {{"date", "2028-02-29"}, {"minDate", "2028-02-01"}, {"maxDate", "2028-03-31"},
+            {"format", "dd/mm/yyyy"}, {"firstDay", 1}, {"placeholder", "Choose day"}});
+#endif
+#if LVSERIAL_USE_MENU
+        if (type == "menu") AdvancedControls::Apply(object, {{"title", "Tools"}, {"selected", 20}, {"items", {
+            {{"id", 10}, {"parent", 0}, {"text", "Options"}, {"disabled", false}},
+            {{"id", 20}, {"parent", 10}, {"text", "General"}, {"disabled", false}},
+            {{"id", 30}, {"parent", 10}, {"text", "Unavailable"}, {"disabled", true}}}}});
+#endif
+        // These composites provide a checked-state border, so author the same
+        // state explicitly to verify state-specific style round-tripping too.
+        if (type == "checkboxButton" || type == "labeledCheckbox")
+            lv_obj_set_style_border_color(object, lv_color_hex(0x3172a4), LV_PART_MAIN | LV_STATE_CHECKED);
         lv_obj_update_layout(object);
     }
 }
@@ -69,6 +94,21 @@ TEST_CASE("Every registered object serializes and deserializes in JSON and Proto
 #if LVSERIAL_USE_ADVANCED_KEYBOARD
     ++expected;
 #endif
+#endif
+#if LVSERIAL_USE_RADIO_GROUP
+    ++expected;
+#endif
+#if LVSERIAL_USE_CHECKBOX_BUTTON
+    ++expected;
+#endif
+#if LVSERIAL_USE_LABELED_CHECKBOX
+    ++expected;
+#endif
+#if LVSERIAL_USE_DATE_PICKER
+    ++expected;
+#endif
+#if LVSERIAL_USE_MENU
+    ++expected;
 #endif
     CHECK(types.size() == expected);
     CHECK(std::set<std::string>(types.begin(), types.end()).size() == types.size());

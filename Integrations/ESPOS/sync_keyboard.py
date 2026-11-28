@@ -22,7 +22,7 @@ VERSION = 1
 HERE = Path(__file__).resolve().parent
 DEFAULT_WORKSPACE = HERE.parents[1]
 IGNORED_PARTS = {".git", ".vs", "__pycache__", "build", "bin", "obj", "node_modules"}
-TEXT_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".inc", ".py",
+TEXT_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".inc", ".py", ".csproj",
                  ".md", ".json", ".txt", ".cmake", ".yml", ".yaml", ".sh", ".ps1"}
 
 

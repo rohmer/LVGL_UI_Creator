@@ -13,6 +13,21 @@ static void Flush(lv_disp_drv_t* d,const lv_area_t*,lv_color_t*){lv_disp_flush_r
 #else
 static void Flush(lv_display_t* d,const lv_area_t*,uint8_t*){lv_display_flush_ready(d);}
 #endif
+void CheckEventTargetObjects() {
+    auto* parent = lv_obj_create(lv_screen_active());
+    auto* child = lv_obj_create(parent);
+    struct Targets { lv_obj_t* original = nullptr; lv_obj_t* current = nullptr; } targets;
+    lv_obj_add_flag(child, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_add_event_cb(parent, [](lv_event_t* event) {
+        auto* result = static_cast<Targets*>(lv_event_get_user_data(event));
+        result->original = lv_event_get_target_obj(event);
+        result->current = lv_event_get_current_target_obj(event);
+    }, LV_EVENT_VALUE_CHANGED, &targets);
+    lv_obj_send_event(child, LV_EVENT_VALUE_CHANGED, nullptr);
+    CHECK(targets.original == child);
+    CHECK(targets.current == parent);
+    lv_obj_delete(parent);
+}
 void CheckChartCursorCoordinates() {
     using Coordinate = decltype(lv_point_t{}.x);
     auto* chart = lv_chart_create(lv_screen_active());
@@ -99,6 +114,7 @@ int main(int argc,char** argv) {
     auto* display=lv_display_create(800,600);lv_display_set_flush_cb(display,Flush);
     lv_display_set_buffers(display,pixels,nullptr,sizeof pixels,LV_DISPLAY_RENDER_MODE_PARTIAL);
 #endif
+    CheckEventTargetObjects();
     CheckChartCursorCoordinates();
     auto* previous=lv_screen_active();char error[512];
     for(int iteration=0;iteration<10;++iteration) {

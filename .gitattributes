@@ -2,3 +2,6 @@
 * text=auto
 Packaging/*.sh text eol=lf
 Packaging/Linux/*.sh.in text eol=lf
+# Embedded modules and catalog-pinned licenses must keep identical checkout bytes.
+CodeGeneration/MicroPython/*.py text eol=lf
+UICreator/Fonts/builtin/*.txt text eol=lf

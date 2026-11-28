@@ -17,9 +17,13 @@ int main(int argc,char** argv) {
         lv_init();auto* display=lv_display_create(800,600);
         json records=json::array(),ids=json::object();int id=1;
         for(const auto& type:ObjectSerializer::SupportedTypes()) {
-            // The shared compatibility fixture must also compile on pre-9.6
-            // targets. Dedicated CodeWidgets fixtures cover the new encoders.
-            if(type=="barcode" || type=="qrcode" || type=="advancedKeyboard") continue;
+            // This fixture is shared by every supported LVGL backend. Keep
+            // 9.6-only widgets in their dedicated CodeWidgets, AdvancedKeyboard
+            // and AdvancedControls fixtures, which also exercise their native
+            // interaction, runtime and generated-C paths.
+            if(type=="barcode" || type=="qrcode" || type=="advancedKeyboard" ||
+               type=="radioGroup" || type=="checkboxButton" || type=="labeledCheckbox" ||
+               type=="datePicker" || type=="menu") continue;
             auto* object=ObjectSerializer::Create(type);if(!object)throw std::runtime_error("Cannot create "+type);
             lv_obj_set_size(object,180,100);lv_obj_set_pos(object,9,13);
             lv_obj_set_style_border_width(object,3,LV_PART_MAIN);
@@ -123,6 +127,20 @@ int main(int argc,char** argv) {
         bad=project;bad["screens"][0]["obj"][0]["par"]=100;reject(bad);
         bad=project;bad["activeScreen"]=100;reject(bad);
         bad=project;bad["screens"][0]["obj"].push_back({{"oid",9999},{"par",-1},{"base",json::object()},{"textarea",{{"inputMode","invalid"}}}});reject(bad);
+        // Excluding native composites from the shared positive fixture must not
+        // make an older target silently accept them in a real project.
+        for(const char* type:{"radioGroup","checkboxButton","labeledCheckbox","datePicker","menu"}) {
+            const json native={{"canvas",{{"width",320},{"height",240}}},
+                {"obj",json::array({{{"oid",1},{"par",-1},{"base",json::object()},{type,json::object()}}})}};
+            for(const char* target:{"9.5","9.3","9.2","9.1","8.3"}) {
+                CCodeGenerator incompatible;incompatible.SetTargetVersion(target);
+                const auto directory=std::filesystem::path(argv[1])/"unsupported-advanced"/target/type;
+                if(!incompatible.LoadProject(native) || incompatible.ExportProject(directory.u8string()) ||
+                   incompatible.GetLastError().find("requires the bundled LVGL 9.6 target")==std::string::npos ||
+                   std::filesystem::exists(directory))
+                    throw std::runtime_error(std::string("Target ")+target+" did not explicitly reject "+type);
+            }
+        }
         lv_display_delete(display);lv_deinit();return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

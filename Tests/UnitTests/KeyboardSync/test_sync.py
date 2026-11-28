@@ -122,6 +122,32 @@ class KeyboardSyncTests(unittest.TestCase):
         self.assertEqual(self.engine().plan()["differences"], [])
         self.assertEqual(self.engine(False).check_source()["status"], "in-sync")
 
+    def test_msbuild_project_line_endings_match_and_content_drift_is_detected(self):
+        project = b'<Project Sdk="Microsoft.NET.Sdk">\n</Project>\n'
+        self.put("creator", "core/Parity.csproj", project)
+        self.apply()
+        # A Windows Git checkout can convert project XML to CRLF. This is
+        # source text just like CMake/Python; its logical content is unchanged.
+        self.put("creator", "core/Parity.csproj", project.replace(b"\n", b"\r\n"))
+        self.assertEqual(self.engine(False).check_source()["status"], "in-sync")
+        self.assertEqual(self.engine().plan()["differences"], [])
+        self.put("espos", "Keyboard/AdvancedKeyboard/Parity.csproj", project.replace(b"\n", b"\r\n"))
+        self.assertEqual(self.engine().plan()["differences"], [])
+        changed = project.replace(b"Microsoft.NET.Sdk", b"Microsoft.NET.Sdk.WindowsDesktop")
+        self.put("creator", "core/Parity.csproj", changed)
+        self.assertEqual(self.engine(False).check_source()["status"], "drift")
+        self.assertTrue(self.engine().plan()["differences"])
+
+    def test_msbuild_project_push_writes_lf_without_changing_binary_assets(self):
+        project = b'<Project>\r\n  <PropertyGroup />\r\n</Project>\r\n'
+        model = b"NGTR\x00\xff\r\n\x01"
+        self.put("creator", "core/Parity.csproj", project)
+        self.put("creator", "core/model.ngtr", model)
+        self.apply()
+        self.assertEqual((self.peer / "Keyboard/AdvancedKeyboard/Parity.csproj").read_bytes(),
+                         project.replace(b"\r\n", b"\n"))
+        self.assertEqual((self.peer / "Keyboard/AdvancedKeyboard/model.ngtr").read_bytes(), model)
+
     def test_source_only_ci_detects_new_changed_removed_and_manifest(self):
         self.seed()
         self.assertEqual(self.engine(False).check_source()["status"], "in-sync")
