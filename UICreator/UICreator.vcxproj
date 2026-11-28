@@ -408,6 +408,10 @@
   </Target>
   <ItemGroup>
     <ClCompile Include="Imports\FigmaImportWindow.cpp" />
+    <ClCompile Include="Updates\UpdateService.cpp" />
+    <ClCompile Include="Updates\UpdateWindow.cpp" />
+    <ClInclude Include="Updates\UpdateService.h" />
+    <ClInclude Include="Updates\UpdateWindow.h" />
     <ClInclude Include="Imports\FigmaImportWindow.h" />
     <ClCompile Include="Imports\FigmaHttp.cpp" />
     <ClInclude Include="Imports\FigmaHttp.h" />

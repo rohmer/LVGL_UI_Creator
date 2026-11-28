@@ -3,6 +3,7 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <exception>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -75,8 +76,8 @@ std::string Absolute(const Url& previous, const std::string& location) {
     if(location.find(':') != std::string::npos) throw std::invalid_argument("Invalid HTTPS redirect.");
     return origin + path.substr(0, path.find_last_of('/') + 1) + location;
 }
-void Check(const std::atomic<bool>* cancel, Clock::time_point deadline) {
-    if(cancel && cancel->load()) throw std::runtime_error("Online Figma import cancelled.");
+void Check(const std::atomic<bool>* cancel, Clock::time_point deadline, bool streaming = false) {
+    if(cancel && cancel->load()) throw std::runtime_error(streaming ? "Download cancelled." : "Online Figma import cancelled.");
     if(Clock::now() >= deadline) throw std::runtime_error("The HTTPS request timed out. Try again.");
 }
 void Header(HttpResponse& response, const std::string& line) {
@@ -116,8 +117,8 @@ std::string Utf8(const std::wstring& value) {
         throw std::runtime_error("The server returned invalid HTTP headers.");
     return result;
 }
-HttpResponse Once(const HttpRequest& input, const Url& url, const std::string& token, const std::atomic<bool>* cancel, Clock::time_point deadline) {
-    Check(cancel, deadline);
+HttpResponse Once(const HttpRequest& input, const Url& url, const std::string& token, const std::atomic<bool>* cancel, Clock::time_point deadline, const BodySink* sink) {
+    Check(cancel, deadline, sink != nullptr);
     Internet session(WinHttpOpen(L"LVGL-UI-Creator/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     if(!session.value) NetworkError();
     Require(WinHttpSetTimeouts(session.value, 10000, 10000, 10000, 15000));
@@ -137,12 +138,13 @@ HttpResponse Once(const HttpRequest& input, const Url& url, const std::string& t
     if(!request.value) NetworkError();
     DWORD disabled = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
     Require(WinHttpSetOption(request.value, WINHTTP_OPTION_DISABLE_FEATURE, &disabled, sizeof disabled));
-    const auto headers = token.empty() ? std::wstring{} : L"X-Figma-Token: " + Wide(token) + L"\r\n";
+    auto headers = token.empty() ? std::wstring{} : L"X-Figma-Token: " + Wide(token) + L"\r\n";
+    for(const auto& header : input.headers) headers += Wide(header.first + ": " + header.second + "\r\n");
     Require(WinHttpSendRequest(request.value, headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(),
         static_cast<DWORD>(headers.size()), WINHTTP_NO_REQUEST_DATA, 0, 0, 0));
-    Check(cancel, deadline);
+    Check(cancel, deadline, sink != nullptr);
     Require(WinHttpReceiveResponse(request.value, nullptr));
-    Check(cancel, deadline);
+    Check(cancel, deadline, sink != nullptr);
     HttpResponse response;
     DWORD code = 0, size = sizeof code;
     Require(WinHttpQueryHeaders(request.value, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &code, &size, WINHTTP_NO_HEADER_INDEX));
@@ -160,16 +162,20 @@ HttpResponse Once(const HttpRequest& input, const Url& url, const std::string& t
         begin = end + 1;
     }
     if(Redirect(response.status)) return response;
+    if(sink && response.status != 200) return response;
     std::array<char, 32768> buffer;
+    size_t received = 0;
     for(;;) {
-        Check(cancel, deadline);
+        Check(cancel, deadline, sink != nullptr);
         DWORD read = 0;
         Require(WinHttpReadData(request.value, buffer.data(), static_cast<DWORD>(buffer.size()), &read));
         if(read == 0) break;
-        if(read > input.maxBytes - response.body.size()) throw std::runtime_error("The HTTPS response exceeds the import size limit.");
-        response.body.append(buffer.data(), read);
+        if(read > input.maxBytes - received) throw std::runtime_error(sink ? "The download exceeds its size limit." : "The HTTPS response exceeds the import size limit.");
+        if(sink) (*sink)(buffer.data(), read);
+        else response.body.append(buffer.data(), read);
+        received += read;
     }
-    Check(cancel, deadline);
+    Check(cancel, deadline, sink != nullptr);
     return response;
 }
 #else
@@ -220,6 +226,9 @@ struct Transfer {
     Clock::time_point deadline;
     size_t limit, headerBytes = 0;
     bool tooLarge = false, headersTooLarge = false, allocationFailed = false;
+    const BodySink* sink = nullptr;
+    size_t received = 0;
+    std::exception_ptr sinkError{};
 };
 bool Stopped(const Transfer& state) { return (state.cancel && state.cancel->load()) || Clock::now() >= state.deadline; }
 size_t Body(char* bytes, size_t size, size_t count, void* userdata) noexcept {
@@ -227,9 +236,14 @@ size_t Body(char* bytes, size_t size, size_t count, void* userdata) noexcept {
     if(size && count > std::numeric_limits<size_t>::max() / size) { state.tooLarge = true; return 0; }
     const auto length = size * count;
     if(Stopped(state)) return 0;
-    if(length > state.limit - state.response.body.size()) { state.tooLarge = true; return 0; }
-    try { state.response.body.append(bytes, length); }
-    catch(...) { state.allocationFailed = true; return 0; }
+    if(state.sink && state.response.status != 200) return 0;
+    if(length > state.limit - state.received) { state.tooLarge = true; return 0; }
+    try {
+        if(state.sink) (*state.sink)(bytes, length);
+        else state.response.body.append(bytes, length);
+        state.received += length;
+    }
+    catch(...) { if(state.sink) state.sinkError = std::current_exception(); else state.allocationFailed = true; return 0; }
     return length;
 }
 size_t Headers(char* bytes, size_t size, size_t count, void* userdata) noexcept {
@@ -242,14 +256,18 @@ size_t Headers(char* bytes, size_t size, size_t count, void* userdata) noexcept 
     try {
         const std::string line(bytes, length);
         // Proxy CONNECT and informational responses can precede the real one.
-        if(line.rfind("HTTP/", 0) == 0) state.response.headers.clear();
+        if(line.rfind("HTTP/", 0) == 0) {
+            state.response.headers.clear();
+            const auto space = line.find(' ');
+            state.response.status = space == std::string::npos ? 0 : std::stoi(line.substr(space + 1, 3));
+        }
         else Header(state.response, line);
     } catch(...) { state.allocationFailed = true; return 0; }
     return length;
 }
 int Progress(void* userdata, double, double, double, double) noexcept { return Stopped(*static_cast<Transfer*>(userdata)) ? 1 : 0; }
-HttpResponse Once(const HttpRequest& input, const Url&, const std::string& token, const std::atomic<bool>* cancel, Clock::time_point deadline) {
-    Check(cancel, deadline);
+HttpResponse Once(const HttpRequest& input, const Url&, const std::string& token, const std::atomic<bool>* cancel, Clock::time_point deadline, const BodySink* sink) {
+    Check(cancel, deadline, sink != nullptr);
     auto& library = CurlLibrary::Get();
     const auto release = [&](CURL* handle) { library.cleanup(handle); };
     std::unique_ptr<CURL, decltype(release)> curl(library.init(), release);
@@ -260,7 +278,13 @@ HttpResponse Once(const HttpRequest& input, const Url&, const std::string& token
         headers.reset(library.append(nullptr, ("X-Figma-Token: " + token).c_str()));
         if(!headers) throw std::runtime_error("Could not create the Figma authentication header.");
     }
+    for(const auto& header : input.headers) {
+        auto* list = library.append(headers.get(), (header.first + ": " + header.second).c_str());
+        if(!list) throw std::runtime_error("Could not create the HTTPS request headers.");
+        headers.release(); headers.reset(list);
+    }
     Transfer state{{}, cancel, deadline, input.maxBytes};
+    state.sink = sink;
     const auto set = [&](CURLoption option, auto value) {
         if(library.option(curl.get(), option, value) != CURLE_OK) throw std::runtime_error("The installed libcurl cannot configure a secure HTTPS request.");
     };
@@ -285,11 +309,12 @@ HttpResponse Once(const HttpRequest& input, const Url&, const std::string& token
     set(CURLOPT_PROGRESSFUNCTION, &Progress);
     set(CURLOPT_PROGRESSDATA, &state);
     const auto result = library.perform(curl.get());
-    Check(cancel, deadline);
-    if(state.tooLarge) throw std::runtime_error("The HTTPS response exceeds the import size limit.");
+    Check(cancel, deadline, sink != nullptr);
+    if(state.sinkError) std::rethrow_exception(state.sinkError);
+    if(state.tooLarge) throw std::runtime_error(sink ? "The download exceeds its size limit." : "The HTTPS response exceeds the import size limit.");
     if(state.headersTooLarge) throw std::runtime_error("The HTTPS response headers are too large.");
     if(state.allocationFailed) throw std::runtime_error("Not enough memory to receive the HTTPS response.");
-    if(result != CURLE_OK) throw std::runtime_error("HTTPS connection failed. Check the network, proxy settings, system clock and trusted certificates.");
+    if(result != CURLE_OK && !(sink && state.response.status && state.response.status != 200)) throw std::runtime_error("HTTPS connection failed. Check the network, proxy settings, system clock and trusted certificates.");
     long code = 0;
     if(library.info(curl.get(), CURLINFO_RESPONSE_CODE, &code) != CURLE_OK) throw std::runtime_error("Could not read the HTTPS response status.");
     state.response.status = static_cast<int>(code);
@@ -297,8 +322,19 @@ HttpResponse Once(const HttpRequest& input, const Url&, const std::string& token
 }
 #endif
 }
-HttpResponse Get(const HttpRequest& request, const std::atomic<bool>* cancel) {
-    if(request.maxBytes == 0 || request.maxBytes > MaximumBody) throw std::invalid_argument("Invalid HTTPS response size limit.");
+namespace {
+HttpResponse Perform(const HttpRequest& request, const BodySink* sink, const std::atomic<bool>* cancel) {
+    constexpr uint64_t MaximumDownload = uint64_t(2) * 1024 * 1024 * 1024;
+    if(request.maxBytes == 0 || request.maxBytes > (sink ? MaximumDownload : MaximumBody)) throw std::invalid_argument("Invalid HTTPS response size limit.");
+    if(request.timeoutSeconds == 0 || request.timeoutSeconds > 1800) throw std::invalid_argument("Invalid HTTPS request timeout.");
+    if(sink && !request.token.empty()) throw std::invalid_argument("Downloads cannot include Figma credentials.");
+    for(const auto& header : request.headers) {
+        if(header.first.empty() || header.first.size() > 128 || header.second.size() > 4096) throw std::invalid_argument("Invalid HTTPS request header.");
+        for(const unsigned char c : header.first) if(!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-' || (c >= '0' && c <= '9'))) throw std::invalid_argument("Invalid HTTPS request header.");
+        for(const unsigned char c : header.second) if(c < 32 || c >= 127) throw std::invalid_argument("Invalid HTTPS request header.");
+        const auto name = Lower(header.first);
+        if(name == "authorization" || name == "cookie" || name == "host" || name == "x-figma-token") throw std::invalid_argument("Credential headers cannot be forwarded through HTTPS redirects.");
+    }
     if(request.token.size() > 4096) throw std::invalid_argument("The Figma access token is too long.");
     for(const unsigned char character : request.token)
         if(character <= 32 || character >= 127) throw std::invalid_argument("The Figma access token must not contain whitespace or control characters.");
@@ -307,17 +343,24 @@ HttpResponse Get(const HttpRequest& request, const std::atomic<bool>* cancel) {
     auto token = parsed.host == "api.figma.com" ? request.token : std::string{};
     // current.url is deliberately retained as-is so signed CDN query strings
     // are never decoded/re-encoded by the importer.
-    const auto deadline = Clock::now() + std::chrono::seconds(60);
+    const auto deadline = Clock::now() + std::chrono::seconds(request.timeoutSeconds);
     for(unsigned redirects = 0;; ++redirects) {
-        Check(cancel, deadline);
-        auto response = Once(current, parsed, token, cancel, deadline);
+        Check(cancel, deadline, sink != nullptr);
+        auto response = Once(current, parsed, token, cancel, deadline, sink);
         if(!Redirect(response.status)) return response;
-        if(redirects >= 3) throw std::runtime_error("The server returned too many HTTPS redirects.");
+        if(redirects >= (sink ? 5u : 3u)) throw std::runtime_error("The server returned too many HTTPS redirects.");
         const auto location = response.headers.find("location");
         if(location == response.headers.end()) throw std::runtime_error("The server returned a redirect without a destination.");
         current.url = Absolute(parsed, location->second);
         parsed = ParseUrl(current.url);
+        if(request.allowRedirect && !request.allowRedirect(current.url)) throw std::runtime_error("The server redirected to an unsupported download host.");
         if(parsed.host != "api.figma.com") token.clear();
     }
+}
+}
+HttpResponse Get(const HttpRequest& request, const std::atomic<bool>* cancel) { return Perform(request, nullptr, cancel); }
+HttpResponse Stream(const HttpRequest& request, const BodySink& sink, const std::atomic<bool>* cancel) {
+    if(!sink) throw std::invalid_argument("A download destination is required.");
+    return Perform(request, &sink, cancel);
 }
 }

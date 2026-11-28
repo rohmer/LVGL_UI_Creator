@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+<title>Check for Update</title>
+<g stroke-linecap="round" stroke-linejoin="round">
+  <polyline points="25,10 21,5 13,4 6,9 4,17 8,24" fill="none" stroke="#D6E5F5" stroke-width="1.8"/>
+  <polyline points="20,10 26,11 27,5" fill="none" stroke="#45D6B3" stroke-width="1.8"/>
+  <path d="M17 12L17 25" fill="none" stroke="#45D6B3" stroke-width="2"/>
+  <polyline points="12,20 17,25 22,20" fill="none" stroke="#45D6B3" stroke-width="2"/>
+  <polyline points="10,27 10,29 25,29 25,27" fill="none" stroke="#8FA8C4" stroke-width="1.8"/>
+</g>
+</svg>

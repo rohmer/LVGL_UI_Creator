@@ -43,6 +43,7 @@ constexpr Entry entries[]={
     {"Debug","Performance dashboard...","performance"},{"Debug","Validate screen...","validate-screen"},
     {"Debug","Debug current screen","debug-screen"},{"Debug","Stop debug viewer","debug-stop"},
     {"Help","Welcome and examples...","welcome"},{"Help","Keyboard shortcuts","shortcuts"},
+    {"Help","Check for Update","check-update"},
     {"Help","Diagnostics report","diagnostics"},{"Help","About LVGL UI Creator","about"}
 };
 constexpr const char* menuNames[]={"File","Edit","View","Assets","Language Models","Export","Debug","Help"};

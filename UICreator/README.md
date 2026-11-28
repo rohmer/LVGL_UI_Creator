@@ -29,13 +29,26 @@ The menu bar groups commands by task:
 | Language Models | Generate, load or compare models in the playground |
 | Export | Protobuf, LVGL source, firmware projects and build/flash/serial tools |
 | Debug | Run/Design, validation and standalone viewer |
-| Help | Welcome and examples, keyboard shortcuts, diagnostics and About |
+| Help | Welcome and examples, keyboard shortcuts, Check for Update, diagnostics and About |
 
 Use Alt+F/E/V/A/L/X/D/H to open File/Edit/View/Assets/Language Models/Export/Debug/Help.
 Within a menu, Up/Down selects a command, Right opens a submenu, Left returns to
 its parent and Enter activates the selected command. Escape returns from a
 submenu first, then closes the top-level menu. **File > Save project…** opens
 the save dialog; Ctrl+S uses the same command.
+
+The app checks GitHub for updates in the background when it starts and opens
+the update window only when a newer stable release is available. Current
+versions and network errors do not interrupt startup.
+
+**Help > Check for Update** checks the latest stable release on GitHub. When a
+newer version is available, **Download release** saves the package for the
+running app's operating system and architecture (including x86 when running
+the 32-bit Windows app). Downloads default to your Downloads folder; **Choose
+folder...** changes the destination. The dialog shows progress, supports
+cancellation, and verifies the package's size and SHA256 before saving it.
+Use **Open download folder** when it finishes, then run the installer or unpack
+the archive. Existing downloads are preserved.
 
 **Debug > Debug current screen** (F5) opens the current design in the standalone Windows Protobuf display library. It writes a separate temporary Protobuf snapshot; saving the editor project is unnecessary. F5 again refreshes the same viewer. **Debug > Stop debug viewer** closes it. The simulator preview has no close button.
 

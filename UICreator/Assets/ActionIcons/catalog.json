@@ -894,6 +894,16 @@
       ],
       "primitives": 9,
       "svg": "svg/action.screen_home.svg"
+    },
+    {
+      "id": 87,
+      "key": "action.check_update",
+      "name": "Check for Update",
+      "aliases": [
+        "check-update"
+      ],
+      "primitives": 13,
+      "svg": "svg/action.check_update.svg"
     }
   ]
 }

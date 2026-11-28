@@ -1068,5 +1068,18 @@
       ["polyline",[[11,13],[11,20],[21,20],[21,13]],"accent",1.8],
       ["rect",14,16,4,4,0.5,"none","blue",1.6]
     ]
+  },
+  {
+    "id": 87,
+    "key": "action.check_update",
+    "name": "Check for Update",
+    "aliases": ["check-update"],
+    "commands": [
+      ["polyline",[[25,10],[21,5],[13,4],[6,9],[4,17],[8,24]],"primary",1.8],
+      ["polyline",[[20,10],[26,11],[27,5]],"accent",1.8],
+      ["line",17,12,17,25,"accent",2],
+      ["polyline",[[12,20],[17,25],[22,20]],"accent",2],
+      ["polyline",[[10,27],[10,29],[25,29],[25,27]],"muted",1.8]
+    ]
   }
 ]

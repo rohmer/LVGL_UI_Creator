@@ -22,6 +22,18 @@ if(MSVC)
     target_compile_options(UICreatorConverter PRIVATE /utf-8)
 endif()
 if(BUILD_TESTING)
+    add_executable(UICreatorUpdateServiceTests
+        "${PROJECT_SOURCE_DIR}/Tests/Integration/Updates/UpdateService.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Updates/UpdateService.cpp")
+    target_compile_features(UICreatorUpdateServiceTests PRIVATE cxx_std_17)
+    if(MSVC)
+        target_compile_options(UICreatorUpdateServiceTests PRIVATE /utf-8)
+    endif()
+    foreach(update_case versions releases malformed check downloads failures)
+        add_test(NAME "UICreatorUpdates-${update_case}" COMMAND UICreatorUpdateServiceTests
+            "${update_case}" "${PROJECT_BINARY_DIR}/update-tests/${update_case}")
+        set_tests_properties("UICreatorUpdates-${update_case}" PROPERTIES TIMEOUT 30 LABELS "unit;updates")
+    endforeach()
     set(keyboard_parent_emulator_settings "")
     if(CMAKE_CROSSCOMPILING_EMULATOR)
         set(keyboard_parent_emulator_settings "${PROJECT_BINARY_DIR}/keyboard-fixtures/parent-emulator.cmake")
@@ -210,6 +222,7 @@ if(BUILD_TESTING AND UICREATOR_USE_LVGL9)
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/ObjectIcons.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/HierarchyIcons.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/MenuToolbarIcons.cpp"
+        "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/Updates.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/ThemeGallery.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/Variables.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/PolishCore.cpp"
@@ -248,6 +261,9 @@ if(BUILD_TESTING AND UICREATOR_USE_LVGL9)
     add_test(NAME UICreatorObjectIcons COMMAND UICreatorEditorTests --object-icons "${PROJECT_BINARY_DIR}/object-icon-tests")
     add_test(NAME UICreatorHierarchyIcons COMMAND UICreatorEditorTests --hierarchy-icons "${PROJECT_BINARY_DIR}/hierarchy-icon-tests")
     add_test(NAME UICreatorMenuToolbarIcons COMMAND UICreatorEditorTests --menu-toolbar-icons "${PROJECT_BINARY_DIR}/menu-toolbar-icon-tests")
+    add_test(NAME UICreatorUpdatesEditor COMMAND UICreatorEditorTests --updates "${PROJECT_BINARY_DIR}/update-editor-tests")
+    set_tests_properties(UICreatorUpdatesEditor PROPERTIES
+        ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software" TIMEOUT 45 LABELS "functional;editor;updates")
     add_test(NAME UICreatorThemeGallery COMMAND UICreatorEditorTests --theme-gallery "${PROJECT_BINARY_DIR}/theme-gallery-tests")
     add_test(NAME UICreatorVariablesEditor COMMAND UICreatorEditorTests --variables "${PROJECT_BINARY_DIR}/variables-editor-tests")
     set_tests_properties(UICreatorVariablesEditor PROPERTIES

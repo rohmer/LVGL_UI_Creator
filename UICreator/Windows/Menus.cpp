@@ -125,6 +125,7 @@ std::vector<UI::MenuItem> UI::MenuItems(const std::string& name) const
         add("Debug current screen", "debug-screen", "F5", !fileDialog); add("Stop debug viewer", "debug-stop", "", DebugRunning());
     } else if (name == "Help") {
         add("Welcome and examples...", "welcome"); add("Keyboard shortcuts", "shortcuts");
+        add("Check for Update", "check-update");
         separator(); add("Diagnostics report", "diagnostics"); add("About LVGL UI Creator", "about");
     }
     return items;

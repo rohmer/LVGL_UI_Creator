@@ -21,6 +21,7 @@
 #include "ObjectIcons.h"
 #include "HierarchyIcons.h"
 #include "MenuToolbarIcons.h"
+#include "Updates.h"
 #include "ThemeGallery.h"
 #include "Variables.h"
 #include "../Figma/FigmaEditor.h"
@@ -376,6 +377,7 @@ int main(int argc, char* argv[])
         if((argc==2||argc==3)&&std::string(argv[1])=="--object-icons") {CheckObjectIcons(editor,simulator,argc==3?std::filesystem::u8path(argv[2]):std::filesystem::path{});return 0;}
         if((argc==2||argc==3)&&std::string(argv[1])=="--hierarchy-icons") {CheckHierarchyIcons(editor,simulator,argc==3?std::filesystem::u8path(argv[2]):std::filesystem::path{});return 0;}
         if(argc==3&&std::string(argv[1])=="--menu-toolbar-icons") {CheckMenuToolbarIcons(editor,simulator,std::filesystem::u8path(argv[2]));return 0;}
+        if(argc==3&&std::string(argv[1])=="--updates") {CheckUpdatesEditor(editor,simulator,std::filesystem::u8path(argv[2]));return 0;}
         if(argc==3&&std::string(argv[1])=="--theme-gallery") {CheckThemeGallery(editor,simulator,std::filesystem::u8path(argv[2]));return 0;}
         if(argc==3&&std::string(argv[1])=="--variables") {CheckVariablesEditor(editor,simulator,std::filesystem::u8path(argv[2]));return 0;}
         if(argc==2&&std::string(argv[1])=="--polish-core") {CheckPolishCore(editor,simulator);return 0;}

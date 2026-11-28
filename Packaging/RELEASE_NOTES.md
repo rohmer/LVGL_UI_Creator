@@ -1,63 +1,41 @@
-# LVGL UI Creator 0.9.4
+# LVGL UI Creator 0.9.5
 
-## New advanced widgets
+## Update checks
 
-The Advanced Widgets palette now includes five native LVGL controls inspired by
-the [jQuery UI examples](https://jqueryui.com/):
+- **Help > Check for Update** appears immediately after Keyboard Shortcuts.
+  It checks the latest stable release in the project's GitHub repository and
+  shows the new version, release notes, and matching download.
+- The app also checks in the background when it starts. The update window opens
+  only when a newer stable release exists. Current versions, unavailable
+  releases, and network errors keep startup quiet.
+- **Download release** selects the package for the running app's operating
+  system and architecture. Windows x86 apps select the 32-bit installer even
+  when running on 64-bit Windows. Linux uses the portable archive; macOS uses
+  the Intel or Apple Silicon archive.
+- Downloads show progress and support cancellation and destination selection.
+  They stream directly to disk and verify the package size and SHA256 before
+  saving the completed file. Existing downloads are preserved.
+- A startup result is reused when opening the dialog. Manual checks take
+  precedence, retry makes a fresh request, and shutdown cancels pending work.
+- The new Help command uses a matching vector icon and remains available in
+  command search.
 
-- **Radio Group:** named options, exclusive selection, disabled options, and
-  horizontal or vertical layout.
-- **Checkbox:** a themed checkbox button with editable text and checked/disabled
-  state.
-- **Checkbox nested in Label:** a clickable label/card with a checkbox and
-  optional wrapping description.
-- **Date Picker:** a compact date display with an on-demand calendar, three
-  display formats, date limits, all seven first-weekday options, leap-date
-  validation, keyboard focus and popup dismissal.
-- **Menu:** nested items with stable IDs, disabled branches, Back navigation,
-  and keyboard navigation.
+## Packages and validation
 
-Each control has a matching palette/Hierarchy icon and editable inspector
-properties. Property changes support undo/redo. F6 interactions preserve the
-authored defaults, and controls remain a single authored object in the
-Hierarchy. See [the advanced widget guide](https://github.com/rohmer/LVGL_UI_Creator/blob/0.9.4/UICreator/AdvancedWidgets.md).
+Application, installer, package, companion-tool and runtime SDK metadata use
+**0.9.5**. Packages cover Windows x64/x86, Linux x64/Raspberry Pi ARM64, and
+Intel/Apple Silicon macOS, together with the existing device SDKs and Windows
+Corpus Workbench/Keyboard Simulator archives.
 
-## Exports, runtime and bindings
-
-- New controls persist through project JSON, Protobuf and Creator XML.
-- Selected options, selected menu items, checkbox values and ISO date strings
-  support typed two-way variable bindings.
-- Invalid dates and unavailable selections are rejected before changing bound
-  variables, application storage or history.
-- C exports use the same small native helpers as the loader and enable only
-  controls present in the project. Native controls require the bundled LVGL 9.6
-  target.
-- MicroPython exports include equivalent interactive controls using the upstream
-  LVGL binding. Calendar popups fit small displays and retain callback/map
-  storage correctly across garbage collection.
-- Device source profiles select only required LVGL primitives. Date Picker can
-  compile its button matrix without enabling the built-in keyboard. Menu uses
-  buttons, labels and flex layout without LVGL's deprecated menu API.
-- New native helper code uses dedicated LVGL 9.6 flag setters and avoids the
-  compiler warnings found during Windows/Linux validation.
-
-## Packages
-
-Application versions, installer versions, filenames and SDK metadata now use
-**0.9.4** consistently. The release includes Windows x64/x86 installers and
-portable archives, Linux x64/Raspberry Pi ARM64 DEB/TGZ packages, Intel/Apple
-Silicon macOS archives, Windows Corpus Workbench/Keyboard Simulator companion
-archives, and refreshed ESP32, Arduino, Pico/Pico 2, Linux and Windows SDKs.
-
-The existing project-level Advanced Keyboard remains configured through
-**Project → Properties → Object**. Shared keyboard code, tools and models remain
-pinned to the AdvancedKeyboard dependency. Keyboard-only profiles retain their
-minimal feature selection; the full source toolkits include an advanced-controls
-example.
+Update-service tests cover semantic versions, all six platform/architecture
+combinations, missing or malformed release metadata, rate limits, checksums,
+file preservation, cancellation, and partial-download cleanup. Editor tests
+exercise manual and startup checks, cached results, retry, download progress,
+keyboard focus restoration, and close/reopen lifetimes.
 
 macOS archives are cross-built and ad-hoc signed. macOS execution/notarization,
 physical board testing and a separate 32-bit Windows operating system are not
 part of the packaging checks. ARM64 desktop execution checks use QEMU.
 
-Every published package has a SHA256 sidecar. The release manifests and
+Each published package has a SHA256 sidecar. Release manifests and
 `validation.json` record the source commit, artifact hashes and completed checks.

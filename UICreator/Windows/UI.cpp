@@ -18,6 +18,7 @@
 #include "../Interactions/InteractionEditor.h"
 #include "../Validation/ScreenValidation.h"
 #include "ProductWindows.h"
+#include "../Updates/UpdateWindow.h"
 #include "../Utils/EditorControls.h"
 #include "../Utils/EditorTextInput.h"
 #include "../Utils/EditorIcons.h"
@@ -166,6 +167,7 @@ namespace
 
 UI::~UI()
 {
+    AppUpdateWindow::Close();
     FigmaImportWindow::Close();
     toolBar->CancelVariableConnection();
     CloseMenu();
@@ -594,6 +596,7 @@ bool UI::Redo() {
     catch(const std::exception& e){std::cerr<<"Redo: "<<e.what()<<'\n';return false;}
 }
 bool UI::HandleShortcut(int key,bool control,bool shift,bool alt) {
+    if (AppUpdateWindow::ActiveWindow()) return AppUpdateWindow::HandleKey(key) || control || alt || key == SDLK_F5 || key == SDLK_F6;
     if (toolBar->VariableDialogOpen()) {
         if (key == SDLK_ESCAPE && !control && !alt) { toolBar->CancelVariableConnection(); return true; }
         return false;
@@ -798,6 +801,7 @@ void UI::MenuAction(const std::string& action)
     else if (action == "welcome") ProductWindows::Welcome(recentProjects, [this](std::string next){ MenuAction(next); });
     else if (action.rfind("template:", 0) == 0) toolTray->CreateBootstrapTemplate(action.substr(9));
     else if (action == "shortcuts") ProductWindows::Shortcuts();
+    else if (action == "check-update") AppUpdateWindow::Open(propertyWindow->GetKBGroup());
     else if (action == "diagnostics") ProductWindows::Diagnostics(ProjectDocument());
     else if (action == "preferences") ShowPreferences();
     else if (action == "apply-preferences" && preferenceFields.size() == 5)
@@ -1260,6 +1264,12 @@ void UI::FitCanvas()
 }
 bool UI::CanvasEvent(const SDL_Event &event)
 {
+    if (AppUpdateWindow::ActiveWindow()) {
+        if (event.type == SDL_EVENT_KEY_DOWN) return AppUpdateWindow::HandleKey(static_cast<int>(event.key.key));
+        if (event.type == SDL_EVENT_TEXT_INPUT || event.type == SDL_EVENT_TEXT_EDITING) return true;
+        if (event.type != SDL_EVENT_QUIT && event.type != SDL_EVENT_WINDOW_CLOSE_REQUESTED) return false;
+        AppUpdateWindow::Close();
+    }
     if(CommandPalette::HandleEvent(event))return true;
     if(!menuPopup&&!fileDialog&&!Running()&&PreviewProfiles::HandleEvent(event))return true;
     if (event.type == SDL_EVENT_KEY_DOWN) swallowMenuText = false;

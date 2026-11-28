@@ -805,6 +805,21 @@ static const Primitive actionGeometry86[] = {
     {Shape::Line, Tone::Accent, Tone::None, 1.8f, {21.0f, 20.0f, 21.0f, 13.0f, 0.0f, 0.0f}},
     {Shape::Rect, Tone::None, Tone::Blue, 1.6f, {14.0f, 16.0f, 4.0f, 4.0f, 0.5f, 0.0f}},
 };
+static const Primitive actionGeometry87[] = {
+    {Shape::Line, Tone::Primary, Tone::None, 1.8f, {25.0f, 10.0f, 21.0f, 5.0f, 0.0f, 0.0f}},
+    {Shape::Line, Tone::Primary, Tone::None, 1.8f, {21.0f, 5.0f, 13.0f, 4.0f, 0.0f, 0.0f}},
+    {Shape::Line, Tone::Primary, Tone::None, 1.8f, {13.0f, 4.0f, 6.0f, 9.0f, 0.0f, 0.0f}},
+    {Shape::Line, Tone::Primary, Tone::None, 1.8f, {6.0f, 9.0f, 4.0f, 17.0f, 0.0f, 0.0f}},
+    {Shape::Line, Tone::Primary, Tone::None, 1.8f, {4.0f, 17.0f, 8.0f, 24.0f, 0.0f, 0.0f}},
+    {Shape::Line, Tone::Accent, Tone::None, 1.8f, {20.0f, 10.0f, 26.0f, 11.0f, 0.0f, 0.0f}},
+    {Shape::Line, Tone::Accent, Tone::None, 1.8f, {26.0f, 11.0f, 27.0f, 5.0f, 0.0f, 0.0f}},
+    {Shape::Line, Tone::Accent, Tone::None, 2.0f, {17.0f, 12.0f, 17.0f, 25.0f, 0.0f, 0.0f}},
+    {Shape::Line, Tone::Accent, Tone::None, 2.0f, {12.0f, 20.0f, 17.0f, 25.0f, 0.0f, 0.0f}},
+    {Shape::Line, Tone::Accent, Tone::None, 2.0f, {17.0f, 25.0f, 22.0f, 20.0f, 0.0f, 0.0f}},
+    {Shape::Line, Tone::Muted, Tone::None, 1.8f, {10.0f, 27.0f, 10.0f, 29.0f, 0.0f, 0.0f}},
+    {Shape::Line, Tone::Muted, Tone::None, 1.8f, {10.0f, 29.0f, 25.0f, 29.0f, 0.0f, 0.0f}},
+    {Shape::Line, Tone::Muted, Tone::None, 1.8f, {25.0f, 29.0f, 25.0f, 27.0f, 0.0f, 0.0f}},
+};
 static const Icon actionCatalog[] = {
     {"action.new", "New project", actionGeometry0, 9},
     {"action.open", "Open project", actionGeometry1, 10},
@@ -893,6 +908,7 @@ static const Icon actionCatalog[] = {
     {"action.distribute_menu", "Distribute objects", actionGeometry84, 6},
     {"action.view_menu", "View", actionGeometry85, 10},
     {"action.screen_home", "Start screen", actionGeometry86, 9},
+    {"action.check_update", "Check for Update", actionGeometry87, 13},
 };
 static const ActionBinding actionBindings[] = {
     {"new", 0},
@@ -992,6 +1008,7 @@ static const ActionBinding actionBindings[] = {
     {"submenu:Distribute", 84},
     {"menu:View", 85},
     {"screen-home", 86},
+    {"check-update", 87},
 };
 static const ActionPrefix actionPrefixes[] = {
     {"recent:", 82},

@@ -38,6 +38,7 @@ void usleep(__int64 usec)
 #include "lvgl/lvgl.h"
 #if LVGL_VERSION_MAJOR >= 9
 #include "Utils/SdlSimulator.h"
+#include "Updates/UpdateWindow.h"
 #else
 #include "lv_drivers/display/monitor.h"
 #include "lv_drivers/indev/mouse.h"
@@ -120,6 +121,7 @@ int main(int argc, char** argv)
         }
         return EXIT_SUCCESS;
     }
+    if (interactive) AppUpdateWindow::CheckOnStartup(lv_indev_get_group(simulator.GetKeyboard()));
     while (simulator.ProcessEvents())
     {
 

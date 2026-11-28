@@ -348,4 +348,11 @@
     <None Include="$(AdvancedKeyboardRoot)\models\bundled\README.md"><Filter>Keyboard Models</Filter></None>
     <None Include="$(AdvancedKeyboardRoot)\models\bundled\models\*.ngtr"><Filter>Keyboard Models</Filter></None>
   </ItemGroup>
+  <ItemGroup>
+    <Filter Include="Updates"><UniqueIdentifier>{84B73BD5-DC01-4CB0-991E-B5EB66F94B5C}</UniqueIdentifier></Filter>
+    <ClCompile Include="Updates\UpdateService.cpp"><Filter>Updates</Filter></ClCompile>
+    <ClCompile Include="Updates\UpdateWindow.cpp"><Filter>Updates</Filter></ClCompile>
+    <ClInclude Include="Updates\UpdateService.h"><Filter>Updates</Filter></ClInclude>
+    <ClInclude Include="Updates\UpdateWindow.h"><Filter>Updates</Filter></ClInclude>
+  </ItemGroup>
 </Project>
