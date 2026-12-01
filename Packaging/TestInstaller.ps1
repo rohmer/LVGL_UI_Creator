@@ -1,9 +1,12 @@
-param([Parameter(Mandatory=$true)][string]$Installer,[Parameter(Mandatory=$true)][string]$StageRoot,[string]$TestRoot='',[switch]$SmokeApplications,[ValidateSet('combined','x64','x86')][string]$Architecture='combined',[string]$PythonExecutable='')
+param([Parameter(Mandatory=$true)][string]$Installer,[Parameter(Mandatory=$true)][string]$StageRoot,[string]$TestRoot='',[switch]$SmokeApplications,[ValidateSet('combined','x64','x86')][string]$Architecture='combined',[string]$PythonExecutable='',[string]$PreviousCorpusWorkbenchInstaller='')
 $ErrorActionPreference='Stop'
 $repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 . (Join-Path $PSScriptRoot 'PeTools.ps1')
 . (Join-Path $PSScriptRoot 'CMakeTools.ps1')
 $Installer=[IO.Path]::GetFullPath($Installer);$StageRoot=[IO.Path]::GetFullPath($StageRoot)
+$producer=Get-Content -LiteralPath ($Installer+'.manifest.json') -Raw | ConvertFrom-Json
+if(!$producer.corpusWorkbench.automaticInstall){throw 'The installer producer must record mandatory automatic Corpus Workbench installation.'}
+$workbenchVersion=$producer.corpusWorkbench.version
 if(!$TestRoot){$TestRoot=Join-Path $repo ('build\windows-installer\smoke-'+[Guid]::NewGuid().ToString('N'))}
 $TestRoot=[IO.Path]::GetFullPath($TestRoot)
 if(!$TestRoot.StartsWith($repo+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Installer smoke-test directories must be inside this workspace.'}
@@ -11,6 +14,21 @@ if(Test-Path -LiteralPath $TestRoot){throw "Use a new empty test root: $TestRoot
 New-Item -ItemType Directory -Path $TestRoot | Out-Null
 $applicationResults=[Collections.Generic.List[object]]::new()
 $iconResults=[Collections.Generic.List[object]]::new()
+$workbenchResults=[Collections.Generic.List[object]]::new()
+function CheckWorkbench([string]$Directory){
+    $marker=Get-Content -LiteralPath (Join-Path $Directory 'install-mode.ini') -Raw
+    if($marker -notmatch '(?m)^Product=CorpusWorkbench\r?$' -or $marker -notmatch '(?m)^Isolated=1\r?$'){
+        throw 'The bundled Workbench must be installed in isolated mode during tests.'
+    }
+    $inventory=Get-Content -LiteralPath (Join-Path $Directory 'install-manifest.json') -Raw | ConvertFrom-Json
+    if($inventory.product -ne 'CorpusWorkbench' -or $inventory.version -ne $workbenchVersion -or !$inventory.selfContained -or $inventory.runtimeIdentifier -ne 'win-x64' -or !@($inventory.files).Count){throw 'The parent installed the wrong or incomplete Corpus Workbench payload.'}
+    foreach($entry in $inventory.files){
+        $path=[IO.Path]::GetFullPath((Join-Path $Directory $entry.path))
+        if(!$path.StartsWith($Directory+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Unsafe Workbench inventory path.'}
+        if(!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -ne $entry.bytes -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $entry.sha256){throw "Bundled Workbench file mismatch: $($entry.path)"}
+    }
+    return $inventory
+}
 function NativeArgument([string]$Value){
     # Windows argv quoting, including quotes and trailing directory separators.
     return '"'+[regex]::Replace([regex]::Replace($Value,'(\\*)"','$1$1\"'),'(\\+)$','$1$1')+'"'
@@ -183,12 +201,15 @@ function RegistrationSnapshot {
     $state=@{}
     foreach($view in @([Microsoft.Win32.RegistryView]::Registry32,[Microsoft.Win32.RegistryView]::Registry64)){
         $hive=[Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::CurrentUser,$view)
-        try{foreach($application in @('LVGL UI Creator','LVGL UI Creator x64','LVGL UI Creator x86')){
+        try{foreach($application in @('LVGL UI Creator','LVGL UI Creator x64','LVGL UI Creator x86','CorpusWorkbench')){
             $item=$hive.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Uninstall\'+$application)
             try{if($item){foreach($name in $item.GetValueNames()){$state['reg/'+$view+'/'+$application+'/'+$name]=[string]$item.GetValue($name)}}}finally{if($item){$item.Dispose()}}
-        }}finally{$hive.Dispose()}
+        }
+        $item=$hive.OpenSubKey('Software\ESP-OS\CorpusWorkbench')
+        try{if($item){foreach($name in $item.GetValueNames()){$state['reg/'+$view+'/workbench/'+$name]=[string]$item.GetValue($name)}}}finally{if($item){$item.Dispose()}}
+        }finally{$hive.Dispose()}
     }
-    foreach($application in @('LVGL UI Creator','LVGL UI Creator x64','LVGL UI Creator x86')){
+    foreach($application in @('LVGL UI Creator','LVGL UI Creator x64','LVGL UI Creator x86','Corpus Workbench')){
         $shortcuts=Join-Path ([Environment]::GetFolderPath('Programs')) $application
         if(Test-Path -LiteralPath $shortcuts){foreach($file in Get-ChildItem -LiteralPath $shortcuts -File -Recurse){$state['shortcut/'+$file.FullName]=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash}}
     }
@@ -201,6 +222,12 @@ foreach($selection in $selections){
     $archArgument=if($Architecture -eq 'combined' -and $selection -ne 'default'){" /ARCH=$selection"}else{''}
     $process=Start-Process -FilePath $Installer -ArgumentList "/S /TESTMODE=1$archArgument /D=$destination" -WindowStyle Hidden -Wait -PassThru
     if($process.ExitCode){throw "Installer failed ($selection): $($process.ExitCode)"}
+    # This prefix did not exist before the parent ran. No separate Workbench
+    # installation step is allowed to mask a missing automatic dependency.
+    $workbenchDirectory=$destination+'-CorpusWorkbench'
+    $workbenchInventory=CheckWorkbench $workbenchDirectory
+    $workbenchUserFile=Join-Path $workbenchDirectory 'user-corpus-must-survive.txt'
+    [IO.File]::WriteAllText($workbenchUserFile,'Preserve shared corpus data.')
     $expected=if($selection -eq 'default'){if([Environment]::Is64BitOperatingSystem){'x64'}else{'x86'}}else{$selection}
     $manifest=Get-Content -LiteralPath (Join-Path $StageRoot "$expected/architecture-manifest.json") -Raw | ConvertFrom-Json
     $installed=Get-Content -LiteralPath (Join-Path $destination 'architecture-manifest.json') -Raw | ConvertFrom-Json
@@ -228,12 +255,40 @@ foreach($selection in $selections){
         if($LASTEXITCODE){throw "Installed $selection application/setup/uninstaller icon verification failed."}
         $iconResults.Add(@{architecture=$expected;report=$iconReport;passed=$true})
         SmokeInstalledApplications $destination $expected
+        $workbenchSmoke=Join-Path $TestRoot ('workbench-'+$selection+'.json')
+        SmokeProcess (Join-Path $workbenchDirectory 'CorpusWorkbench.exe') @('--smoke-test',$workbenchSmoke) $TestRoot ('corpus-workbench-'+$selection) 90
+        $workbenchReport=Get-Content -LiteralPath $workbenchSmoke -Raw | ConvertFrom-Json
+        if($workbenchReport.status -ne 'passed' -or @($workbenchReport.pages.PSObject.Properties).Count -ne 6 -or $workbenchReport.pointerBits -ne 64 -or !$workbenchReport.selfContained){throw 'The automatically installed Workbench did not open all six tool pages with its self-contained x64 runtime.'}
     }
     $userFile=Join-Path $destination 'user-project-must-survive.txt';[IO.File]::WriteAllText($userFile,'Preserve user files.')
+    # Fail the real child while a complete prior Creator is present. Verify all
+    # old owned files and ownership records, not only an unrelated sentinel.
+    $childMarker=Join-Path $workbenchDirectory 'install-mode.ini'
+    $childMarkerBytes=[IO.File]::ReadAllBytes($childMarker)
+    $creatorMarkerHash=(Get-FileHash -LiteralPath (Join-Path $destination 'installation.ini') -Algorithm SHA256).Hash
+    $creatorUninstallerHash=(Get-FileHash -LiteralPath (Join-Path $destination 'Uninstall.exe') -Algorithm SHA256).Hash
+    try{
+        [IO.File]::WriteAllText($childMarker,"[Installer]`r`nProduct=ForeignProduct`r`nIsolated=1`r`n")
+        $refusal=Start-Process -FilePath $Installer -ArgumentList "/S /TESTMODE=1$archArgument /D=$destination" -WindowStyle Hidden -Wait -PassThru
+        if($refusal.ExitCode -ne 5){throw "A refusing child did not stop the parent: $($refusal.ExitCode)"}
+        foreach($entry in $manifest.files.PSObject.Properties){if((Get-FileHash -LiteralPath (Join-Path $destination $entry.Name) -Algorithm SHA256).Hash -ne $entry.Value){throw "Child failure changed existing Creator file: $($entry.Name)"}}
+        if((Get-FileHash -LiteralPath (Join-Path $destination 'installation.ini') -Algorithm SHA256).Hash -ne $creatorMarkerHash -or (Get-FileHash -LiteralPath (Join-Path $destination 'Uninstall.exe') -Algorithm SHA256).Hash -ne $creatorUninstallerHash){throw 'Child failure changed the prior Creator ownership/uninstaller.'}
+    }finally{[IO.File]::WriteAllBytes($childMarker,$childMarkerBytes)}
+    if($PreviousCorpusWorkbenchInstaller){
+        # Seed the prior release over our owned isolated prefix; the parent must
+        # then update it, preserving unknown corpus files and Creator projects.
+        $previous=Start-Process -FilePath $PreviousCorpusWorkbenchInstaller -ArgumentList "/S /ISOLATED /D=$workbenchDirectory" -WindowStyle Hidden -Wait -PassThru
+        if($previous.ExitCode){throw "Prior Workbench fixture failed: $($previous.ExitCode)"}
+        $oldInventory=Get-Content -LiteralPath (Join-Path $workbenchDirectory 'install-manifest.json') -Raw | ConvertFrom-Json
+        if($oldInventory.version -eq $workbenchVersion){throw 'Use a different prior Workbench version for the update test.'}
+    }
+    $switch=if($selection -eq 'default'){if($expected -eq 'x64'){'x86'}else{'x64'}}else{$expected}
+    $upgradeArch=if($Architecture -eq 'combined'){" /ARCH=$switch"}else{''}
+    $upgrade=Start-Process -FilePath $Installer -ArgumentList "/S /TESTMODE=1$upgradeArch /D=$destination" -WindowStyle Hidden -Wait -PassThru
+    if($upgrade.ExitCode){throw "Parent upgrade failed: $($upgrade.ExitCode)"}
+    $null=CheckWorkbench $workbenchDirectory
+    if((Get-Content -LiteralPath $workbenchUserFile -Raw) -ne 'Preserve shared corpus data.'){throw 'Parent upgrade modified shared corpus data.'}
     if($selection -eq 'default'){
-        $switch=if($expected -eq 'x64'){'x86'}else{'x64'}
-        $upgrade=Start-Process -FilePath $Installer -ArgumentList "/S /TESTMODE=1 /ARCH=$switch /D=$destination" -WindowStyle Hidden -Wait -PassThru
-        if($upgrade.ExitCode){throw "Architecture switch failed: $($upgrade.ExitCode)"}
         $manifest=Get-Content -LiteralPath (Join-Path $StageRoot "$switch/architecture-manifest.json") -Raw | ConvertFrom-Json
         foreach($entry in $manifest.files.PSObject.Properties){if((Get-FileHash -LiteralPath (Join-Path $destination $entry.Name) -Algorithm SHA256).Hash -ne $entry.Value){throw "Architecture switch file mismatch: $($entry.Name)"}}
         foreach($entry in $installed.files.PSObject.Properties){if(!$manifest.files.PSObject.Properties[$entry.Name] -and (Test-Path -LiteralPath (Join-Path $destination $entry.Name))){throw "Architecture switch left an old file: $($entry.Name)"}}
@@ -246,9 +301,30 @@ foreach($selection in $selections){
     while((Test-Path -LiteralPath (Join-Path $destination 'installation.ini')) -and [DateTime]::UtcNow -lt $deadline){Start-Sleep -Milliseconds 100}
     if((Get-Content -LiteralPath $userFile -Raw) -ne 'Preserve user files.'){throw 'Uninstaller modified an unrelated user file.'}
     foreach($entry in $manifest.files.PSObject.Properties){if(Test-Path -LiteralPath (Join-Path $destination $entry.Name)){throw "Uninstaller left a packaged file: $($entry.Name)"}}
+    $null=CheckWorkbench $workbenchDirectory
+    if((Get-Content -LiteralPath $workbenchUserFile -Raw) -ne 'Preserve shared corpus data.'){throw 'Creator uninstall modified shared corpus data.'}
+    $workbenchResults.Add(@{selection=$selection;version=$workbenchVersion;files=@($workbenchInventory.files).Count;parentInstalled=$true;parentUpdated=$true;parentUninstallPreserved=$true;previousVersion=if($PreviousCorpusWorkbenchInstaller){$oldInventory.version}else{$null}})
+    # Cleanup only the isolated child after proving the parent left it intact.
+    $childUninstall=Start-Process -FilePath (Join-Path $workbenchDirectory 'Uninstall.exe') -ArgumentList "/S _?=$workbenchDirectory" -WindowStyle Hidden -Wait -PassThru
+    if($childUninstall.ExitCode){throw "Isolated Workbench cleanup failed: $($childUninstall.ExitCode)"}
     if((RegistrationSnapshot) -ne $before){throw 'Isolated installer test changed production registration or shortcuts.'}
     Write-Output "PASS: $selection selects $expected; all hashes match; uninstall preserves user files; registration untouched."
 }
+# A real child refusal must stop the parent before it removes the old Creator.
+# An unrelated file in an unowned child prefix provokes child exit 3 safely.
+$failedDestination=Join-Path $TestRoot 'dependency-failure'
+New-Item -ItemType Directory -Path $failedDestination,($failedDestination+'-CorpusWorkbench') | Out-Null
+$oldCreator=Join-Path $failedDestination 'keep-existing-creator.txt'
+[IO.File]::WriteAllText($oldCreator,'Existing Creator remains unchanged.')
+$foreign=Join-Path ($failedDestination+'-CorpusWorkbench') 'unrelated.txt'
+[IO.File]::WriteAllText($foreign,'Never remove unrelated files.')
+$failure=Start-Process -FilePath $Installer -ArgumentList "/S /TESTMODE=1 /D=$failedDestination" -WindowStyle Hidden -Wait -PassThru
+if($failure.ExitCode -ne 5){throw "A failing Workbench child did not fail the parent clearly: $($failure.ExitCode)"}
+if((Get-Content -LiteralPath $oldCreator -Raw) -ne 'Existing Creator remains unchanged.' -or (Get-Content -LiteralPath $foreign -Raw) -ne 'Never remove unrelated files.' -or @(Get-ChildItem -LiteralPath $failedDestination -Force).Count -ne 1){throw 'A failing dependency changed the prior Creator or foreign files.'}
+if((RegistrationSnapshot) -ne $before){throw 'Dependency failure changed production registration or shortcuts.'}
+$unsafeTest=Start-Process -FilePath $Installer -ArgumentList '/S /TESTMODE=1' -WindowStyle Hidden -Wait -PassThru
+if($unsafeTest.ExitCode -ne 2 -or (RegistrationSnapshot) -ne $before){throw 'Test mode did not reject its default production destination safely.'}
+@{version=1;passed=$true;corpusWorkbench=$workbenchResults.ToArray();dependencyFailurePreservedParent=$true;productionRegistrationUnchanged=$true} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $TestRoot 'dependency-installation.json') -Encoding UTF8
 if($Architecture -eq 'combined'){
     $invalid=Start-Process -FilePath $Installer -ArgumentList "/S /TESTMODE=1 /ARCH=invalid /D=$(Join-Path $TestRoot 'invalid')" -WindowStyle Hidden -Wait -PassThru
     if($invalid.ExitCode -ne 2){throw "Invalid architecture was accepted: $($invalid.ExitCode)"}

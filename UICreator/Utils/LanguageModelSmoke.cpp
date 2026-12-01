@@ -2,6 +2,7 @@
 #include <Generator.h>
 #include "../../3rdParty/JSON/json.hpp"
 #include <lv_advanced_keyboard_prediction.h>
+#include <SDL3/SDL.h>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -48,6 +49,9 @@ int RunLanguageModelSmoke(const std::filesystem::path& destination) {
         options.trieOutput = output / "model.ngtr";
         options.jsonOutput = output / "model.json";
         options.useWordList = false;
+        const auto* executableDirectory = SDL_GetBasePath();
+        Require(executableDirectory && *executableDirectory, "Cannot locate the installed language-model assets.");
+        options.offensiveWordListDirectory = fs::u8path(executableDirectory) / "language-models" / "offensive";
         options.useCache = false;
         options.lowMemory = false;
         options.workers = 1;
@@ -76,6 +80,7 @@ int RunLanguageModelSmoke(const std::filesystem::path& destination) {
         const nlohmann::json report = {
             {"status", "passed"}, {"pointerBits", sizeof(void*) * 8},
             {"trieBytes", generated.trieBytes}, {"language", options.language},
+            {"offensiveFiltering", options.removeOffensiveWords},
             {"prefixSuggestions", {"hello", "help"}}, {"contextSuggestion", "world"},
             {"autocorrection", "the"}, {"confidence", confidence}
         };

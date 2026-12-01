@@ -75,6 +75,10 @@ std::filesystem::path WordLists() {
     const auto* base = SDL_GetBasePath();
     return (base ? std::filesystem::u8path(base) : std::filesystem::current_path()) / "language-models" / "wordlists";
 }
+std::filesystem::path OffensiveWordLists() {
+    const auto* base = SDL_GetBasePath();
+    return (base ? std::filesystem::u8path(base) : std::filesystem::current_path()) / "language-models" / "offensive";
+}
 std::filesystem::path DefaultOutput() {
 #ifdef _WIN32
     PWSTR directory = nullptr;
@@ -217,6 +221,8 @@ LanguageModels::Options ReadOptions(Window* window) {
     const auto language = lv_dropdown_get_selected(window->fields.at("language"));
     options.language = languageIds[(std::min)(language, languageCount - 1)];
     options.wordListDirectory = WordLists();
+    options.removeOffensiveWords = Checked(window, "removeOffensiveWords");
+    options.offensiveWordListDirectory = OffensiveWordLists();
     const auto workers = Number(Text(window, "workers"), "Worker threads");
     if (!workers || workers > 1024) throw std::invalid_argument("Worker threads must be between 1 and 1024.");
     options.workers = static_cast<unsigned>(workers);
@@ -263,6 +269,7 @@ void SaveSettings(Window* window) {
     try {
         const auto format = lv_dropdown_get_selected(window->fields.at("format"));
         json settings = {{"version", 2}, {"recursive", Checked(window, "recursive")}, {"cache", Checked(window, "cache")},
+            {"removeOffensiveWords", Checked(window, "removeOffensiveWords")},
             {"trainingCache", Checked(window, "trainingCache")}, {"format", format == 0 ? "radix" : format == 1 ? "compact" : "legacy"},
             {"smoothing", lv_dropdown_get_selected(window->fields.at("smoothing")) == 0 ? "modified-kn" : "counts"},
             {"lowMemory", Checked(window, "lowMemory")}, {"language", languageIds[(std::min)(lv_dropdown_get_selected(window->fields.at("language")), languageCount - 1)]}};
@@ -280,7 +287,7 @@ void LoadSettings(Window* window) {
         if (version != 1 && version != 2) return;
         for (const auto* key : {"directories", "output", "maximumBytes", "unigrams", "bigrams", "trigrams", "workers", "memoryMiB", "profiles"})
             if (settings.contains(key) && settings.at(key).is_string()) lv_textarea_set_text(window->fields.at(key), settings.at(key).get_ref<const std::string&>().c_str());
-        for (const auto* key : {"recursive", "cache", "lowMemory", "trainingCache"}) if (settings.contains(key) && settings.at(key).is_boolean()) lv_obj_set_checked(window->fields.at(key), settings.at(key).get<bool>());
+        for (const auto* key : {"recursive", "cache", "lowMemory", "trainingCache", "removeOffensiveWords"}) if (settings.contains(key) && settings.at(key).is_boolean()) lv_obj_set_checked(window->fields.at(key), settings.at(key).get<bool>());
         // Version one always generated compact count models. Preserve that
         // choice while new sessions start with radix + counts prediction.
         const auto format = settings.value("format", version == 1 ? std::string("compact") : std::string("radix"));
@@ -506,6 +513,8 @@ void Open(PropertyWindow* properties) {
     Check(window, settings, "Reuse saved counts", true, "cache");
     Check(window, settings, "Reuse trained models", true, "trainingCache");
     Check(window, settings, "Keep counts on disk", true, "lowMemory");
+    Check(window, settings, "Remove offensive words", true, "removeOffensiveWords");
+    EditorStyle::Help(settings, "Exclude listed offensive words and phrases for the selected language from all n-gram orders. The curated lists are editable starter data and do not detect context.");
     EditorStyle::Help(settings, "Temporary counts use local application storage, including when the final trie is saved to a synced or network folder.");
     EditorStyle::Help(settings, "The RAM budget is shared by the worker pool. Additional sizes reuse counting and training, with the size added to each output filename. English, Spanish, French, German and Greek use bundled vocabulary filters. Other languages preserve Unicode words and combining marks; Mandarin counts Han characters. Blank count limits are automatic.");
     EditorStyle::Help(settings, "The radix size budget includes its lookup index. Compatibility formats keep their original trie-only byte budget.");

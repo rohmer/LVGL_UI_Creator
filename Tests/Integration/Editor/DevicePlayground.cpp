@@ -41,7 +41,7 @@ void CheckDevicePlayground(UI& editor,SdlSimulator& simulator){
     auto* simTitle=Label(lv_screen_active(),"Simulator [Size:320x240]");Require(simTitle,"Simulator missing");auto* surface=lv_obj_get_child(EditorWindow::Content(lv_obj_get_parent(lv_obj_get_parent(simTitle))),0);auto* keyboard=lv_obj_get_child(surface,1);Require(lv_advanced_keyboard_is_instance(keyboard),"Cannot create test keyboard");auto* properties=static_cast<ObjectUserData*>(lv_obj_get_user_data(keyboard))->toolTray->GetPropertyWindow();
     properties->Tries().ApplyDefault(keyboard);
     {std::ofstream corpus(work/"input.txt",std::ios::binary);corpus<<"hello world. hello world. hello there. help the hero. hello there.\n";}
-    LanguageModels::Options options;options.inputs={work/"input.txt"};options.trieOutput=work/"project-model.ngtr";options.maximumBytes.reset();options.useWordList=false;options.useCache=false;LanguageModels::Generate(options);
+    LanguageModels::Options options;options.removeOffensiveWords=false;options.inputs={work/"input.txt"};options.trieOutput=work/"project-model.ngtr";options.maximumBytes.reset();options.useWordList=false;options.useCache=false;LanguageModels::Generate(options);
     std::string projectModelId;
     {EditorEdit::Scope edit;projectModelId=properties->Tries().Import(options.trieOutput);}properties->SetSelectedObject(keyboard);const auto before=editor.ProjectDocument();
     editor.MenuAction("model-playground");auto* playground=ModelPlayground::ActiveWindow();Require(playground,"Playground menu did not open a native window");Require(Label(playground,"Model A")&&Label(playground,"Compare model B"),"Two model comparison panels missing");auto* sample=First(playground,&lv_textarea_class);Require(sample,"Playground sample text missing");

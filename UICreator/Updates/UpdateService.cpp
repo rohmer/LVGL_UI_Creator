@@ -31,7 +31,8 @@ constexpr const char* Repository = "https://github.com/rohmer/LVGL_UI_Creator";
 constexpr const char* Latest = "https://api.github.com/repos/rohmer/LVGL_UI_Creator/releases/latest";
 constexpr uint64_t MaximumDownload = uint64_t(2) * 1024 * 1024 * 1024;
 struct Version {
-    std::array<std::string, 3> numbers;
+    // A missing revision is zero: 0.9.6 and 0.9.6.0 have equal precedence.
+    std::array<std::string, 4> numbers{{"0", "0", "0", "0"}};
     std::vector<std::string> prerelease;
     std::string normalized;
 };
@@ -74,7 +75,7 @@ Version ParseVersion(const std::string& input) {
         value.resize(dash);
     }
     const auto parts = Split(value, '.');
-    if(parts.size() != 3) throw std::runtime_error("The release has an invalid version number.");
+    if(parts.size() != 3 && parts.size() != 4) throw std::runtime_error("The release has an invalid version number.");
     for(size_t i = 0; i < parts.size(); ++i) {
         if(!Digits(parts[i]) || (parts[i].size() > 1 && parts[i][0] == '0'))
             throw std::runtime_error("The release has an invalid version number.");
@@ -87,7 +88,7 @@ int CompareNumber(const std::string& a, const std::string& b) {
     return a == b ? 0 : a > b ? 1 : -1;
 }
 int Compare(const Version& a, const Version& b) {
-    for(size_t i = 0; i < 3; ++i) if(const auto order = CompareNumber(a.numbers[i], b.numbers[i])) return order;
+    for(size_t i = 0; i < a.numbers.size(); ++i) if(const auto order = CompareNumber(a.numbers[i], b.numbers[i])) return order;
     if(a.prerelease.empty() != b.prerelease.empty()) return a.prerelease.empty() ? 1 : -1;
     for(size_t i = 0; i < std::min(a.prerelease.size(), b.prerelease.size()); ++i) {
         const auto& left = a.prerelease[i]; const auto& right = b.prerelease[i];

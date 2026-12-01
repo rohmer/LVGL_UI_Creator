@@ -126,6 +126,8 @@ FigmaOnline::HttpResponse Response(int status, std::string body, std::map<std::s
 void Versions() {
     for (const auto& pair : std::vector<std::pair<std::string, std::string>>{
         {"0.9.5", "0.9.4"}, {"0.10.0", "0.9.99"}, {"1.0.0", "0.99.999"}, {"v1.2.3", "1.2.2"},
+        {"0.9.6.1", "0.9.6"}, {"0.9.6.10", "0.9.6.2"}, {"0.9.7", "0.9.6.999"},
+        {"v0.9.6.1", "0.9.6.0"}, {"0.9.6.1", "0.9.6.1-rc.9"}, {"0.9.6.1-rc.10", "0.9.6.1-rc.2"},
         {"1.2.3", "1.2.3-rc.9"}, {"1.2.3-rc.10", "1.2.3-rc.2"}, {"1.2.3-beta.2", "1.2.3-beta.1"},
         {"1.2.3-rc.1", "1.2.3-beta.11"}, {"1.2.3-beta", "1.2.3-alpha.99"}, {"1.2.3-alpha.beta", "1.2.3-alpha.1"}}) {
         CHECK(Updates::IsNewerVersion(pair.first, pair.second)); CHECK(!Updates::IsNewerVersion(pair.second, pair.first));
@@ -134,7 +136,11 @@ void Versions() {
         {"0.9.4", "0.9.4"}, {"v0.9.4", "0.9.4"}, {"1.2.3+build.99", "1.2.3+other.1"}, {"1.2.3-beta.2", "1.2.3-beta.2"}}) {
         CHECK(!Updates::IsNewerVersion(pair.first, pair.second)); CHECK(!Updates::IsNewerVersion(pair.second, pair.first));
     }
-    for (const auto* version : {"", "1", "1.2", "1.2.3.4", "01.2.3", "1.02.3", "1.2.03", "1.2.-3", "1.2.3-",
+    for(const auto& pair : std::vector<std::pair<std::string, std::string>>{
+        {"0.9.6", "0.9.6.0"}, {"0.9.6.1+build.2", "0.9.6.1+other.3"}, {"1.2.3-beta.2", "1.2.3.0-beta.2"}}) {
+        CHECK(!Updates::IsNewerVersion(pair.first, pair.second)); CHECK(!Updates::IsNewerVersion(pair.second, pair.first));
+    }
+    for (const auto* version : {"", "1", "1.2", "1.2.3.4.5", "1.2.3.04", "1.2.3.", "01.2.3", "1.02.3", "1.2.03", "1.2.-3", "1.2.3-",
         "1.2.3+", "1.2.3-alpha..beta", "1.2.3-01", "1.2.3+build..1", "release-1.2.3", "1.2.3\n", "1.2.3/evil"}) {
         CHECK(!Rejected([&] { Updates::IsNewerVersion(version, "0.9.4"); }).empty());
         CHECK(!Rejected([&] { Updates::IsNewerVersion("1.2.3", version); }).empty());
@@ -175,6 +181,11 @@ void Releases() {
     CHECK(Updates::ParseLatest(source.dump(), "0.10.0", Windows64).status == Updates::CheckStatus::UpToDate);
     auto prefixed = Release("0.9.5", "v0.9.5");
     CHECK(Parsed(prefixed).tag == "v0.9.5"); CHECK(Parsed(prefixed).version == "0.9.5");
+    auto revision = Release("0.9.6.1");
+    const auto revisionUpdate = Updates::ParseLatest(revision.dump(), "0.9.6", Windows64);
+    CHECK(revisionUpdate.status == Updates::CheckStatus::Available && revisionUpdate.release.hasAsset);
+    CHECK(revisionUpdate.release.asset.name == WindowsName("0.9.6.1"));
+    CHECK(Updates::ParseLatest(revision.dump(), "0.9.6.1", Windows64).status == Updates::CheckStatus::UpToDate);
     auto missing = source; missing["assets"] = json::array({Asset(WindowsName("0.9.5", "x86"))});
     const auto unavailable = Updates::ParseLatest(missing.dump(), "0.9.4", Windows64);
     CHECK(unavailable.status == Updates::CheckStatus::Available); CHECK(!unavailable.release.hasAsset);
@@ -241,6 +252,20 @@ void CheckWorkflow() {
 void Downloads(const fs::path& root) {
     fs::create_directories(root);
     const auto release = Parsed(SingleRelease());
+    {
+        // Installer-only patch releases have no uploaded checksum sidecars.
+        // GitHub's digest is sufficient and must not cause another HTTP GET.
+        auto metadata = Release("0.9.6.1");
+        metadata["assets"] = json::array({Asset(WindowsName("0.9.6.1"), "0.9.6.1", ABC, 3)});
+        const auto result = Updates::ParseLatest(metadata.dump(), "0.9.6", Windows64);
+        CHECK(result.status == Updates::CheckStatus::Available && result.release.hasAsset);
+        CHECK(result.release.asset.sha256 == ABC && result.release.checksumUrl.empty());
+        const auto directory = root / "revision-digest-only"; fs::create_directories(directory);
+        FakeServer server; ScopedServer scoped(server);
+        const auto saved = Updates::Download(result.release, directory);
+        CHECK(saved.filename().u8string() == WindowsName("0.9.6.1") && Read(saved) == "abc");
+        CHECK(server.gets.empty() && server.streams.size() == 1);
+    }
     {
         const auto directory = root / "success"; fs::create_directories(directory);
         FakeServer server; ScopedServer scoped(server);

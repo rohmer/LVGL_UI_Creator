@@ -103,6 +103,7 @@ void NfcProbe(lv_obj_t* field) {
         Check(bool(output), "Cannot write the NFC probe corpus");
     }
     LanguageModels::Options options;
+    options.removeOffensiveWords = false; // Preserve the authored suggestion fixture's vocabulary.
     options.inputs = {corpus}; options.language = "hi";
     options.trieOutput = fixture.directory / "model.ngtr";
     options.scratchDirectory = fixture.directory / "scratch";

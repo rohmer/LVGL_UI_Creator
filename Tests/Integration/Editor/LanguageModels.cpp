@@ -26,6 +26,12 @@ lv_obj_t* Field(lv_obj_t* parent, const char* caption) {
     Require(field && (lv_obj_has_class(field, &lv_textarea_class) || lv_obj_has_class(field, &lv_dropdown_class)), "Language model row does not contain an input");
     return field;
 }
+lv_obj_t* Checkbox(lv_obj_t* parent, const char* caption) {
+    if (lv_obj_has_class(parent, &lv_checkbox_class) && std::string(lv_checkbox_get_text(parent)) == caption) return parent;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(parent); ++i)
+        if (auto* found = Checkbox(lv_obj_get_child(parent, i), caption)) return found;
+    return nullptr;
+}
 void Text(lv_obj_t* parent, const char* caption, const std::string& value) { lv_textarea_set_text(Field(parent, caption), value.c_str()); }
 void Click(lv_obj_t* parent, const char* caption) {
     auto* title = Label(parent, caption); Require(title, "Language model action missing");
@@ -81,6 +87,8 @@ void CheckLanguageModelsEditor(UI& editor, SdlSimulator& simulator) {
     const auto before = editor.ProjectDocument();
     editor.MenuAction("language-model-generator");
     auto* window = LanguageModelWindow::ActiveWindow(); Require(window, "Generator menu action did not open the LVGL window");
+    auto* removeOffensive = Checkbox(window, "Remove offensive words");
+    Require(removeOffensive && lv_obj_is_checked(removeOffensive), "New generator did not enable offensive-word removal by default");
     Require(lv_dropdown_get_option_count(Field(window, "Corpus language")) == 12, "Corpus language choices differ from the C# generator");
     Require(lv_dropdown_get_option_count(Field(window, "Model format")) == 3 &&
         lv_dropdown_get_selected(Field(window, "Model format")) == 0 &&
@@ -110,6 +118,7 @@ void CheckLanguageModelsEditor(UI& editor, SdlSimulator& simulator) {
     Require(!LanguageModelWindow::Running(), "Invalid batch profile sizes started a generation job");
     Text(window, "Additional sizes (bytes)", "4096,8192"); Click(window, "Generate trie");
     Require(LanguageModelWindow::Running(), "Generate button did not start native background work");
+    Require(lv_obj_is_disabled(removeOffensive), "Offensive-word setting remained editable during generation");
     Wait(simulator);
     if (!fs::is_regular_file(work / "generated.ngtr") || !HasText(window, "Saved ")) {
         std::string labels; AppendLabels(window, labels);
@@ -138,6 +147,7 @@ void CheckLanguageModelsEditor(UI& editor, SdlSimulator& simulator) {
     Require(predictor && lv_advanced_keyboard_predictor_suggest_folded(predictor, "hel", 3, nullptr, 0, nullptr, 0, suggestions, 3) >= 1,
             "Imported generated model did not supply real suggestions");
     Click(window, "Load into project"); Require(editor.ProjectDocument() == imported, "Importing the same generated model duplicated or changed its project asset");
+    lv_obj_set_checked(removeOffensive, false);
     LanguageModelWindow::Close(); Require(!LanguageModelWindow::ActiveWindow(), "Completed generator window did not close");
     Require(fs::is_regular_file(session / "language-model-settings.json"), "Generator settings were not saved in the isolated session");
     Require(editor.Undo(), "Loading the generated model was not undoable");
@@ -145,6 +155,8 @@ void CheckLanguageModelsEditor(UI& editor, SdlSimulator& simulator) {
     Require(editor.Redo() && editor.ProjectDocument() == imported, "Redo did not restore the embedded generated model");
     keyboard = lv_obj_get_child(surface, 1); properties->SetSelectedObject(keyboard);
     editor.MenuAction("language-model-generator"); window = LanguageModelWindow::ActiveWindow();
+    removeOffensive = Checkbox(window, "Remove offensive words");
+    Require(removeOffensive && !lv_obj_is_checked(removeOffensive), "Disabled offensive-word filter was not saved and restored");
     Require(std::string(lv_textarea_get_text(Field(window, "Worker threads"))) == "2", "Generator settings did not reload");
     Require(std::string(lv_textarea_get_text(Field(window, "RAM budget (MiB)"))) == "512" &&
         std::string(lv_textarea_get_text(Field(window, "Additional sizes (bytes)"))) == "4096,8192" &&
@@ -169,6 +181,8 @@ void CheckLanguageModelsEditor(UI& editor, SdlSimulator& simulator) {
     Write(session / "language-model-settings.json", json{{"version", 1}, {"language", "fr"}, {"workers", "3"},
         {"maximumBytes", "16384"}, {"output", (work / "legacy-settings.ngtr").u8string()}}.dump());
     editor.MenuAction("language-model-generator"); window = LanguageModelWindow::ActiveWindow();
+    Require(Checkbox(window, "Remove offensive words") && lv_obj_is_checked(Checkbox(window, "Remove offensive words")),
+        "Older settings without an offensive-word option did not retain its checked default");
     Require(lv_dropdown_get_selected(Field(window, "Model format")) == 1 &&
         lv_dropdown_get_selected(Field(window, "Prediction scoring")) == 1 &&
         std::string(lv_textarea_get_text(Field(window, "Worker threads"))) == "3",
