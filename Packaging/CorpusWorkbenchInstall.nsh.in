@@ -1,0 +1,52 @@
+; Required dependency: no optional component or download is involved. This runs
+; before Creator's old installation is removed, so a child error preserves it.
+Var WorkbenchDirectory
+Section "-Install Corpus Workbench"
+    InitPluginsDir
+    SetOutPath "$PLUGINSDIR"
+    ClearErrors
+    ; The child is already a compressed installer; do not recompress its bytes.
+    SetCompress off
+    File /oname=CorpusWorkbench-setup.exe "@UICREATOR_WORKBENCH_INSTALLER@"
+    SetCompress auto
+    IfErrors workbench_launch_failed
+    StrCpy $WorkbenchDirectory "$LOCALAPPDATA\Programs\CorpusWorkbench"
+    ${If} $TestMode == "1"
+        ; Test only in an owned sibling prefix, never the user's shared install.
+        StrCpy $WorkbenchDirectory "$INSTDIR-CorpusWorkbench"
+    ${EndIf}
+    DetailPrint "Installing Corpus Workbench @UICREATOR_WORKBENCH_VERSION@..."
+    ClearErrors
+    ${If} $TestMode == "1"
+        ExecWait '$\"$PLUGINSDIR\CorpusWorkbench-setup.exe$\" /S /ISOLATED /D=$WorkbenchDirectory' $0
+    ${Else}
+        ExecWait '$\"$PLUGINSDIR\CorpusWorkbench-setup.exe$\" /S' $0
+    ${EndIf}
+    IfErrors workbench_launch_failed
+    StrCmp $0 "0" 0 workbench_child_failed
+    ClearErrors
+    ReadINIStr $0 "$WorkbenchDirectory\install-mode.ini" "Installer" "Product"
+    ReadINIStr $1 "$WorkbenchDirectory\install-mode.ini" "Installer" "Version"
+    ReadINIStr $2 "$WorkbenchDirectory\install-mode.ini" "Installer" "Isolated"
+    IfErrors workbench_incomplete
+    StrCmp $0 "CorpusWorkbench" 0 workbench_incomplete
+    StrCmp $1 "@UICREATOR_WORKBENCH_VERSION@" 0 workbench_incomplete
+    StrCmp $2 "$TestMode" 0 workbench_incomplete
+    IfFileExists "$WorkbenchDirectory\CorpusWorkbench.exe" 0 workbench_incomplete
+    IfFileExists "$WorkbenchDirectory\install-manifest.json" 0 workbench_incomplete
+    Goto workbench_done
+workbench_launch_failed:
+    StrCpy $0 "could not start the bundled installer"
+    Goto workbench_failed
+workbench_incomplete:
+    StrCpy $0 "did not produce a complete matching installation"
+    Goto workbench_failed
+workbench_child_failed:
+    StrCpy $0 "installer returned exit code $0"
+workbench_failed:
+    DetailPrint "Corpus Workbench $0. Creator was not replaced."
+    MessageBox MB_ICONSTOP "Corpus Workbench $0. LVGL UI Creator was not replaced. Close Corpus Workbench, check the destination, and run this installer again." /SD IDOK
+    SetErrorLevel 5
+    Quit
+workbench_done:
+SectionEnd

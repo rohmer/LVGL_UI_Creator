@@ -20,7 +20,7 @@ folders can be reused with `-X86BuildDirectory` and `-BuildRoot`.
 Create separate x64 and x86 installers with CMake's CPack NSIS generator:
 
 ```powershell
-./Packaging/BuildInstaller.ps1 -Architecture both -TestInstaller -SmokeApplications
+./Packaging/BuildInstaller.ps1 -Architecture both -CorpusWorkbenchInstaller 'C:\release\CorpusWorkbench-0.9.6.2-windows-x64-setup.exe' -TestInstaller -SmokeApplications
 ```
 
 NSIS must be installed or selected with `-NsisExecutable`. The backend verifies
@@ -28,12 +28,26 @@ each complete payload manifest and native architecture before packaging.
 `-Architecture both` (the default) writes two independent setup executables;
 `-Architecture x64` or `x86` builds just that installer and needs only its stage.
 Each package contains its matching editor, tools, runtime DLLs and device SDKs.
-There is no architecture selection page. The x64 installer requires 64-bit
-Windows; the x86 installer also runs on 32-bit Windows. Installation is per user,
+There is no architecture selection page. This release requires 64-bit Windows
+for the included Corpus Workbench, including with an x86 Creator payload.
+Installation is per user,
 requires no elevation and does not modify PATH. Separate architecture folders,
 Start menu entries and uninstall registrations allow the packages to coexist.
 Updating an architecture removes its previous exact package files and preserves
 user-created projects.
+
+Both Windows installer backends include the matching, self-contained Corpus
+Workbench setup. Packaging verifies its versioned x64 filename, executable header,
+checksum and producer manifest. Supply the setup plus its `.exe.sha256` and
+`.exe.manifest.json` sidecars using `-CorpusWorkbenchInstaller`; the CMake target
+uses `UICREATOR_CORPUS_WORKBENCH_INSTALLER`. CPack configuration also rejects a
+missing or mismatched child when invoked directly.
+
+Setup installs Workbench silently before replacing Creator. A failed child stops
+the parent with exit code 5 and leaves the existing Creator intact. Workbench is
+shared with ESP-OS in `%LOCALAPPDATA%\Programs\CorpusWorkbench`; its owned-file
+upgrade preserves unrelated corpus data. Creator uninstall leaves Workbench
+installed; it has a separate uninstall entry.
 
 The supported Windows baseline is Windows 10 or newer. The x86 editor, viewer,
 compiler, code generator, display SDK and native converter CLI are all
@@ -68,6 +82,11 @@ uses `Uninstall.exe /S`.
 installer, verifies every installed file hash, and tests uninstall and
 preservation of an unrelated user file. The internal `/TESTMODE=1` flag suppresses
 registration and shortcuts, and persists this isolation setting for uninstall.
+It also passes `/ISOLATED` and a separate owned prefix to Workbench. Test mode
+rejects the production Creator destination. Tests check clean parent-only child
+installation, exact child hashes, update, preservation after parent uninstall,
+and child failure before old Creator replacement. Supply an older setup through
+`-PreviousCorpusWorkbenchInstaller` to verify a real child version update.
 Smoke-test directories must be new directories inside the repository. The test
 checks both registry views and existing Start menu shortcuts remain unchanged.
 Use `BuildInstaller.ps1 -TestInstaller -SmokeApplications` for real release

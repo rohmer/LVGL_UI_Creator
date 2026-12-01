@@ -46,14 +46,14 @@ class CollectorTests(unittest.TestCase):
     def checksum(path):
         Path(str(path) + ".sha256").write_text(hashlib.sha256(path.read_bytes()).hexdigest() + "  " + path.name + "\n", encoding="ascii")
 
-    def corpus_installer(self, version="0.9.6.1"):
+    def corpus_installer(self, version="0.9.6.2"):
         path = self.work / "corpus" / f"CorpusWorkbench-{version}-windows-x64-setup.exe"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(self.windows_fixture(path.name))
         self.checksum(path)
         return path
 
-    def installer(self, platform, architecture, version="0.9.6.1"):
+    def installer(self, platform, architecture, version="0.9.6.2"):
         folder = self.windows if platform == "Windows" else self.linux
         name = (f"LVGL-UI-Creator-{version}-windows-{architecture}-setup.exe" if platform == "Windows" else
                 f"LVGL-UI-Creator-{version}-Linux-{architecture}.deb")
@@ -61,6 +61,15 @@ class CollectorTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(self.windows_fixture(name) if platform == "Windows" else ("verified fixture: " + name).encode("ascii"))
         self.checksum(path)
+        if platform == "Windows":
+            producer = dict(release=version, generator="CPack NSIS", architecture=architecture,
+                            installer=dict(file=path.name, bytes=path.stat().st_size,
+                                           sha256=hashlib.sha256(path.read_bytes()).hexdigest()),
+                            corpusWorkbench=dict(file=self.corpus.name, version=version,
+                                                 bytes=self.corpus.stat().st_size,
+                                                 sha256=hashlib.sha256(self.corpus.read_bytes()).hexdigest(),
+                                                 automaticInstall=True))
+            Path(str(path) + ".manifest.json").write_text(json.dumps(producer), encoding="utf-8")
         return path
 
     def run_collector(self, *extra):
@@ -77,15 +86,49 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual({item.name for item in self.output.iterdir()}, {source.name, self.corpus.name})
         self.assertEqual((self.output / source.name).read_bytes(), source.read_bytes())
         manifest = json.loads((self.metadata / "release.json").read_text())
-        self.assertEqual(manifest["version"], "0.9.6.1")
+        self.assertEqual(manifest["version"], "0.9.6.2")
         self.assertEqual(manifest["defaultWindowsArchitecture"], "x64")
         self.assertEqual([entry["file"] for entry in manifest["packages"]], [source.name, self.corpus.name])
-        self.assertEqual({item.name for item in self.metadata.iterdir()}, {"release.json", source.name + ".sha256", self.corpus.name + ".sha256"})
+        self.assertEqual({item.name for item in self.metadata.iterdir()}, {"release.json", source.name + ".sha256", source.name + ".manifest.json", self.corpus.name + ".sha256"})
         workbench = manifest["packages"][-1]
         self.assertEqual((workbench["product"], workbench["os"], workbench["architecture"]), ("CorpusWorkbench", "Windows", "x64"))
         self.assertEqual(workbench["bytes"], self.corpus.stat().st_size)
         self.assertEqual(workbench["sha256"], hashlib.sha256(self.corpus.read_bytes()).hexdigest())
         self.run_collector("--windows-packages", self.windows, "--windows-architectures", "x64")
+
+    def test_parent_without_automatic_child_proof_cannot_publish(self):
+        source = self.installer("Windows", "x64")
+        Path(str(source) + ".manifest.json").unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.run_collector("--windows-packages", self.windows, "--windows-architectures", "x64")
+        self.assertFalse(self.output.exists())
+
+    def test_mismatched_or_development_parent_proof_cannot_publish(self):
+        source = self.installer("Windows", "x64")
+        sidecar = Path(str(source) + ".manifest.json")
+        original = json.loads(sidecar.read_text())
+        mutations = [("corpusWorkbench", "automaticInstall", False),
+                     ("corpusWorkbench", "automaticInstall", "true"),
+                     ("corpusWorkbench", "sha256", "0" * 64),
+                     ("corpusWorkbench", "version", "0.9.6.1"),
+                     ("corpusWorkbench", "bytes", 1),
+                     ("corpusWorkbench", "file", "a-different-workbench.exe"),
+                     ("installer", "sha256", "0" * 64),
+                     ("installer", "bytes", 1),
+                     ("installer", "file", "a-development-setup.exe"),
+                     (None, "release", "0.9.6.1"),
+                     (None, "architecture", "test"),
+                     (None, "generator", "diagnostic NSIS"),
+                     (None, "development", True),
+                     (None, "sourceState", "dirty")]
+        for section, key, value in mutations:
+            with self.subTest(section=section, key=key, value=value):
+                producer = json.loads(json.dumps(original))
+                (producer[section] if section else producer)[key] = value
+                sidecar.write_text(json.dumps(producer))
+                with self.assertRaises(ValueError):
+                    self.run_collector("--windows-packages", self.windows, "--windows-architectures", "x64")
+                self.assertFalse(self.output.exists())
 
     def test_existing_two_platform_invocation_needs_only_four_installers(self):
         expected = {self.installer(platform, architecture).name for platform, architecture in
@@ -141,7 +184,7 @@ class CollectorTests(unittest.TestCase):
         self.installer("Windows", "x64")
         for extra in ((), ("--windows-packages", self.windows, "--windows-architectures", "arm64"),
                       ("--windows-packages", self.windows, "--windows-architectures", "x64,x64"),
-                      ("--windows-packages", self.windows, "--version", "0.9.6.1.2"),
+                      ("--windows-packages", self.windows, "--version", "0.9.6.2.2"),
                       ("--windows-packages", self.windows, "--metadata-output", self.output / "evidence")):
             with self.subTest(arguments=extra), self.assertRaises(SystemExit):
                 self.run_collector(*extra)
@@ -150,7 +193,7 @@ class CollectorTests(unittest.TestCase):
     def test_product_display_and_windows_resources_share_release_version(self):
         cmake = (ROOT / "CMakeLists.txt").read_text()
         version = re.search(r"project\(LVGL_UI_Creator VERSION ([0-9.]+)", cmake).group(1)
-        self.assertEqual(version, "0.9.6.1")
+        self.assertEqual(version, "0.9.6.2")
         self.assertIn('Version = "' + version + '"', (ROOT / "UICreator/Utils/ProductInfo.h").read_text())
         for name in ("UICreator.rc", "UICreatorViewer.rc"):
             resource = (ROOT / "Packaging" / name).read_text()

@@ -1,3 +1,20 @@
+# LVGL UI Creator 0.9.6.2
+
+## Automatic Corpus Workbench installation
+
+- The Windows setup now contains the matching self-contained Corpus Workbench
+  setup and installs it automatically, including during unattended installation.
+  No additional download or separate installer run is required.
+- Workbench is shared with ESP-OS at `%LOCALAPPDATA%\Programs\CorpusWorkbench`.
+  Creator updates preserve corpus files; removing Creator leaves Workbench
+  installed. Workbench has its own uninstall entry.
+- A Workbench installation failure stops setup before replacing Creator. Release
+  builds require a matching, checksum-verified child setup and producer manifest.
+- Windows releases require 64-bit Windows because Workbench is currently x64.
+  The optional x86 Creator payload remains usable on a 64-bit Windows host.
+- Installer checks cover isolated clean installation, updates, child failure,
+  shared-data preservation and parent uninstall without production settings changes.
+
 # LVGL UI Creator 0.9.6.1
 
 ## Trie filtering and installer-only release assets

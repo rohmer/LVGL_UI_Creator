@@ -37,6 +37,8 @@ Var OptionValue
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
+!include "@CPACK_UICREATOR_WORKBENCH_INCLUDE@"
+
 Section "-Prepare installation"
     IfFileExists "$INSTDIR\installation.ini" 0 preparation_done
     ReadINIStr $0 "$INSTDIR\installation.ini" "install" "architecture"
@@ -66,15 +68,34 @@ Function .onInit
     ${IfNot} ${Errors}
         ${If} $OptionValue == "1"
             StrCpy $TestMode "1"
-        ${EndIf}
-    ${EndIf}
-    !if "${ARCH}" == "x64"
-        ${IfNot} ${RunningX64}
-            MessageBox MB_ICONSTOP "This package requires 64-bit Windows. Download the x86 package for 32-bit Windows." /SD IDOK
+        ${Else}
+            MessageBox MB_ICONSTOP "Expected /TESTMODE=1." /SD IDOK
             SetErrorLevel 2
             Quit
         ${EndIf}
-    !endif
+    ${EndIf}
+    ${If} $TestMode == "1"
+        StrCmp $INSTDIR "$LOCALAPPDATA\Programs\@CPACK_PACKAGE_INSTALL_DIRECTORY@" unsafe_test_prefix
+        ; Win32 canonicalization also works when the destination does not exist.
+        System::Call 'kernel32::GetFullPathNameW(w "$INSTDIR", i ${NSIS_MAX_STRLEN}, w .r0, p 0) i .r1'
+        IntCmp $1 0 unsafe_test_prefix
+        IntCmp $1 ${NSIS_MAX_STRLEN} unsafe_test_prefix 0 unsafe_test_prefix
+        StrCmp $0 "$LOCALAPPDATA\Programs\@CPACK_PACKAGE_INSTALL_DIRECTORY@" unsafe_test_prefix
+        IfFileExists "$INSTDIR\installation.ini" 0 safe_test_prefix
+        ReadINIStr $0 "$INSTDIR\installation.ini" "install" "testMode"
+        StrCmp $0 "1" safe_test_prefix
+        unsafe_test_prefix:
+        MessageBox MB_ICONSTOP "Test mode requires a separate directory and cannot replace a production installation." /SD IDOK
+        SetErrorLevel 2
+        Quit
+        safe_test_prefix:
+    ${EndIf}
+    ; Workbench is currently Windows x64, including with an x86 Creator payload.
+    ${IfNot} ${RunningX64}
+        MessageBox MB_ICONSTOP "This release includes Corpus Workbench and requires 64-bit Windows." /SD IDOK
+        SetErrorLevel 2
+        Quit
+    ${EndIf}
 FunctionEnd
 
 Section "-Registration"
@@ -82,6 +103,7 @@ Section "-Registration"
     WriteINIStr "$INSTDIR\installation.ini" "install" "architecture" "${ARCH}"
     WriteINIStr "$INSTDIR\installation.ini" "install" "version" "@CPACK_PACKAGE_VERSION@"
     WriteINIStr "$INSTDIR\installation.ini" "install" "testMode" "$TestMode"
+    WriteINIStr "$INSTDIR\installation.ini" "install" "corpusWorkbench" "$WorkbenchDirectory"
     WriteUninstaller "$INSTDIR\@CPACK_NSIS_UNINSTALL_NAME@.exe"
     ${If} $TestMode != "1"
         WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "@CPACK_NSIS_DISPLAY_NAME@"
@@ -104,6 +126,7 @@ Function un.onInit
     ReadINIStr $TestMode "$INSTDIR\installation.ini" "install" "testMode"
 FunctionEnd
 Section "Uninstall"
+    ; Corpus Workbench is shared with ESP-OS. Uninstall it separately if desired.
 @CPACK_NSIS_DELETE_FILES@
 @CPACK_NSIS_DELETE_DIRECTORIES@
     Delete "$INSTDIR\installation.ini"

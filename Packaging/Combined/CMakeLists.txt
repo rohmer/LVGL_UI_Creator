@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(LVGLCombinedInstaller VERSION 0.9.6.1 LANGUAGES NONE)
+project(LVGLCombinedInstaller VERSION 0.9.6.2 LANGUAGES NONE)
 
 if(NOT WIN32)
     message(FATAL_ERROR "The combined Windows installer requires Windows and NSIS.")
@@ -16,6 +16,7 @@ if(RELEASE_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
 endif()
 get_filename_component(packaging "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 get_filename_component(repository "${packaging}/.." ABSOLUTE)
+include("${packaging}/CorpusWorkbench.cmake")
 file(READ "${STAGE_ROOT}/x64/architecture-manifest.json" manifest64)
 file(READ "${STAGE_ROOT}/x86/architecture-manifest.json" manifest86)
 

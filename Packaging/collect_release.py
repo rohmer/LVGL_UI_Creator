@@ -41,6 +41,24 @@ def validate_windows_installer(path: Path) -> None:
             raise ValueError(f"Installer has an invalid or unsupported PE header: {path}")
 
 
+def validate_parent_producer(path: Path, record: dict, corpus: dict, version: str) -> dict:
+    """A separate Workbench asset is insufficient: the parent must embed it."""
+    producer = json.loads(Path(str(path) + ".manifest.json").read_text(encoding="utf-8-sig"))
+    if (producer.get("release") != version or producer.get("generator") != "CPack NSIS"
+            or producer.get("architecture") != record["architecture"]
+            or producer.get("development", False) is not False
+            or producer.get("sourceState") not in (None, "clean")):
+        raise ValueError(f"Not a matching release producer manifest: {path}")
+    installer = producer.get("installer", {})
+    if any(installer.get(key) != record[key] for key in ("file", "bytes", "sha256")):
+        raise ValueError(f"Installer does not match its producer manifest: {path}")
+    child = producer.get("corpusWorkbench", {})
+    if (child.get("automaticInstall") is not True or child.get("version") != version
+            or any(child.get(key) != corpus[key] for key in ("file", "bytes", "sha256"))):
+        raise ValueError(f"Installer must automatically install the exact selected Corpus Workbench: {path}")
+    return child
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--windows-packages", type=Path)
@@ -56,7 +74,7 @@ def main(argv: list[str] | None = None) -> None:
                         help="Required matching CorpusWorkbench-VERSION-windows-x64-setup.exe (with adjacent .sha256)")
     parser.add_argument("--metadata-output", type=Path,
                         help="Checksum/manifest directory outside --output (default: sibling <output>-metadata)")
-    parser.add_argument("--version", default="0.9.6.1")
+    parser.add_argument("--version", default="0.9.6.2")
     args = parser.parse_args(argv)
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:\.\d+)?", args.version):
         parser.error("Version must contain three or four numeric components")
@@ -107,6 +125,12 @@ def main(argv: list[str] | None = None) -> None:
                                   "kind": kind, "file": filename,
                                   "bytes": source.stat().st_size, "sha256": digest}))
     manifest = {"version": args.version, "packages": [record for _, record in verified]}
+    corpus_record = next(record for _, record in verified if record["product"] == "CorpusWorkbench")
+    producers = []
+    for source, record in verified:
+        if record["product"] == "LVGL UI Creator" and record["os"] == "Windows":
+            record["corpusWorkbench"] = validate_parent_producer(source, record, corpus_record, args.version)
+            producers.append(Path(str(source) + ".manifest.json"))
     if args.windows_packages is not None:
         manifest["defaultWindowsArchitecture"] = "x64" if "x64" in args.windows_architectures else "x86"
     # Validation of every selected installer precedes output mutation. Evidence
@@ -121,6 +145,8 @@ def main(argv: list[str] | None = None) -> None:
             raise ValueError(f"Release copy does not match: {destination}")
         (metadata / (record["file"] + ".sha256")).write_text(
             f"{record['sha256']}  {record['file']}\n", encoding="ascii")
+    for producer in producers:
+        shutil.copy2(producer, metadata / producer.name)
     (metadata / "release.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(f"Verified {len(verified)} installer(s): {output}; evidence: {metadata}")
 

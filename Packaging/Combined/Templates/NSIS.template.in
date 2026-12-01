@@ -47,6 +47,8 @@ Page custom ArchitecturePage ArchitectureLeave
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
+!include "@CPACK_UICREATOR_WORKBENCH_INCLUDE@"
+
 ; CPack generates common, x64, and x86 sections. Never run its standard
 ; FinishSection removal: an unselected architecture shares destination paths
 ; with the selected one and would otherwise delete the new installation.
@@ -88,7 +90,7 @@ Function ArchitecturePage
     ${If} $ArchitectureDialog == error
         Abort
     ${EndIf}
-    ${NSD_CreateLabel} 0 0 100% 28u "64-bit is recommended on 64-bit Windows. Choose 32-bit for a 32-bit Windows system or a specific compatibility requirement."
+    ${NSD_CreateLabel} 0 0 100% 28u "64-bit is recommended. Choose 32-bit Creator only for a compatibility requirement. The included Corpus Workbench requires 64-bit Windows."
     Pop $0
     ${NSD_CreateRadioButton} 0 40u 100% 14u "Windows x64 (64-bit, recommended)"
     Pop $X64Radio
@@ -135,6 +137,22 @@ Function .onInit
             Quit
         ${EndIf}
     ${EndIf}
+    ${If} $TestMode == "1"
+        StrCmp $INSTDIR "$LOCALAPPDATA\Programs\@CPACK_PACKAGE_INSTALL_DIRECTORY@" unsafe_test_prefix
+        ; Win32 canonicalization also works when the destination does not exist.
+        System::Call 'kernel32::GetFullPathNameW(w "$INSTDIR", i ${NSIS_MAX_STRLEN}, w .r0, p 0) i .r1'
+        IntCmp $1 0 unsafe_test_prefix
+        IntCmp $1 ${NSIS_MAX_STRLEN} unsafe_test_prefix 0 unsafe_test_prefix
+        StrCmp $0 "$LOCALAPPDATA\Programs\@CPACK_PACKAGE_INSTALL_DIRECTORY@" unsafe_test_prefix
+        IfFileExists "$INSTDIR\installation.ini" 0 safe_test_prefix
+        ReadINIStr $0 "$INSTDIR\installation.ini" "install" "testMode"
+        StrCmp $0 "1" safe_test_prefix
+        unsafe_test_prefix:
+        MessageBox MB_ICONSTOP "Test mode requires a separate directory and cannot replace a production installation." /SD IDOK
+        SetErrorLevel 2
+        Quit
+        safe_test_prefix:
+    ${EndIf}
     ClearErrors
     ${GetOptions} $CommandLine "/ARCH=" $OptionValue
     ${IfNot} ${Errors}
@@ -146,9 +164,8 @@ Function .onInit
         ${EndIf}
         StrCpy $Architecture $OptionValue
     ${EndIf}
-    ${If} $Architecture == "x64"
-    ${AndIfNot} ${RunningX64}
-        MessageBox MB_ICONSTOP "The x64 application requires 64-bit Windows. Choose x86." /SD IDOK
+    ${IfNot} ${RunningX64}
+        MessageBox MB_ICONSTOP "This release includes Corpus Workbench and requires 64-bit Windows." /SD IDOK
         SetErrorLevel 2
         Quit
     ${EndIf}
@@ -160,6 +177,7 @@ Section "-Registration"
     WriteINIStr "$INSTDIR\installation.ini" "install" "architecture" "$Architecture"
     WriteINIStr "$INSTDIR\installation.ini" "install" "version" "@CPACK_PACKAGE_VERSION@"
     WriteINIStr "$INSTDIR\installation.ini" "install" "testMode" "$TestMode"
+    WriteINIStr "$INSTDIR\installation.ini" "install" "corpusWorkbench" "$WorkbenchDirectory"
     WriteUninstaller "$INSTDIR\@CPACK_NSIS_UNINSTALL_NAME@.exe"
     ${If} $TestMode != "1"
         WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "@CPACK_NSIS_DISPLAY_NAME@ ($Architecture)"
@@ -184,6 +202,7 @@ Function un.onInit
 FunctionEnd
 
 Section "Uninstall"
+    ; Corpus Workbench is shared with ESP-OS. Uninstall it separately if desired.
     ; CPack emits exact file deletes and nonrecursive empty-directory removes.
     ; User-created projects and unrelated files therefore survive uninstall.
 @CPACK_NSIS_DELETE_FILES@

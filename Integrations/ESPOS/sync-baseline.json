@@ -90,7 +90,7 @@
     {
       "source": "advanced-keyboard.lock.json",
       "target": "advanced-keyboard.lock.json",
-      "sha256": "cf32bf963f26a530dac1166b5cd849f59ca151ff28254e75d8b4d8533bc0f254"
+      "sha256": "fab9a28031d263ca339650a86a39f48254921c181b4a2a35c646c37893b5c316"
     }
   ]
 }

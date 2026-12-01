@@ -5,6 +5,7 @@ if(WIN32)
     set(UICREATOR_WINDOWS_PACKAGE_BUILD_ROOT "${PROJECT_SOURCE_DIR}/build/windows-installer/cpack" CACHE PATH "Windows CPack configuration directories")
     set(UICREATOR_WINDOWS_PACKAGE_DIRECTORY "${PROJECT_SOURCE_DIR}/build/windows-installer/packages" CACHE PATH "Windows installer output directory")
     set(UICREATOR_NSIS_EXECUTABLE "" CACHE FILEPATH "Optional portable NSIS makensis.exe compiler")
+    set(UICREATOR_CORPUS_WORKBENCH_INSTALLER "" CACHE FILEPATH "Required matching Corpus Workbench Windows x64 setup with producer sidecars")
     set(uicreator_nsis_arguments)
     if(UICREATOR_NSIS_EXECUTABLE)
         list(APPEND uicreator_nsis_arguments -NsisExecutable "${UICREATOR_NSIS_EXECUTABLE}")
@@ -16,6 +17,7 @@ if(WIN32)
             -BuildDirectory "${UICREATOR_WINDOWS_PACKAGE_BUILD_ROOT}"
             -OutputDirectory "${UICREATOR_WINDOWS_PACKAGE_DIRECTORY}"
             -Version "${PROJECT_VERSION}"
+            -CorpusWorkbenchInstaller "${UICREATOR_CORPUS_WORKBENCH_INSTALLER}"
             -CMakeExecutable "${CMAKE_COMMAND}"
             ${uicreator_nsis_arguments}
         USES_TERMINAL VERBATIM)

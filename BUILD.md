@@ -6,10 +6,10 @@ and the supported release installer formats:
 
 | Target | Build argument | Installer |
 | --- | --- | --- |
-| Windows 64-bit | `x64` | `LVGL-UI-Creator-0.9.6.1-windows-x64-setup.exe` |
-| Windows 32-bit | `x86` (`x32` is a build alias) | `LVGL-UI-Creator-0.9.6.1-windows-x86-setup.exe` |
-| Linux x86_64 | `x86_64` | `LVGL-UI-Creator-0.9.6.1-Linux-x86_64.deb` |
-| Linux ARM64 / Raspberry Pi | `aarch64` | `LVGL-UI-Creator-0.9.6.1-Linux-arm64.deb` |
+| Windows 64-bit | `x64` | `LVGL-UI-Creator-0.9.6.2-windows-x64-setup.exe` |
+| Windows x86 application on a 64-bit host | `x86` (`x32` is a build alias) | `LVGL-UI-Creator-0.9.6.2-windows-x86-setup.exe` |
+| Linux x86_64 | `x86_64` | `LVGL-UI-Creator-0.9.6.2-Linux-x86_64.deb` |
+| Linux ARM64 / Raspberry Pi | `aarch64` | `LVGL-UI-Creator-0.9.6.2-Linux-arm64.deb` |
 
 Linux packaging can also produce a portable `.tar.gz` for each architecture;
 these archives are not installer-only release assets. ARM64 means
@@ -284,7 +284,7 @@ installers.
 After staging the payloads:
 
 ```powershell
-./Packaging/BuildInstaller.ps1 -Architecture both -TestInstaller -SmokeApplications
+./Packaging/BuildInstaller.ps1 -Architecture both -CorpusWorkbenchInstaller 'C:\release\CorpusWorkbench-0.9.6.2-windows-x64-setup.exe' -TestInstaller -SmokeApplications
 ```
 
 This invokes actual CPack/NSIS and produces two independent installers. Use
@@ -295,7 +295,7 @@ combined backend remains available through `-Architecture combined`.
 Portable tool selection:
 
 ```powershell
-./Packaging/BuildInstaller.ps1 -Architecture both -CMakeExecutable $cmakeTool -NsisExecutable 'C:\Program Files (x86)\NSIS\makensis.exe' -TestInstaller -SmokeApplications
+./Packaging/BuildInstaller.ps1 -Architecture both -CorpusWorkbenchInstaller 'C:\release\CorpusWorkbench-0.9.6.2-windows-x64-setup.exe' -CMakeExecutable $cmakeTool -NsisExecutable 'C:\Program Files (x86)\NSIS\makensis.exe' -TestInstaller -SmokeApplications
 ```
 
 Outputs are in `build/windows-installer/packages`: setup executables, SHA256
@@ -303,6 +303,24 @@ sidecars, per-package manifests and `installer.manifest.json`. Test mode install
 into isolated workspace directories, verifies all payload hashes, runs the
 installed editor/compiler/codegen/viewer, and verifies uninstall and user-file
 preservation without changing normal application registration or shortcuts.
+
+The matching Workbench setup, its `.exe.sha256` checksum and `.exe.manifest.json`
+producer record are required inputs. Both installer backends embed the verified
+setup and run it silently before replacing Creator. Normal installation shares
+`%LOCALAPPDATA%\Programs\CorpusWorkbench` with ESP-OS; Creator's uninstaller
+leaves it installed. All Windows packages currently require 64-bit Windows for
+Workbench, even when selecting an x86 Creator payload. Direct CMake packaging
+requires `CORPUS_WORKBENCH_INSTALLER`; the main project's
+`UICreatorWindowsInstaller` target uses `UICREATOR_CORPUS_WORKBENCH_INSTALLER`.
+
+Tests use `/TESTMODE=1`, which installs Workbench with `/ISOLATED` in an owned
+sibling directory ending in `-CorpusWorkbench`. Tests verify that the parent
+alone installs Workbench, upgrades it, preserves shared files on uninstall, and
+fails safely when its child refuses a foreign directory. Pass
+`-PreviousCorpusWorkbenchInstaller` to `TestInstaller.ps1` to exercise a real
+version update from an older matching-architecture setup. Test results include
+`dependency-installation.json`; optional application smokes open all six
+Workbench tool pages using its bundled .NET runtime.
 
 ## SDK inputs for complete release packages
 
@@ -325,7 +343,7 @@ contains them and can supply a Linux-only build machine without a Windows build:
 
 ```sh
 mkdir -p build/sdk-inputs build/sdk-extracted
-dpkg-deb -x /path/to/LVGL-UI-Creator-0.9.6.1-Linux-x86_64.deb build/sdk-extracted
+dpkg-deb -x /path/to/LVGL-UI-Creator-0.9.6.2-Linux-x86_64.deb build/sdk-extracted
 find build/sdk-extracted/usr/lib/lvgl-ui-creator/sdk -type f \
   \( -name '*.zip' -o -name '*.tar.gz' -o -name '*.sha256' \) \
   -exec cp -t build/sdk-inputs -- {} +
@@ -425,7 +443,7 @@ Linux distributions or 32-bit Raspberry Pi installations are compatible.
 Install on the matching Linux architecture:
 
 ```sh
-sudo apt install ./LVGL-UI-Creator-0.9.6.1-Linux-x86_64.deb
+sudo apt install ./LVGL-UI-Creator-0.9.6.2-Linux-x86_64.deb
 # On 64-bit Raspberry Pi OS, use the Linux-arm64.deb instead.
 lvgl-ui-creator
 ```
@@ -479,7 +497,7 @@ For complete generation/build commands and hardware settings, use:
 Once the selected Windows and/or Linux installers pass verification:
 
 ```sh
-python3 Packaging/collect_release.py --version 0.9.6.1 --windows-packages build/windows-installer/packages --linux-packages build/linux-desktop/packages --corpus-workbench-installer /path/to/CorpusWorkbench-0.9.6.1-windows-x64-setup.exe --output build/releases/0.9.6.1 --metadata-output build/release-evidence/0.9.6.1
+python3 Packaging/collect_release.py --version 0.9.6.2 --windows-packages build/windows-installer/packages --linux-packages build/linux-desktop/packages --corpus-workbench-installer /path/to/CorpusWorkbench-0.9.6.2-windows-x64-setup.exe --output build/releases/0.9.6.2 --metadata-output build/release-evidence/0.9.6.2
 ```
 
 In Windows PowerShell, use `python` instead of `python3` if that is the installed
@@ -488,7 +506,7 @@ host interpreter command.
 For a release built and verified only for Windows x64:
 
 ```sh
-python3 Packaging/collect_release.py --version 0.9.6.1 --windows-packages build/windows-installer/packages --windows-architectures x64 --corpus-workbench-installer /path/to/CorpusWorkbench-0.9.6.1-windows-x64-setup.exe --output build/releases/0.9.6.1 --metadata-output build/release-evidence/0.9.6.1
+python3 Packaging/collect_release.py --version 0.9.6.2 --windows-packages build/windows-installer/packages --windows-architectures x64 --corpus-workbench-installer /path/to/CorpusWorkbench-0.9.6.2-windows-x64-setup.exe --output build/releases/0.9.6.2 --metadata-output build/release-evidence/0.9.6.2
 ```
 
 Each supplied platform defaults to both of its supported architectures. Select
@@ -512,8 +530,8 @@ and `release.json` go to `--metadata-output`, which defaults to a sibling
 Existing unexpected files or different installers are preserved and cause a
 clear error; choose a new output directory rather than mixing release contents.
 
-The 0.9.6 updater accepts only three-component tags. Install 0.9.6.1 manually when
-upgrading from that version; 0.9.6.1 understands subsequent numeric revisions.
+The 0.9.6 updater accepts only three-component tags. Install 0.9.6.2 manually when
+upgrading from that version; versions from 0.9.6.1 understand subsequent numeric revisions.
 
 ## Cross-build macOS with OSXCross
 
