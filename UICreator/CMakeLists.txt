@@ -361,6 +361,14 @@ if(BUILD_TESTING AND UICREATOR_USE_LVGL9)
     set_tests_properties(UICreatorEditorWorkflow PROPERTIES
         ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software"
         TIMEOUT "${editor_workflow_timeout}" RUN_SERIAL TRUE)
+    if(WIN32)
+        # Debug software rendering varies substantially on hosted Windows
+        # runners. Keep the complete editor passes and their Release limits,
+        # with bounded Debug budgets that cover the slower x86 execution.
+        set_tests_properties(UICreatorEditorInputMatrix PROPERTIES TIMEOUT "$<IF:$<CONFIG:Debug>,300,120>")
+        set_tests_properties(UICreatorHierarchyIcons PROPERTIES TIMEOUT "$<IF:$<CONFIG:Debug>,240,90>")
+        set_tests_properties(UICreatorEditorWorkflow PROPERTIES TIMEOUT "$<IF:$<CONFIG:Debug>,360,60>")
+    endif()
 endif()
 
 if(BUILD_TESTING AND WIN32)

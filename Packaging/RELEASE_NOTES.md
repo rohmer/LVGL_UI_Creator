@@ -29,6 +29,8 @@
   macOS memory sampling in the language-model benchmark tools.
 - Updated product, installer and device SDK version metadata to 0.9.6, including
   the updater test's future-release fixture.
+- Gave the complete editor tests bounded Windows Debug time budgets for slower
+  hosted x86 runners, preserving all checks and the existing Release limits.
 
 ## Packages and validation
 
