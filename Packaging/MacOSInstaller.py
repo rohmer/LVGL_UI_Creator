@@ -18,6 +18,7 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 APP_NAME = "LVGL UI Creator.app"
 IDENTIFIER = "org.lvgl.uicreator.Application"
+MANIFEST_MARKER = "var uiCreatorPackageManifest = "
 
 
 def smoke_module():
@@ -47,12 +48,45 @@ def component_plist(path):
         "BundleHasStrictIdentifier": True, "BundleOverwriteAction": "upgrade"}]))
 
 
+def manifest_literal(manifest):
+    """Data-only JSON which cannot close either an XML CDATA or script block."""
+    value = json.dumps(manifest, ensure_ascii=True, separators=(",", ":"))
+    for character, escaped in (("<", "\\u003c"), (">", "\\u003e"), ("&", "\\u0026")):
+        value = value.replace(character, escaped)
+    return value
+
+
+def distribution_manifest(distribution):
+    """Decode one metadata declaration; never evaluate installer JavaScript."""
+    matches = []
+    for script in distribution.findall("script"):
+        text = script.text or ""
+        if len(text) > 4 * 1024 * 1024:
+            raise ValueError("Oversized installer Distribution metadata")
+        matches.extend((text, match.end()) for match in re.finditer(r"(?m)^\s*" + re.escape(MANIFEST_MARKER), text))
+    if len(matches) != 1:
+        raise ValueError("The PKG must contain one Distribution manifest declaration")
+    text, offset = matches[0]
+    try:
+        manifest, length = json.JSONDecoder().raw_decode(text[offset:])
+    except (ValueError, RecursionError) as error:
+        raise ValueError("Invalid installer Distribution manifest JSON") from error
+    if not isinstance(manifest, dict) or not text[offset + length:].lstrip().startswith(";"):
+        raise ValueError("Invalid installer Distribution manifest declaration")
+    return manifest
+
+
 def expanded_package(expanded, version, architecture, source):
-    """Only the captured app may be installed; provenance stays in PKG resources."""
+    """Only the captured app may be installed; provenance stays in Distribution."""
+    distribution = ET.parse(expanded / "Distribution").getroot()
+    manifest = validate_manifest(distribution_manifest(distribution), version, architecture, source)
+    # productbuild can omit resources which Distribution does not reference.
+    # If a separate resource is retained, it must agree with embedded metadata.
     manifests = list(expanded.rglob("macOS-" + architecture + ".manifest.json"))
-    if len(manifests) != 1:
-        raise ValueError("The PKG must contain one architecture manifest resource")
-    manifest = validate_manifest(json.loads(manifests[0].read_text()), version, architecture, source)
+    if len(manifests) > 1:
+        raise ValueError("The PKG must contain at most one architecture manifest resource")
+    if manifests and json.loads(manifests[0].read_text()) != manifest:
+        raise ValueError("The PKG manifest resource differs from Distribution metadata")
     infos = list(expanded.rglob("PackageInfo"))
     if len(infos) != 1:
         raise ValueError("The installer must have exactly one app component")
@@ -74,7 +108,6 @@ def expanded_package(expanded, version, architecture, source):
     if (applications / APP_NAME).is_symlink() or not (applications / APP_NAME).is_dir():
         raise ValueError("The installed application must be a real bundle directory")
     smoke_module().verify_payload(applications, manifest)
-    distribution = ET.parse(expanded / "Distribution").getroot()
     domains = distribution.find("domains")
     if domains is None or domains.attrib != {"enable_anywhere": "false", "enable_currentUserHome": "false", "enable_localSystem": "true"}:
         raise ValueError("Installer domains must select the system Applications folder")
@@ -155,7 +188,8 @@ def build(args):
         smoke.run("input-app-codesign", ["/usr/bin/codesign", "--verify", "--deep", "--strict", "--verbose=2", bundle])
         resources = output / "installer-resources"
         resources.mkdir()
-        shutil.copyfile(args.manifest, resources / args.manifest.name)
+        literal = output / "installer-manifest-literal.json"
+        literal.write_text(manifest_literal(manifest) + "\n", encoding="ascii")
         shutil.copyfile(args.source / "LICENSE", resources / "License.txt")
         (resources / "Welcome.txt").write_text("Install LVGL UI Creator " + args.version + " for " + args.architecture + ".\n")
         (resources / "ReadMe.txt").write_text("Installs LVGL UI Creator.app in /Applications. Includes the editor, native conversion/export tools and device SDKs.\nThe app is ad-hoc signed. The installer is unsigned and is not Apple-notarized.\n")
@@ -164,6 +198,7 @@ def build(args):
         directory = output / "cpack-build"
         smoke.run("configure-productbuild", [cmake, "-S", args.source / "Packaging/MacOSInstaller", "-B", directory,
             "-DRELEASE_VERSION=" + args.version, "-DAPP_BUNDLE=" + str(bundle), "-DAPP_MANIFEST=" + str(args.manifest.resolve()),
+            "-DINSTALLER_MANIFEST_JSON=" + str(literal),
             "-DTARGET_ARCHITECTURE=" + args.architecture, "-DINSTALLER_OUTPUT=" + str(output),
             "-DINSTALLER_RESOURCES=" + str(resources), "-DCOMPONENT_PLIST=" + str(plist), "-DMINIMUM_MACOS=" + manifest["minimumMacOS"]])
         smoke.run("cpack-productbuild", [cpack, "--config", directory / "CPackConfig.cmake", "-G", "productbuild"], timeout=180)

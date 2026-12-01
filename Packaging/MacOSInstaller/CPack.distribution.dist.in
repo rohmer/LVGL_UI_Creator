@@ -7,6 +7,7 @@
   <allowed-os-versions><os-version min="@CPACK_INSTALLER_MINIMUM_MACOS@"/></allowed-os-versions>
   <installation-check script="checkArchitecture()"/>
   <script><![CDATA[
+    var uiCreatorPackageManifest = @CPACK_INSTALLER_MANIFEST_JSON@;
     function checkArchitecture() {
       var arm = system.sysctl('hw.optional.arm64') == 1;
       if (arm == @CPACK_INSTALLER_ARM@) return true;

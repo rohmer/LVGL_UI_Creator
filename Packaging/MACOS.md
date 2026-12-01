@@ -170,7 +170,7 @@ python3 Packaging/MacOSInstaller.py \
 Use the Intel inputs and `--architecture x86_64` on the Intel runner. The wrapper verifies
 the exact clean source provenance and sealed app, invokes CPack `productbuild`,
 expands and audits the PKG, installs it, and exercises the installed native
-applications. Embedded package resources retain the app manifest for later
+applications. The installer Distribution metadata retains the app manifest for later
 verification without a public sidecar. The installation check requires
 `GITHUB_ACTIONS=true`; this wrapper is intended for the disposable workflow
 runners. The package is explicitly unsigned;

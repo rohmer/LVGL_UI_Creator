@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import shutil
 import stat
 import subprocess
 import sys
@@ -14,6 +15,7 @@ import tempfile
 import unittest
 from unittest import mock
 import urllib.error
+import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -63,7 +65,10 @@ class MacOSInstallerTests(unittest.TestCase):
           <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
           <allowed-os-versions><os-version min="13.5"/></allowed-os-versions>
           <installation-check script="checkArchitecture()"/>
-          <script>function checkArchitecture(){ return system.sysctl('hw.optional.arm64') == 1; }</script>
+          <script><![CDATA[
+          ''' + installer.MANIFEST_MARKER + installer.manifest_literal(manifest) + ''';
+          function checkArchitecture(){ return system.sysctl('hw.optional.arm64') == 1; }
+          ]]></script>
         </installer-gui-script>''')
         return expanded, component, manifest
 
@@ -139,6 +144,76 @@ class MacOSInstallerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exactly one app component"):
             installer.expanded_package(expanded, VERSION, "arm64", SOURCE)
 
+    def test_distribution_manifest_survives_productbuild_omitting_unreferenced_resources(self):
+        expanded, _, expected = self.fixture()
+        (expanded / "Resources/macOS-arm64.manifest.json").unlink()
+        manifest, _ = installer.expanded_package(expanded, VERSION, "arm64", SOURCE)
+        self.assertEqual(manifest, expected)
+        expected["buildSource"]["sourceRevision"] = "b" * 40
+        (expanded / "Resources/macOS-arm64.manifest.json").write_text(json.dumps(expected))
+        with self.assertRaisesRegex(ValueError, "differs from Distribution"):
+            installer.expanded_package(expanded, VERSION, "arm64", SOURCE)
+
+    def test_distribution_metadata_escapes_xml_and_script_terminators_without_changing_data(self):
+        payload = {"untrusted": "]]></script><script>throw 'injected';</script>&\u2028\u2029\n" + installer.MANIFEST_MARKER}
+        literal = installer.manifest_literal(payload)
+        for unsafe in ("<", ">", "&", "\u2028", "\u2029"):
+            self.assertNotIn(unsafe, literal)
+        self.assertTrue(literal.isascii())
+        xml = '<installer-gui-script><script><![CDATA[\n' + installer.MANIFEST_MARKER + literal + ';\n]]></script></installer-gui-script>'
+        self.assertEqual(installer.distribution_manifest(ET.fromstring(xml)), payload)
+
+    def test_distribution_manifest_rejects_duplicates_truncation_and_executable_expressions(self):
+        value = installer.MANIFEST_MARKER + '{"data":"preserved"};'
+        for text in (value + '\n' + value, installer.MANIFEST_MARKER + '{"truncated":',
+                     installer.MANIFEST_MARKER + 'fetch("https://invalid.example/");',
+                     installer.MANIFEST_MARKER + '{"data":1} || runExternal();',
+                     installer.MANIFEST_MARKER + '[1,2,3];'):
+            root = ET.Element('installer-gui-script')
+            ET.SubElement(root, 'script').text = text
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                installer.distribution_manifest(root)
+        root = ET.Element('installer-gui-script')
+        ET.SubElement(root, 'script').text = value
+        ET.SubElement(root, 'script').text = value
+        with self.assertRaisesRegex(ValueError, 'one Distribution manifest'):
+            installer.distribution_manifest(root)
+
+    def test_real_cpack_config_and_distribution_preserve_json_metacharacters(self):
+        cmake = shutil.which("cmake")
+        if not cmake or not shutil.which("ninja"):
+            self.skipTest("CMake 4 and Ninja are required for the configuration wiring check")
+        version = subprocess.check_output([cmake, "--version"], text=True).splitlines()[0]
+        if int(version.split()[2].split('.')[0]) < 4:
+            self.skipTest("The installer project requires CMake 4")
+        expanded, component, manifest = self.fixture()
+        manifest["escaping"] = {"text": "non-ASCII 日本語 ; C:\\fonts\\${literal} @variable@ ]]> </script> & \u2028\u2029"}
+        bundle = component / "Payload/Applications" / installer.APP_NAME
+        metadata = self.root / "manifest.json"
+        metadata.write_text(json.dumps(manifest))
+        literal = self.root / "literal.json"
+        literal.write_text(installer.manifest_literal(manifest), encoding="ascii")
+        for name in ("License.txt", "Welcome.txt", "ReadMe.txt"):
+            (self.root / name).write_text(name)
+        plist = self.root / "component.plist"
+        installer.component_plist(plist)
+        directory = self.root / "configuration"
+        arguments = [cmake, "-G", "Ninja", "-S", str(ROOT / "Packaging/MacOSInstaller"), "-B", str(directory),
+            "-DCMAKE_SYSTEM_NAME=Darwin", "-DRELEASE_VERSION=" + VERSION, "-DAPP_BUNDLE=" + bundle.as_posix(),
+            "-DAPP_MANIFEST=" + metadata.as_posix(), "-DINSTALLER_MANIFEST_JSON=" + literal.as_posix(),
+            "-DTARGET_ARCHITECTURE=arm64", "-DINSTALLER_OUTPUT=" + self.root.as_posix(),
+            "-DINSTALLER_RESOURCES=" + self.root.as_posix(), "-DCOMPONENT_PLIST=" + plist.as_posix(), "-DMINIMUM_MACOS=13.5"]
+        configured = subprocess.run(arguments, capture_output=True, text=True)
+        self.assertEqual(configured.returncode, 0, configured.stdout + configured.stderr)
+        script = self.root / "render.cmake"
+        output = self.root / "rendered-Distribution"
+        script.write_text('include("' + (directory / "CPackConfig.cmake").as_posix() + '")\n' +
+            'configure_file("' + (ROOT / "Packaging/MacOSInstaller/CPack.distribution.dist.in").as_posix() +
+            '" "' + output.as_posix() + '" @ONLY)\n')
+        rendered = subprocess.run([cmake, "-P", str(script)], capture_output=True, text=True)
+        self.assertEqual(rendered.returncode, 0, rendered.stdout + rendered.stderr)
+        self.assertEqual(installer.distribution_manifest(ET.parse(output).getroot()), manifest)
+
     def test_component_upgrade_does_not_relocate_existing_bundle(self):
         output = self.root / "components.plist"
         installer.component_plist(output)
@@ -207,6 +282,7 @@ class MacOSInstallerTests(unittest.TestCase):
         url = transfer.API + "/releases/assets/123"
         redirected = "https://release-assets.githubusercontent.com/signed-input?token=short-lived"
         error = urllib.error.HTTPError(url, 302, "Found", {"Location": redirected}, None)
+        self.addCleanup(error.close)
         opener = mock.Mock()
         opener.open.side_effect = error
         with mock.patch.dict(os.environ, {"GH_TOKEN": "repository-token"}), \
