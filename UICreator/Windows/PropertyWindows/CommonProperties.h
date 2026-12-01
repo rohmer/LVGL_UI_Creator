@@ -231,9 +231,9 @@ inline size_t Category(const std::string& key)
     if(key.rfind("image_",0)==0||key.rfind("line_",0)==0||key.rfind("arc_",0)==0)return 7;
     return 8;
 }
-inline void Scalar(const ContextPtr& context,lv_obj_t* parent,uint32_t selector,const std::string& key,bool color=false)
+inline void Scalar(const ContextPtr& context,lv_obj_t* parent,uint32_t selector,const std::string& key,const json& initialValues,bool color=false)
 {
-    const auto values=Values(context->read(),selector);const auto value=values.contains(key)?values[key]:json();
+    const auto value=initialValues.contains(key)?initialValues[key]:json();
     std::vector<std::pair<std::string,int>> options;
     if(key=="layout")options={{"Manual",LV_LAYOUT_NONE},{"Flex",LV_LAYOUT_FLEX},{"Grid",LV_LAYOUT_GRID}};
     if(key=="base_dir")options={{"Left to right",LV_BASE_DIR_LTR},{"Right to left",LV_BASE_DIR_RTL},{"Automatic",LV_BASE_DIR_AUTO}};
@@ -299,9 +299,9 @@ inline void ValidateGradientGeometry(const ContextPtr& context,const json& base,
         if(angle<(std::numeric_limits<int16_t>::min)()||angle>(std::numeric_limits<int16_t>::max)())throw std::invalid_argument("Gradient angles must fit a signed 16-bit degree value");
     }
 }
-inline void Gradient(const ContextPtr& context,lv_obj_t* parent,uint32_t selector)
+inline void Gradient(const ContextPtr& context,lv_obj_t* parent,uint32_t selector,const json& initialValues)
 {
-    const auto current=Values(context->read(),selector).value("bg_grad",json::object());
+    const auto current=initialValues.value("bg_grad",json::object());
     Choice(context,parent,"Gradient direction",{"Inherit / none","Vertical","Horizontal","Linear","Radial","Conical"},static_cast<size_t>(current.value("direction",0)),[context,selector](lv_obj_t* field,size_t index){Change(context,field,[&](json& base){if(!index){EraseStyle(base,selector,"bg_grad");return;}auto gradient=Values(base,selector).value("bg_grad",json::object());SeedGradientGeometry(gradient,static_cast<int>(index));if(!gradient.contains("stops"))gradient["stops"]=json::array({{{"color",0u},{"opacity",255},{"fraction",0}},{{"color",0xffffffu},{"opacity",255},{"fraction",255}}});ValidateGradientGeometry(context,base,gradient);SetStyle(base,selector,"bg_grad",gradient);});RefreshStylesLater(context);});
     std::string stops;for(const auto& stop:current.value("stops",json::array())){if(!stops.empty())stops+=", ";stops+=std::to_string(stop.value("fraction",0))+":"+Format("",stop.value("color",0u),true)+":"+std::to_string(stop.value("opacity",255));}
     Entry(context,parent,"Gradient stops",stops,[context,selector](json& base,const std::string& text){if(Trim(text).empty()){EraseStyle(base,selector,"bg_grad");return;}auto gradient=Values(base,selector).value("bg_grad",json::object());json stops=json::array();std::istringstream stream(text);std::string item;int previous=-1;
@@ -313,36 +313,40 @@ inline void Gradient(const ContextPtr& context,lv_obj_t* parent,uint32_t selecto
         Entry(context,parent,"Gradient point "+std::to_string(point+1),text,[context,selector,point,count](json& base,const std::string& input){const auto comma=input.find(',');if(comma==std::string::npos)throw std::invalid_argument("Enter x,y in px or %");auto x=Parse("x",input.substr(0,comma)),y=Parse("y",input.substr(comma+1));if(x.is_null()||y.is_null())throw std::invalid_argument("Enter both point coordinates");auto gradient=Values(base,selector).value("bg_grad",json::object());auto& points=gradient["points"];if(!points.is_array())points=json::array();while(points.size()<count)points.push_back(json::array({0,0}));points[point]=json::array({x,y});ValidateGradientGeometry(context,base,gradient);SetStyle(base,selector,"bg_grad",gradient);},"x,y; px or %");}
     if(direction==LV_GRAD_DIR_CONICAL)for(const auto* name:{"startAngle","endAngle"})Entry(context,parent,std::string("Gradient ")+name,std::to_string(current.value(name,0)),[context,selector,key=std::string(name)](json& base,const std::string& text){auto gradient=Values(base,selector).value("bg_grad",json::object());gradient[key]=Integer(Trim(text));ValidateGradientGeometry(context,base,gradient);SetStyle(base,selector,"bg_grad",gradient);},"Angle in degrees");
 }
-inline void RenderStyles(const ContextPtr& context)
+inline void RenderStyles(const ContextPtr& context,const json& initialBase)
 {
     if(!Active(context))return;lv_obj_clean(context->styleBody);
-    const auto selector=context->selector;
+    const auto selector=context->selector;const auto initialValues=Values(initialBase,selector);
     for(const auto& property:Serialization::NativeStyles::PropertyCatalog()) {
         const auto key=property.at("name").get<std::string>();
-        if(Category(key)==context->category)Scalar(context,context->styleBody,selector,key,property.at("color").get<bool>());
+        if(Category(key)==context->category)Scalar(context,context->styleBody,selector,key,initialValues,property.at("color").get<bool>());
     }
-    if(!context->stylesOnly&&context->category==0)Gradient(context,context->styleBody,selector);
+    if(!context->stylesOnly&&context->category==0)Gradient(context,context->styleBody,selector,initialValues);
     if(!context->stylesOnly&&context->category==6)for(const auto* key:{"grid_column_dsc_array","grid_row_dsc_array"}) {
-        const auto tracks=Values(context->read(),selector).value(key,json::array());std::string text;
+        const auto tracks=initialValues.value(key,json::array());std::string text;
         for(const auto& track:tracks){if(!text.empty())text+=",";const auto value=track.get<int32_t>();text+=value==LV_GRID_CONTENT?"content":value>=LV_GRID_FR(0)&&value<LV_GRID_TEMPLATE_LAST?std::to_string(value-LV_GRID_FR(0))+"fr":Format("width",track);}
         Entry(context,context->styleBody,key==std::string("grid_column_dsc_array")?"Grid columns":"Grid rows",text,[selector,key=std::string(key)](json& base,const std::string& input){if(Trim(input).empty())EraseStyle(base,selector,key);else SetStyle(base,selector,key,Tracks(input));},"1fr, 2fr, 80px, content");
     }
     if(context->category==3) {
         std::vector<std::string> names={"Inherit / theme","Default LVGL font"};std::vector<json> values={json(),json("default")};
-        const auto current=Values(context->read(),selector).value("text_font",json());size_t selected=current=="default"?1:0;
+        const auto current=initialValues.value("text_font",json());size_t selected=current=="default"?1:0;
         for(const auto& font:context->window->Fonts().ToJSON()){names.push_back(font.at("name").get<std::string>());values.push_back(font.at("font"));if(values.back()==current)selected=values.size()-1;}
         if(!current.is_null()&&selected==0){names.push_back("Current imported font");values.push_back(current);selected=values.size()-1;}
         Choice(context,context->styleBody,"Part / state font",names,selected,[context,values,selector](lv_obj_t* field,size_t index){if(index>=values.size())return;Change(context,field,[&](json& base){if(values[index].is_null())EraseStyle(base,selector,"text_font");else {SetStyle(base,selector,"text_font",values[index]);if(selector==0)base.erase("fontId");}});});
     }
     if(!context->stylesOnly&&(context->category==0||context->category==7)) {
         const std::vector<std::string> keys=context->category==0?std::vector<std::string>{"bg_image_src"}:std::vector<std::string>{"arc_image_src","bitmap_mask_src"};
-        for(const auto& key:keys){std::vector<std::string> names={"Inherit / none"};std::vector<json> values={json()};size_t selected=0;const auto current=Values(context->read(),selector).value(key,json());
+        for(const auto& key:keys){std::vector<std::string> names={"Inherit / none"};std::vector<json> values={json()};size_t selected=0;const auto current=initialValues.value(key,json());
             for(const auto& image:context->window->Images().ToJSON()){names.push_back(image.at("name").get<std::string>());values.push_back(json{{"asset",image.at("image")}});if(values.back()==current)selected=values.size()-1;}
             if(!current.is_null()&&selected==0){names.push_back("Current imported image");values.push_back(current);selected=values.size()-1;}
             Choice(context,context->styleBody,Title(key).c_str(),names,selected,[context,selector,key,values](lv_obj_t* field,size_t index){if(index>=values.size())return;Change(context,field,[&](json& base){if(values[index].is_null())EraseStyle(base,selector,key);else SetStyle(base,selector,key,values[index]);});});
         }
     }
     context->window->GetCWM()->Update();
+}
+inline void RenderStyles(const ContextPtr& context)
+{
+    if(!Active(context))return;const auto initialBase=context->read();RenderStyles(context,initialBase);
 }
 inline void RefreshStylesLater(const ContextPtr& context)
 {
@@ -384,8 +388,9 @@ inline lv_obj_t* Build(PropertyWindow* window,lv_obj_t* parent,ReadBase readBase
     context->status=EditorStyle::Help(root,"Blank style values inherit from the theme or parent. Changes are undoable.");
     const auto base=context->read();
     if(!stylesOnly) {
+    const auto mainValues=Values(base,0);
     auto* geometry=Group(context,root,"Sizing and layout items");
-    for(const auto* key:{"x","y","width","height","min_width","max_width","min_height","max_height","align","flex_grow","grid_cell_column_pos","grid_cell_row_pos","grid_cell_column_span","grid_cell_row_span","grid_cell_x_align","grid_cell_y_align"})Scalar(context,geometry,0,key);
+    for(const auto* key:{"x","y","width","height","min_width","max_width","min_height","max_height","align","flex_grow","grid_cell_column_pos","grid_cell_row_pos","grid_cell_column_span","grid_cell_row_span","grid_cell_x_align","grid_cell_y_align"})Scalar(context,geometry,0,key,mainValues);
     EditorStyle::Help(geometry,"Use px or %; width/height also accept content. Edit container tracks with Layout designer. Grid alignment: 0 start, 1 center, 2 end, 3 stretch.");
     auto* scrolling=Group(context,root,"Scrolling");const auto scroll=base.value("scroll",json::object());
     for(const auto& setting:std::vector<std::pair<const char*,const char*>>{{"enabled","Scrollable"},{"elastic","Elastic scrolling"},{"momentum","Scroll momentum"},{"chainHorizontal","Chain horizontal scrolling"},{"chainVertical","Chain vertical scrolling"}})
@@ -424,6 +429,6 @@ inline lv_obj_t* Build(PropertyWindow* window,lv_obj_t* parent,ReadBase readBase
         Change(context,lv_event_get_target_obj(event),[&](json& base){const auto values=Values(base,context->selector);for(const auto& value:values.items())EraseStyle(base,context->selector,value.key());});
         RenderStyles(context);
     },LV_EVENT_ALL,new ContextPtr(context));
-    context->styleBody=Column(styling);RenderStyles(context);return root;
+    context->styleBody=Column(styling);RenderStyles(context,base);return root;
 }
 }

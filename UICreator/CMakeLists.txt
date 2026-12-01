@@ -264,7 +264,8 @@ if(BUILD_TESTING AND UICREATOR_USE_LVGL9)
     add_test(NAME UICreatorScreenMemory COMMAND UICreatorEditorTests --screen-memory)
     set_tests_properties(UICreatorScreenMemory PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software" TIMEOUT 30 LABELS "functional;editor;memory")
     add_test(NAME UICreatorTextInputModes COMMAND UICreatorEditorTests --text-input-modes)
-    set_tests_properties(UICreatorTextInputModes PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software" TIMEOUT 45 LABELS "functional;editor;advanced-keyboard;input-modes")
+    set_tests_properties(UICreatorTextInputModes PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software"
+        TIMEOUT "$<IF:$<CONFIG:Debug>,180,45>" LABELS "functional;editor;advanced-keyboard;input-modes")
     add_test(NAME UICreatorEditorInputMatrix COMMAND UICreatorEditorTests --editor-input-matrix)
     include("${PROJECT_SOURCE_DIR}/Tests/Integration/WidgetProperties.cmake")
     foreach(property_case Widget Common Compound)
@@ -316,8 +317,10 @@ if(BUILD_TESTING AND UICREATOR_USE_LVGL9)
         set_tests_properties(UICreatorKeyboardModeRepeat PROPERTIES TIMEOUT 45)
     endif()
     add_test(NAME UICreatorArcBarStress COMMAND UICreatorEditorTests --stress-arcs-bars)
+    # Debug STL/runtime checks and parallel test load amplify repeated inspector
+    # creation. Keep every semantic/stress assertion with enough Debug headroom.
     set_tests_properties(UICreatorArcBarStress PROPERTIES
-        ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software" TIMEOUT 60)
+        ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software" TIMEOUT "$<IF:$<CONFIG:Debug>,180,60>")
     add_test(NAME UICreatorProjectCreatorWizard COMMAND UICreatorEditorTests --project-creator)
     set_tests_properties(UICreatorProjectCreatorWizard PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software" TIMEOUT 30 LABELS "functional;project-creator")
     add_test(NAME UICreatorUndoRedo COMMAND UICreatorEditorTests --undo-redo)

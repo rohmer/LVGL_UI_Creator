@@ -63,6 +63,25 @@ void CheckCommonProperties(UI& editor,SdlSimulator& simulator)
         {"obj",json::array({{{"oid",0},{"par",-1},{"base",{{"name","Shared bar"},{"coords",{{"x",20},{"y",20},{"width",180},{"height",40}}}}},
              {"bar",{{"range",{{"min",0},{"max",100}}},{"value",30},{"mode",0}}}}})}};
     editor.ApplyDocument(fixture);Select(editor,simulator);auto* properties=Properties();auto* original=properties->GetSelectedObject();
+    stage="scoped inspector snapshot reads";
+    {
+        json backing=Serialization::ObjectSerializer::SerializeObject(original).at("base");size_t reads=0;
+        auto probe=std::unique_ptr<lv_obj_t,decltype(&lv_obj_delete)>(lv_obj_create(lv_layer_top()),lv_obj_delete);
+        lv_obj_set_hidden(probe.get(),true);
+        auto* controls=CommonProperties::Build(properties,probe.get(),[&]{++reads;return backing;},[&](const json& value){backing=value;},original);
+        Input::Require(reads==1,"Initial shared inspector construction repeatedly serialized its widget");
+        // Only construction uses a snapshot. A later edit must read the current
+        // record, including changes made after these controls were built.
+        backing["opascale"]=176;backing["opascaleen"]=true;
+        auto* width=Input::FindField(controls,"Width");Input::Require(width,"Snapshot probe width is missing");
+        lv_textarea_set_text(width,"61%");lv_obj_send_event(width,LV_EVENT_VALUE_CHANGED,nullptr);
+        Input::Require(reads>1&&backing.at("opascale")==176&&CommonProperties::Values(backing,0).at("width")==LV_PCT(61),"A shared edit reused its construction snapshot over a later mutation");
+        CommonProperties::SetStyle(backing,0,"bg_color",0x123456u);reads=0;
+        auto* group=Input::FindField(controls,"Style group",&lv_dropdown_class);Input::Require(group,"Snapshot probe style group is missing");
+        lv_obj_send_event(group,LV_EVENT_VALUE_CHANGED,nullptr);
+        auto* color=Input::FindField(controls,"Background color");Input::Require(color,"Snapshot probe color is missing");
+        Input::Require(reads==1&&std::string(lv_textarea_get_text(color))=="#123456","Style rebuild did not take exactly one fresh current snapshot");
+    }
     stage="friendly geometry";Toggle("Sizing and layout items",true);
     // Exercise physical keyboard input in the actual friendly-unit field.
     Input::Replace(Field("Width"),"50%",simulator);
