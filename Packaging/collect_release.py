@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import shutil
+import struct
 from pathlib import Path
 
 
@@ -24,6 +25,22 @@ def architectures(value: str, choices: tuple[str, ...]) -> tuple[str, ...]:
     return selected
 
 
+def validate_windows_installer(path: Path) -> None:
+    """Reject renamed text/archives or malformed PE headers before publication."""
+    with path.open("rb") as stream:
+        header = stream.read(64)
+        if len(header) != 64 or header[:2] != b"MZ":
+            raise ValueError(f"Installer is not a Windows PE executable: {path}")
+        offset = struct.unpack_from("<I", header, 0x3c)[0]
+        if offset < 64 or offset + 26 > path.stat().st_size:
+            raise ValueError(f"Installer has an invalid PE offset: {path}")
+        stream.seek(offset)
+        image = stream.read(26)
+        machine, optional_size, magic = (struct.unpack_from("<H", image, at)[0] for at in (4, 20, 24))
+        if image[:4] != b"PE\0\0" or (machine, magic) not in ((0x14c, 0x10b), (0x8664, 0x20b)) or optional_size < 2 or offset + 24 + optional_size > path.stat().st_size:
+            raise ValueError(f"Installer has an invalid or unsupported PE header: {path}")
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--windows-packages", type=Path)
@@ -35,6 +52,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--linux-architectures", type=lambda text: architectures(text, ("x86_64", "arm64")),
                         default=("x86_64", "arm64"), help="Comma-separated built Linux architectures (default: x86_64,arm64)")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--corpus-workbench-installer", type=Path, required=True,
+                        help="Required matching CorpusWorkbench-VERSION-windows-x64-setup.exe (with adjacent .sha256)")
     parser.add_argument("--metadata-output", type=Path,
                         help="Checksum/manifest directory outside --output (default: sibling <output>-metadata)")
     parser.add_argument("--version", default="0.9.6.1")
@@ -51,6 +70,9 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("--metadata-output must be outside the installer-only output directory")
     if metadata.exists() and not metadata.is_dir():
         raise FileExistsError(f"Metadata output is not a directory: {metadata}")
+    corpus_name = f"CorpusWorkbench-{args.version}-windows-x64-setup.exe"
+    if args.corpus_workbench_installer.name != corpus_name:
+        parser.error("--corpus-workbench-installer must name " + corpus_name)
     entries = []
     for architecture in args.windows_architectures if args.windows_packages is not None else ():
         directory = (args.windows_x86_packages or args.windows_packages) if architecture == "x86" else args.windows_packages
@@ -59,6 +81,7 @@ def main(argv: list[str] | None = None) -> None:
     for architecture in args.linux_architectures if args.linux_packages is not None else ():
         entries.append((args.linux_packages, "Linux", architecture, "installer",
                         f"LVGL-UI-Creator-{args.version}-Linux-{architecture}.deb"))
+    entries.append((args.corpus_workbench_installer.parent, "Windows", "x64", "installer", corpus_name))
     expected = {entry[-1] for entry in entries}
     if output.exists():
         if not output.is_dir():
@@ -74,10 +97,13 @@ def main(argv: list[str] | None = None) -> None:
         digest = sha256(source)
         if not recorded or recorded[0].lower() != digest:
             raise ValueError(f"Published checksum does not match {source}")
+        if system == "Windows":
+            validate_windows_installer(source)
         destination = output / filename
         if destination.exists() and sha256(destination) != digest:
             raise FileExistsError(f"Use a new output directory; existing release differs: {destination}")
-        verified.append((source, {"os": system, "architecture": architecture,
+        verified.append((source, {"product": "CorpusWorkbench" if filename == corpus_name else "LVGL UI Creator",
+                                  "os": system, "architecture": architecture,
                                   "kind": kind, "file": filename,
                                   "bytes": source.stat().st_size, "sha256": digest}))
     manifest = {"version": args.version, "packages": [record for _, record in verified]}

@@ -479,7 +479,7 @@ For complete generation/build commands and hardware settings, use:
 Once the selected Windows and/or Linux installers pass verification:
 
 ```sh
-python3 Packaging/collect_release.py --version 0.9.6.1 --windows-packages build/windows-installer/packages --linux-packages build/linux-desktop/packages --output build/releases/0.9.6.1 --metadata-output build/release-evidence/0.9.6.1
+python3 Packaging/collect_release.py --version 0.9.6.1 --windows-packages build/windows-installer/packages --linux-packages build/linux-desktop/packages --corpus-workbench-installer /path/to/CorpusWorkbench-0.9.6.1-windows-x64-setup.exe --output build/releases/0.9.6.1 --metadata-output build/release-evidence/0.9.6.1
 ```
 
 In Windows PowerShell, use `python` instead of `python3` if that is the installed
@@ -488,7 +488,7 @@ host interpreter command.
 For a release built and verified only for Windows x64:
 
 ```sh
-python3 Packaging/collect_release.py --version 0.9.6.1 --windows-packages build/windows-installer/packages --windows-architectures x64 --output build/releases/0.9.6.1 --metadata-output build/release-evidence/0.9.6.1
+python3 Packaging/collect_release.py --version 0.9.6.1 --windows-packages build/windows-installer/packages --windows-architectures x64 --corpus-workbench-installer /path/to/CorpusWorkbench-0.9.6.1-windows-x64-setup.exe --output build/releases/0.9.6.1 --metadata-output build/release-evidence/0.9.6.1
 ```
 
 Each supplied platform defaults to both of its supported architectures. Select
@@ -496,6 +496,13 @@ available subsets explicitly with `--windows-architectures x64` or
 `--linux-architectures x86_64,arm64`; omitted platforms are not required. A
 selected installer must exist and pass its source `.sha256` check before any
 files are copied. The collector supports three- and four-component versions.
+
+Every release must also include the matching self-contained Corpus Workbench
+setup, supplied with `--corpus-workbench-installer`. The collector checks its
+versioned filename, Windows PE header and adjacent `.sha256` file, and records
+its product, platform, bytes and SHA-256 in the external manifest. Missing or
+invalid Workbench installers fail collection. This Windows x64 setup is attached
+to every release; it does not claim a native Linux/macOS Workbench build.
 
 Only the matching `*-setup.exe` and `.deb` files enter `--output`. Publish these
 installers as release assets. Portable archives, SDKs, source trees, unpacked

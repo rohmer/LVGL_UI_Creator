@@ -14,6 +14,9 @@
   directory; portable archives, SDK ZIPs, unpacked payloads and logs are excluded.
 - Support a release containing only explicitly selected, available architectures.
   A release version does not imply that every platform has been built or tested.
+- Include the self-contained Corpus Workbench Windows x64 installer with every
+  release. Collection requires the matching versioned setup and verifies its
+  executable header and checksum; it cannot silently omit the corpus tools.
 
 ## Changes retained from 0.9.6
 

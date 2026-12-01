@@ -6,6 +6,7 @@ import io
 import json
 from pathlib import Path
 import re
+import struct
 import tempfile
 import unittest
 
@@ -27,6 +28,30 @@ class CollectorTests(unittest.TestCase):
         self.linux = self.work / "linux"
         self.output = self.work / "release"
         self.metadata = self.work / "evidence"
+        self.corpus = self.corpus_installer()
+
+    @staticmethod
+    def windows_fixture(name):
+        # Synthetic PE headers for format validation; these fixtures are never executed.
+        data = bytearray(512)
+        data[:2] = b"MZ"
+        struct.pack_into("<I", data, 0x3c, 0x80)
+        data[0x80:0x84] = b"PE\0\0"
+        struct.pack_into("<H", data, 0x84, 0x14c)
+        struct.pack_into("<H", data, 0x94, 224)
+        struct.pack_into("<H", data, 0x98, 0x10b)
+        return bytes(data) + name.encode("ascii")
+
+    @staticmethod
+    def checksum(path):
+        Path(str(path) + ".sha256").write_text(hashlib.sha256(path.read_bytes()).hexdigest() + "  " + path.name + "\n", encoding="ascii")
+
+    def corpus_installer(self, version="0.9.6.1"):
+        path = self.work / "corpus" / f"CorpusWorkbench-{version}-windows-x64-setup.exe"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(self.windows_fixture(path.name))
+        self.checksum(path)
+        return path
 
     def installer(self, platform, architecture, version="0.9.6.1"):
         folder = self.windows if platform == "Windows" else self.linux
@@ -34,12 +59,13 @@ class CollectorTests(unittest.TestCase):
                 f"LVGL-UI-Creator-{version}-Linux-{architecture}.deb")
         path = folder / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(("verified fixture: " + name).encode("ascii"))
-        Path(str(path) + ".sha256").write_text(hashlib.sha256(path.read_bytes()).hexdigest() + "  " + name + "\n", encoding="ascii")
+        path.write_bytes(self.windows_fixture(name) if platform == "Windows" else ("verified fixture: " + name).encode("ascii"))
+        self.checksum(path)
         return path
 
     def run_collector(self, *extra):
-        arguments = ["--output", str(self.output), "--metadata-output", str(self.metadata), *map(str, extra)]
+        arguments = ["--output", str(self.output), "--metadata-output", str(self.metadata),
+                     "--corpus-workbench-installer", str(self.corpus), *map(str, extra)]
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             collector.main(arguments)
 
@@ -48,18 +74,23 @@ class CollectorTests(unittest.TestCase):
         for name in ("build.log", "payload.zip", "portable.tar.gz", "release.json", "installer.manifest.json"):
             (self.windows / name).write_bytes(b"not a distribution asset")
         self.run_collector("--windows-packages", self.windows, "--windows-architectures", "x64")
-        self.assertEqual({item.name for item in self.output.iterdir()}, {source.name})
+        self.assertEqual({item.name for item in self.output.iterdir()}, {source.name, self.corpus.name})
         self.assertEqual((self.output / source.name).read_bytes(), source.read_bytes())
         manifest = json.loads((self.metadata / "release.json").read_text())
         self.assertEqual(manifest["version"], "0.9.6.1")
         self.assertEqual(manifest["defaultWindowsArchitecture"], "x64")
-        self.assertEqual([entry["file"] for entry in manifest["packages"]], [source.name])
-        self.assertEqual({item.name for item in self.metadata.iterdir()}, {"release.json", source.name + ".sha256"})
+        self.assertEqual([entry["file"] for entry in manifest["packages"]], [source.name, self.corpus.name])
+        self.assertEqual({item.name for item in self.metadata.iterdir()}, {"release.json", source.name + ".sha256", self.corpus.name + ".sha256"})
+        workbench = manifest["packages"][-1]
+        self.assertEqual((workbench["product"], workbench["os"], workbench["architecture"]), ("CorpusWorkbench", "Windows", "x64"))
+        self.assertEqual(workbench["bytes"], self.corpus.stat().st_size)
+        self.assertEqual(workbench["sha256"], hashlib.sha256(self.corpus.read_bytes()).hexdigest())
         self.run_collector("--windows-packages", self.windows, "--windows-architectures", "x64")
 
     def test_existing_two_platform_invocation_needs_only_four_installers(self):
         expected = {self.installer(platform, architecture).name for platform, architecture in
                     (("Windows", "x64"), ("Windows", "x86"), ("Linux", "x86_64"), ("Linux", "arm64"))}
+        expected.add(self.corpus.name)
         # No portable Linux archives are present or required.
         self.run_collector("--windows-packages", self.windows, "--linux-packages", self.linux)
         self.assertEqual({item.name for item in self.output.iterdir()}, expected)
@@ -68,10 +99,11 @@ class CollectorTests(unittest.TestCase):
 
     def test_linux_only_three_component_compatibility_and_default_evidence_path(self):
         source = self.installer("Linux", "arm64", version="0.9.6")
+        self.corpus = self.corpus_installer(version="0.9.6")
         with contextlib.redirect_stdout(io.StringIO()):
-            collector.main(["--version", "0.9.6", "--linux-packages", str(self.linux),
+            collector.main(["--version", "0.9.6", "--corpus-workbench-installer", str(self.corpus), "--linux-packages", str(self.linux),
                             "--linux-architectures", "arm64", "--output", str(self.output)])
-        self.assertEqual({item.name for item in self.output.iterdir()}, {source.name})
+        self.assertEqual({item.name for item in self.output.iterdir()}, {source.name, self.corpus.name})
         evidence = self.output.with_name(self.output.name + "-metadata")
         self.assertTrue((evidence / "release.json").is_file())
         self.assertNotIn("defaultWindowsArchitecture", json.loads((evidence / "release.json").read_text()))
@@ -124,6 +156,30 @@ class CollectorTests(unittest.TestCase):
             resource = (ROOT / "Packaging" / name).read_text()
             self.assertIn("FILEVERSION " + version.replace(".", ","), resource)
             self.assertIn('VALUE "ProductVersion", "' + version + '\\0"', resource)
+
+    def test_corpus_installer_is_mandatory_and_must_match_release_version(self):
+        self.installer("Windows", "x64")
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            collector.main(["--windows-packages", str(self.windows), "--windows-architectures", "x64", "--output", str(self.output)])
+        with self.assertRaises(SystemExit):
+            self.run_collector("--windows-packages", self.windows, "--windows-architectures", "x64",
+                               "--corpus-workbench-installer", self.corpus_installer(version="0.9.6"))
+        self.assertFalse(self.output.exists())
+
+    def test_corpus_header_or_checksum_failure_does_not_publish_any_installer(self):
+        self.installer("Windows", "x64")
+        original = self.corpus.read_bytes()
+        for content, refresh_checksum in ((b"not an installer", True), (original[:100], True),
+                                          (original.replace(b"PE\0\0", b"BAD!", 1), True), (original + b"changed", False)):
+            self.corpus.write_bytes(content)
+            if refresh_checksum:
+                self.checksum(self.corpus)
+            with self.subTest(content=len(content)), self.assertRaises(ValueError):
+                self.run_collector("--windows-packages", self.windows, "--windows-architectures", "x64")
+            self.assertFalse(self.output.exists())
+            self.assertFalse(self.metadata.exists())
+            self.corpus.write_bytes(original)
+            self.checksum(self.corpus)
 
 
 if __name__ == "__main__":
