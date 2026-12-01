@@ -94,6 +94,11 @@ add_custom_target(UICreatorFigmaAssets
         "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/integrations/figma"
     VERBATIM)
 add_dependencies(UICreator UICreatorFigmaAssets)
+add_custom_target(UICreatorImportGuides
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory "${PROJECT_SOURCE_DIR}/Integrations/SquareLine"
+        "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/integrations/squareline"
+    VERBATIM)
+add_dependencies(UICreator UICreatorImportGuides)
 if(TARGET UICreatorViewer)
     add_dependencies(UICreator UICreatorViewer)
 endif()
@@ -533,6 +538,7 @@ endif()
 
 if(BUILD_TESTING)
     include("${PROJECT_SOURCE_DIR}/Tests/Integration/Figma/Register.cmake")
+    include("${PROJECT_SOURCE_DIR}/Tests/Integration/SquareLine/Register.cmake")
 endif()
 
 if(APPLE)

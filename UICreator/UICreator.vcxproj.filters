@@ -334,6 +334,8 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Imports\FigmaHttp.cpp" />
+    <ClCompile Include="Imports\SquareLineImportWindow.cpp" />
+    <ClInclude Include="Imports\SquareLineImportWindow.h" />
     <ClInclude Include="Imports\FigmaHttp.h" />
     <ClCompile Include="Imports\FigmaOnline.cpp" />
     <ClInclude Include="Imports\FigmaOnline.h" />

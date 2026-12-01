@@ -6,10 +6,10 @@ and the four separate release installers:
 
 | Target | Build argument | Installer |
 | --- | --- | --- |
-| Windows 64-bit | `x64` | `LVGL-UI-Creator-0.9.5-windows-x64-setup.exe` |
-| Windows 32-bit | `x86` (`x32` is a build alias) | `LVGL-UI-Creator-0.9.5-windows-x86-setup.exe` |
-| Linux x86_64 | `x86_64` | `LVGL-UI-Creator-0.9.5-Linux-x86_64.deb` |
-| Linux ARM64 / Raspberry Pi | `aarch64` | `LVGL-UI-Creator-0.9.5-Linux-arm64.deb` |
+| Windows 64-bit | `x64` | `LVGL-UI-Creator-0.9.6-windows-x64-setup.exe` |
+| Windows 32-bit | `x86` (`x32` is a build alias) | `LVGL-UI-Creator-0.9.6-windows-x86-setup.exe` |
+| Linux x86_64 | `x86_64` | `LVGL-UI-Creator-0.9.6-Linux-x86_64.deb` |
+| Linux ARM64 / Raspberry Pi | `aarch64` | `LVGL-UI-Creator-0.9.6-Linux-arm64.deb` |
 
 The Linux release also produces a `.tar.gz` for each architecture. ARM64 means
 64-bit Raspberry Pi OS/Linux, not ARMv7 or a 32-bit Raspberry Pi installation.
@@ -21,6 +21,11 @@ in `integrations/figma`; its JavaScript and HTML run directly in Figma. See the
 [Figma import guide](Integrations/Figma/README.md) for **File → Import Figma design…**
 usage. Online import requires a Figma personal access token with `file_content:read`;
 local plugin imports require no token.
+
+SquareLine project import runs in the native C++ application and needs no
+SquareLine installation or additional build dependency. Use **File → Import
+SquareLine project…** with a `.spj` project and its companion metadata/assets;
+see the [SquareLine import guide](Integrations/SquareLine/README.md).
 
 The optional Corpus Workbench source tools are in the pinned
 `3rdParty/AdvancedKeyboard/tools` dependency. Their Windows GUI
@@ -319,7 +324,7 @@ contains them and can supply a Linux-only build machine without a Windows build:
 
 ```sh
 mkdir -p build/sdk-inputs build/sdk-extracted
-dpkg-deb -x /path/to/LVGL-UI-Creator-0.9.5-Linux-x86_64.deb build/sdk-extracted
+dpkg-deb -x /path/to/LVGL-UI-Creator-0.9.6-Linux-x86_64.deb build/sdk-extracted
 find build/sdk-extracted/usr/lib/lvgl-ui-creator/sdk -type f \
   \( -name '*.zip' -o -name '*.tar.gz' -o -name '*.sha256' \) \
   -exec cp -t build/sdk-inputs -- {} +
@@ -419,7 +424,7 @@ Linux distributions or 32-bit Raspberry Pi installations are compatible.
 Install on the matching Linux architecture:
 
 ```sh
-sudo apt install ./LVGL-UI-Creator-0.9.5-Linux-x86_64.deb
+sudo apt install ./LVGL-UI-Creator-0.9.6-Linux-x86_64.deb
 # On 64-bit Raspberry Pi OS, use the Linux-arm64.deb instead.
 lvgl-ui-creator
 ```
@@ -473,7 +478,7 @@ For complete generation/build commands and hardware settings, use:
 Once both Windows installers and both Linux package pairs pass verification:
 
 ```sh
-python3 Packaging/collect_release.py --windows-packages build/windows-installer/packages --linux-packages build/linux-desktop/packages --output build/releases/0.9.5
+python3 Packaging/collect_release.py --windows-packages build/windows-installer/packages --linux-packages build/linux-desktop/packages --output build/releases/0.9.6
 ```
 
 In Windows PowerShell, use `python` instead of `python3` if that is the installed
@@ -521,7 +526,7 @@ release manifest automatically. To use already verified release inputs, pass
 `--sdk-directory /absolute/path/to/sdk-inputs`. Development builds can use
 `--without-sdks`; the editor still embeds its project-creation toolkits.
 `--configure-only` validates the configuration without compiling, and
-`--sdk-release 0.9.5` selects existing SDK inputs for an unreleased source tree.
+`--sdk-release 0.9.6` selects existing SDK inputs for an unreleased source tree.
 
 Each architecture has a `build-<architecture>` directory under the cache, with
 its generated CMake toolchain, configure/build logs and `build-metadata.json`.

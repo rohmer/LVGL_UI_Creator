@@ -406,8 +406,14 @@
     <MakeDir Directories="$(TargetDir)integrations\figma" />
     <Copy SourceFiles="@(FigmaPluginFiles)" DestinationFolder="$(TargetDir)integrations\figma" SkipUnchangedFiles="true" />
   </Target>
+  <Target Name="BundleSquareLineGuide" AfterTargets="Build">
+    <MakeDir Directories="$(TargetDir)integrations\squareline" />
+    <Copy SourceFiles="$(ProjectDir)..\Integrations\SquareLine\README.md" DestinationFolder="$(TargetDir)integrations\squareline" SkipUnchangedFiles="true" />
+  </Target>
   <ItemGroup>
     <ClCompile Include="Imports\FigmaImportWindow.cpp" />
+    <ClCompile Include="Imports\SquareLineImportWindow.cpp" />
+    <ClInclude Include="Imports\SquareLineImportWindow.h" />
     <ClCompile Include="Updates\UpdateService.cpp" />
     <ClCompile Include="Updates\UpdateWindow.cpp" />
     <ClInclude Include="Updates\UpdateService.h" />

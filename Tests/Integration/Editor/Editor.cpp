@@ -25,6 +25,7 @@
 #include "ThemeGallery.h"
 #include "Variables.h"
 #include "../Figma/FigmaEditor.h"
+#include "../SquareLine/SquareLineEditor.h"
 #include "../../../UICreator/Utils/SdlSimulator.h"
 #include "../../../UICreator/Utils/EditorWindow.h"
 #include "../../../UICreator/Utils/EditorEdit.h"
@@ -135,6 +136,9 @@ int main(int argc, char* argv[])
         UI editor(simulator.GetKeyboard());
         if (argc == 3 && std::string(argv[1]) == "--figma-import") {
             CheckFigmaEditor(editor, simulator, std::filesystem::u8path(argv[2])); return 0;
+        }
+        if (argc == 3 && std::string(argv[1]) == "--squareline-import") {
+            CheckSquareLineEditor(editor, simulator, std::filesystem::u8path(argv[2])); return 0;
         }
 #if LVSERIAL_USE_XML
         if(argc==3 && std::string(argv[1])=="--xml-export") {

@@ -22,7 +22,7 @@ The menu bar groups commands by task:
 
 | Menu | Commands |
 | --- | --- |
-| File | New, Open, Recent projects, Save project…, Exit |
+| File | New, Open, Recent projects, Import Figma design…, Import SquareLine project…, Save project…, Exit |
 | Edit | Undo/Redo, Duplicate/Delete, Align/Distribute and widget event actions |
 | View | Fit canvas, Actual size (100%), zoom, Show panel, Restore all panels and workspace preferences |
 | Assets | Theme gallery, reusable components, project fonts/images and converters |

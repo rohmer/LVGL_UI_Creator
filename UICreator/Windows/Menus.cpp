@@ -66,6 +66,7 @@ std::vector<UI::MenuItem> UI::MenuItems(const std::string& name) const
         add("Open project...", "open", "Ctrl+O", !fileDialog);
         child("Recent projects", "Recent projects", !fileDialog && !recentProjects.empty());
         add("Import Figma design...", "import-figma", "", canEdit);
+        add("Import SquareLine project...", "import-squareline", "", canEdit);
         separator(); add("Save project", "save", "Ctrl+S", !fileDialog);
         add("Save project as...", "save-as", "Ctrl+Shift+S", !fileDialog);
         separator(); add("Exit", "exit");

@@ -1,0 +1,6 @@
+{
+  "name": "Dashboard.spj", "width": 320, "height": 240, "depth": 1,
+  "shape": "RECTANGLE", "editor_version": "1.5.0", "lvgl_version": "9.2.2",
+  "board": "Synthetic test board", "uiExportFolderPath": "unused-export-folder",
+  "nidcnt": 1000300
+}

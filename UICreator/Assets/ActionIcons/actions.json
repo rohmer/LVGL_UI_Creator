@@ -15,7 +15,7 @@
     "id": 1,
     "key": "action.open",
     "name": "Open project",
-    "aliases": ["open", "import-figma"],
+    "aliases": ["open", "import-figma", "import-squareline"],
     "commands": [
       ["polyline",[[3,26],[3,7],[12,7],[15,10],[28,10],[28,26],[3,26]],"primary",1.8],
       ["polyline",[[3,26],[8,15],[29,15],[25,26]],"accent",1.8],

@@ -914,6 +914,7 @@ static const ActionBinding actionBindings[] = {
     {"new", 0},
     {"open", 1},
     {"import-figma", 1},
+    {"import-squareline", 1},
     {"save", 2},
     {"save-as", 3},
     {"exit", 4},

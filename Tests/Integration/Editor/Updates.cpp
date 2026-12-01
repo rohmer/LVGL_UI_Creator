@@ -91,15 +91,15 @@ UpdateService::CheckResult Available()
     UpdateService::CheckResult result;
     result.status = UpdateService::CheckStatus::Available;
     result.message = "A newer release is available.";
-    result.release.tag = "0.9.6";
-    result.release.version = "0.9.6";
-    result.release.name = "LVGL UI Creator 0.9.6";
-    result.release.url = "https://github.com/rohmer/LVGL_UI_Creator/releases/tag/0.9.6";
+    result.release.tag = "0.9.7";
+    result.release.version = "0.9.7";
+    result.release.name = "LVGL UI Creator 0.9.7";
+    result.release.url = "https://github.com/rohmer/LVGL_UI_Creator/releases/tag/0.9.7";
     result.release.notes = "Update test release notes: advanced widgets and fixes.";
     result.release.target = UpdateService::CurrentTarget();
     result.release.hasAsset = true;
-    result.release.asset = {"LVGL-UI-Creator-0.9.6-update-test.zip",
-        "https://github.com/rohmer/LVGL_UI_Creator/releases/download/0.9.6/LVGL-UI-Creator-0.9.6-update-test.zip",
+    result.release.asset = {"LVGL-UI-Creator-0.9.7-update-test.zip",
+        "https://github.com/rohmer/LVGL_UI_Creator/releases/download/0.9.7/LVGL-UI-Creator-0.9.7-update-test.zip",
         std::string(64, 'a'), 1000};
     return result;
 }
@@ -168,7 +168,7 @@ void ErrorsAndRetry(lv_group_t* group, SdlSimulator& simulator)
     Input::Require(!Enabled("Download release"), "Failed update check left Download release enabled");
     Click("Check again", simulator);
     Wait(simulator, [] { return Enabled("Download release"); }, "Retry did not recover the update dialog");
-    Input::Require(attempts->load() == 2 && TextContaining(AppUpdateWindow::ActiveWindow(), "0.9.6"),
+    Input::Require(attempts->load() == 2 && TextContaining(AppUpdateWindow::ActiveWindow(), "0.9.7"),
         "Retry failed to replace the failed check with the newer version");
     Input::Require(AppUpdateWindow::HandleKey(SDLK_ESCAPE) && !AppUpdateWindow::ActiveWindow(),
         "Escape did not close the update dialog");

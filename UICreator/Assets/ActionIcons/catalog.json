@@ -24,7 +24,8 @@
       "name": "Open project",
       "aliases": [
         "open",
-        "import-figma"
+        "import-figma",
+        "import-squareline"
       ],
       "primitives": 10,
       "svg": "svg/action.open.svg"

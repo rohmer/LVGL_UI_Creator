@@ -23,6 +23,7 @@
 #include "../Utils/EditorTextInput.h"
 #include "../Utils/EditorIcons.h"
 #include "../Imports/FigmaImportWindow.h"
+#include "../Imports/SquareLineImportWindow.h"
 #include "../Utils/EditorSpinbox.h"
 #include <iostream>
 #include <fstream>
@@ -169,6 +170,7 @@ UI::~UI()
 {
     AppUpdateWindow::Close();
     FigmaImportWindow::Close();
+    SquareLineImportWindow::Close();
     toolBar->CancelVariableConnection();
     CloseMenu();
     CommandPalette::Close();PerformanceWindow::Close();PreviewProfiles::Close();PreviewProfiles::CloseLayout();ScreenFlowWindow::Close();
@@ -376,6 +378,7 @@ void UI::ShowSessionPrompt(bool recovery)
 }
 void UI::OpenProjectPath(const std::string& filename)
 {
+    SquareLineImportWindow::Close();
     const auto path = std::filesystem::u8path(filename);
     std::ifstream input(path, std::ios::binary);
     if (!input) throw std::runtime_error("Cannot open project file: " + filename);
@@ -650,6 +653,7 @@ bool UI::HandleShortcut(int key,bool control,bool shift,bool alt) {
 
 void UI::CloseDocument()
 {
+    if(!applyingDocument && !switchingScreen && !restoringHistory) SquareLineImportWindow::Close();
     if(propertyWindow->ShowingProjectProperties())propertyWindow->SetSelectedObject(simWindow->GetDrawSurface());
     CommandPalette::Close();
     if(!applyingDocument&&!switchingScreen){PreviewProfiles::Close();PreviewProfiles::CloseLayout();}
@@ -672,6 +676,7 @@ void UI::CloseDocument()
 
 void UI::ShowFileDialog(bool save, bool binary, bool cCode, bool microPython, bool xml)
 {
+    if(!save) SquareLineImportWindow::Close();
     if (fileDialog) lv_obj_delete(fileDialog);
     saving = save;
     exportingBinary = binary;
@@ -755,12 +760,14 @@ void UI::MenuAction(const std::string& action)
     }
     else if (action == "undo") Undo();
     else if (action == "redo") Redo();
-    else if (action == "import-figma") FigmaImportWindow::Open(this, propertyWindow->GetKBGroup());
+    else if (action == "import-figma") { SquareLineImportWindow::Close(); FigmaImportWindow::Open(this, propertyWindow->GetKBGroup()); }
+    else if (action == "import-squareline") { FigmaImportWindow::Close(); SquareLineImportWindow::Open(this, propertyWindow->GetKBGroup()); }
     else if (action == "run-toggle" || action == "run-stop" || action=="run-application") {
         if(Running())runPreview.Stop();
         else if(action!="run-stop")try {
             FinishSelectionGesture(); LanguageModelWindow::Close(); ModelPlayground::Close();PreviewProfiles::Close();PreviewProfiles::CloseLayout();
             FigmaImportWindow::Close();
+            SquareLineImportWindow::Close();
             ProjectThemeWindow::Close(); ComponentLibraryWindow::Close(); InteractionEditor::Close(); ScreenValidation::Close();ScreenFlowWindow::Close();
             auto document=ProjectDocument();if(action!="run-application"&&Serialization::ProjectScreens::Multiple(document))document["activeScreen"]=editingScreen;
             runPreview.Start(std::move(document),std::filesystem::u8path(projectPath).parent_path().u8string(),[this]{MenuAction("run-stop");});
@@ -784,11 +791,12 @@ void UI::MenuAction(const std::string& action)
     else if (action == "device-tools") DeviceWindow::Open(propertyWindow);
     else if (action == "model-playground") ModelPlayground::Open(propertyWindow);
     else if (action == "debug-screen") {
+        SquareLineImportWindow::Close();
         try { debugPreview.Start(ProjectDocument(),std::filesystem::u8path(projectPath).parent_path().u8string()); }
         catch(const std::exception& error){ProductWindows::Message("Debug screen failed",error.what());}
     }
     else if (action == "debug-stop") debugPreview.Stop();
-    else if (action == "new") {restoringHistory=true;CloseDocument();restoringHistory=false;projectPath="project.json";hasProjectPath=false;history.Reset(CaptureHistory());MarkSaved(false);RefreshScreensDock();}
+    else if (action == "new") {SquareLineImportWindow::Close();restoringHistory=true;CloseDocument();restoringHistory=false;projectPath="project.json";hasProjectPath=false;history.Reset(CaptureHistory());MarkSaved(false);RefreshScreensDock();}
     else if(action=="save"&&hasProjectPath&&std::filesystem::u8path(projectPath).extension()!=".pb"&&std::filesystem::u8path(projectPath).extension()!=".xml"&&std::filesystem::u8path(projectPath).extension()!=".XML"){
         try{SaveProjectTo(std::filesystem::u8path(projectPath));}catch(const std::exception& error){ProductWindows::Message("Save failed",error.what());}
     }

@@ -1,0 +1,127 @@
+{
+  "info": {"Name":"Controls","width":480,"height":320,"depth":1,"editor_version":"1.6.1","lvgl_version":"9.3.0"},
+  "selected_theme": "Default", "selected_screen": "GUID2001-1S1", "animations": [],
+  "root": {
+    "guid": "GUID2000-1S1", "saved_objtypeKey": "STARTEVENTS", "properties": [],
+    "children": [
+      {
+        "guid":"GUID2001-1S1", "saved_objtypeKey":"SCREEN", "isPage":true,
+        "properties":[{"strtype":"OBJECT/Name","strval":"Controls","InheritedType":10}],
+        "children":[
+          {
+            "guid":"GUID2010-1S1", "saved_objtypeKey":"CONTAINER",
+            "properties":[
+              {"strtype":"OBJECT/Name","strval":"Form","InheritedType":10},
+              {"strtype":"OBJECT/Position","intarray":[10,12],"flags":17,"InheritedType":7},
+              {"strtype":"OBJECT/Size","intarray":[300,180],"flags":17,"InheritedType":7},
+              {"strtype":"OBJECT/Layout_type","strval":"No_layout","LayoutType":1,"Flow":1,"Wrap":false,"Reversed":false,"MainAlignment":1,"CrossAlignment":2,"TrackAlignment":0,"InheritedType":13}
+            ],
+            "children":[
+              {
+                "guid":"GUID2011-1S1", "saved_objtypeKey":"CHECKBOX", "children":[],
+                "properties":[
+                  {"strtype":"OBJECT/Name","strval":"Consent","InheritedType":10},
+                  {"strtype":"OBJECT/Size","intarray":[220,32],"flags":17,"InheritedType":7},
+                  {"strtype":"CHECKBOX/Title","strval":"Receive alerts","InheritedType":10},
+                  {"strtype":"CHECKBOX/Style_bullet","InheritedType":11,"childs":[
+                    {"strtype":"_style/StyleState","strval":"CHECKED","childs":[
+                      {"strtype":"_style/Bg_Color","intarray":[80,110,200,255],"flags":4096,"InheritedType":7}
+                    ]}
+                  ]},
+                  {"strtype":"_event/EventHandler","strval":"VALUE_CHANGED","InheritedType":10,"disabled":false,"childs":[
+                    {"strtype":"_event/action","strval":"MODIFY FLAG","InheritedType":10,"childs":[
+                      {"strtype":"MODIFY FLAG/Object","strval":"GUID2020-1S1","InheritedType":9},
+                      {"strtype":"MODIFY FLAG/Flag","strval":"HIDDEN","InheritedType":3},
+                      {"strtype":"MODIFY FLAG/Action","strval":"TOGGLE","InheritedType":3}
+                    ]}
+                  ]}
+                ]
+              },
+              {
+                "guid":"GUID2012-1S1", "saved_objtypeKey":"DROPDOWN", "children":[],
+                "properties":[
+                  {"strtype":"OBJECT/Name","strval":"Region","InheritedType":10},
+                  {"strtype":"OBJECT/Size","intarray":[200,38],"flags":17,"InheritedType":7},
+                  {"strtype":"DROPDOWN/Options","strval":"North\nEast\nWest","InheritedType":10},
+                  {"strtype":"DROPDOWN/Base_text","strval":"Choose region","InheritedType":10},
+                  {"strtype":"DROPDOWN/Show_selected","strval":"False","InheritedType":2},
+                  {"strtype":"DROPDOWN/List_align","strval":"TOP","InheritedType":3}
+                ]
+              },
+              {
+                "guid":"GUID2013-1S1", "saved_objtypeKey":"ROLLER", "children":[],
+                "properties":[
+                  {"strtype":"OBJECT/Name","strval":"Hour","InheritedType":10},
+                  {"strtype":"OBJECT/Size","intarray":[100,80],"flags":17,"InheritedType":7},
+                  {"strtype":"ROLLER/Options","strval":"08\n09\n10\n11","InheritedType":10},
+                  {"strtype":"ROLLER/Selected","integer":2,"InheritedType":6},
+                  {"strtype":"ROLLER/Mode","strval":"INFINITE","InheritedType":3}
+                ]
+              }
+            ]
+          },
+          {
+            "guid":"GUID2020-1S1", "saved_objtypeKey":"IMAGE", "children":[],
+            "properties":[
+              {"strtype":"OBJECT/Name","strval":"Logo","InheritedType":10},
+              {"strtype":"OBJECT/Position","intarray":[360,20],"flags":17,"InheritedType":7},
+              {"strtype":"OBJECT/Size","intarray":[32,24],"flags":17,"InheritedType":7},
+              {"strtype":"IMAGE/Asset","strval":"assets/mark.png","InheritedType":5},
+              {"strtype":"IMAGE/Pivot","intarray":[16,12],"InheritedType":7},
+              {"strtype":"IMAGE/Rotation","integer":450,"InheritedType":6},
+              {"strtype":"IMAGE/Scale","integer":192,"InheritedType":6}
+            ]
+          },
+          {
+            "guid":"GUID2030-1S1", "saved_objtypeKey":"ARC", "children":[],
+            "properties":[
+              {"strtype":"OBJECT/Name","strval":"Temperature","InheritedType":10},
+              {"strtype":"OBJECT/Position","intarray":[325,90],"flags":17,"InheritedType":7},
+              {"strtype":"OBJECT/Size","intarray":[120,120],"flags":17,"InheritedType":7},
+              {"strtype":"ARC/Range","intarray":[-10,50],"InheritedType":7},
+              {"strtype":"ARC/Value","integer":23,"InheritedType":6},
+              {"strtype":"ARC/Bg_angles","intarray":[135,45],"InheritedType":7},
+              {"strtype":"ARC/Rotation","integer":90,"InheritedType":6},
+              {"strtype":"ARC/Mode","strval":"REVERSE","InheritedType":3},
+              {"strtype":"ARC/Style_indicator","InheritedType":11,"childs":[
+                {"strtype":"_style/StyleState","strval":"DEFAULT","childs":[
+                  {"strtype":"_style/Arc_Width","integer":7,"InheritedType":6},
+                  {"strtype":"_style/Arc_Rounded","strval":"True","InheritedType":2}
+                ]}
+              ]}
+            ]
+          },
+          {
+            "guid":"GUID2040-1S1", "saved_objtypeKey":"BAR", "children":[],
+            "properties":[
+              {"strtype":"OBJECT/Name","strval":"Progress","InheritedType":10},
+              {"strtype":"OBJECT/Size","intarray":[200,14],"flags":17,"InheritedType":7},
+              {"strtype":"BAR/Range","intarray":[10,150],"InheritedType":7},
+              {"strtype":"BAR/Value","integer":72,"InheritedType":6},
+              {"strtype":"BAR/Value_start","integer":25,"InheritedType":6},
+              {"strtype":"BAR/Mode","strval":"RANGE","InheritedType":3}
+            ]
+          },
+          {
+            "guid":"GUID2050-1S1", "saved_objtypeKey":"SPINBOX", "children":[],
+            "properties":[
+              {"strtype":"OBJECT/Name","strval":"Amount","InheritedType":10},
+              {"strtype":"OBJECT/Size","intarray":[150,36],"flags":17,"InheritedType":7},
+              {"strtype":"SPINBOX/Range","intarray":[-500,2500,5],"InheritedType":7},
+              {"strtype":"SPINBOX/Value","integer":125,"InheritedType":6},
+              {"strtype":"SPINBOX/Digit_format","intarray":[4,2],"InheritedType":7}
+            ]
+          },
+          {
+            "guid":"GUID2060-1S1", "saved_objtypeKey":"CALENDAR", "children":[],
+            "properties":[
+              {"strtype":"OBJECT/Name","strval":"Date","InheritedType":10},
+              {"strtype":"OBJECT/Size","intarray":[220,180],"flags":17,"InheritedType":7},
+              {"strtype":"CALENDAR/Date","intarray":[29,2,2024],"InheritedType":7}
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

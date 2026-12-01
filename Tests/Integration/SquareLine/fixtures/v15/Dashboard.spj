@@ -1,0 +1,148 @@
+{
+  "root": {
+    "guid": "GUID1000-1S1", "deepid": 0, "properties": [],
+    "children": [
+      {
+        "guid": "GUID1001-1S1", "deepid": 1, "isPage": true, "saved_objtypeKey": "SCREEN",
+        "editor_posx": 900, "editor_posy": -500,
+        "properties": [
+          {"strtype": "OBJECT/Name", "strval": "Home", "InheritedType": 10},
+          {"strtype": "OBJECT/Size", "intarray": [320, 240], "flags": 17, "InheritedType": 7},
+          {"strtype": "SCREEN/Style_main", "InheritedType": 11, "childs": [
+            {"strtype": "_style/StyleState", "strval": "DEFAULT", "InheritedType": 10, "childs": [
+              {"strtype": "_style/Bg_Color", "intarray": [18, 34, 51, 255], "flags": 4096, "InheritedType": 7},
+              {"strtype": "_style/Padding", "intarray": [0, 0, 0, 0], "InheritedType": 7},
+              {"strtype": "_style/Border width", "integer": 0, "InheritedType": 6}
+            ]}
+          ]}
+        ],
+        "children": [
+          {
+            "guid": "GUID1010-1S1", "deepid": 2, "saved_objtypeKey": "PANEL",
+            "properties": [
+              {"strtype": "OBJECT/Name", "strval": "Card", "InheritedType": 10},
+              {"strtype": "OBJECT/Position", "intarray": [12, 16], "flags": 17, "InheritedType": 7},
+              {"strtype": "OBJECT/Size", "intarray": [296, 88], "flags": 17, "InheritedType": 7},
+              {"strtype": "OBJECT/Align", "strval": "TOP_LEFT", "InheritedType": 3},
+              {"strtype": "OBJECT/Scrollable", "strval": "False", "InheritedType": 2},
+              {"strtype": "PANEL/Style_main", "InheritedType": 11, "childs": [
+                {"strtype": "_style/StyleState", "strval": "DEFAULT", "childs": [
+                  {"strtype": "_style/Bg_Color", "intarray": [40, 70, 100, 128], "flags": 4096, "InheritedType": 7},
+                  {"strtype": "_style/Bg_Radius", "integer": 9, "InheritedType": 6},
+                  {"strtype": "_style/Border width", "integer": 2, "InheritedType": 6},
+                  {"strtype": "_style/Border_Color", "intarray": [240, 245, 250, 255], "flags": 4096, "InheritedType": 7},
+                  {"strtype": "_style/Padding", "intarray": [0, 0, 0, 0], "InheritedType": 7}
+                ]}
+              ]}
+            ],
+            "children": [
+              {
+                "guid": "GUID1011-1S1", "deepid": 3, "saved_objtypeKey": "LABEL", "children": [],
+                "properties": [
+                  {"strtype": "OBJECT/Name", "strval": "Heading", "InheritedType": 10},
+                  {"strtype": "OBJECT/Position", "intarray": [8, 6], "flags": 17, "InheritedType": 7},
+                  {"strtype": "OBJECT/Size", "intarray": [260, 25], "flags": 17, "InheritedType": 7},
+                  {"strtype": "LABEL/Text", "strval": "Ready & connected — café", "InheritedType": 10},
+                  {"strtype": "LABEL/Long_mode", "strval": "WRAP", "InheritedType": 3},
+                  {"strtype": "LABEL/Style_main", "InheritedType": 11, "childs": [
+                    {"strtype": "_style/StyleState", "strval": "DEFAULT", "childs": [
+                      {"strtype": "_style/Text_Color", "intarray": [255, 240, 220, 255], "flags": 4096, "InheritedType": 7},
+                      {"strtype": "_style/Text_Font", "strval": "montserrat_14", "InheritedType": 3},
+                      {"strtype": "_style/Text_Spacing", "intarray": [1, 3], "flags": 16, "InheritedType": 7}
+                    ]}
+                  ]}
+                ]
+              },
+              {
+                "guid": "GUID1012-1S1", "deepid": 3, "saved_objtypeKey": "BUTTON", "children": [],
+                "properties": [
+                  {"strtype": "OBJECT/Name", "strval": "OpenDetails", "InheritedType": 10},
+                  {"strtype": "OBJECT/Position", "intarray": [8, 39], "flags": 17, "InheritedType": 7},
+                  {"strtype": "OBJECT/Size", "intarray": [120, 34], "flags": 17, "InheritedType": 7},
+                  {"strtype": "OBJECT/Clickable", "strval": "True", "InheritedType": 2},
+                  {"strtype": "_event/EventHandler", "strval": "CLICKED", "InheritedType": 4, "disabled": false, "childs": [
+                    {"strtype": "_custom/name", "strval": "OpenDetailsEvent", "InheritedType": 10},
+                    {"strtype": "_event/action", "strval": "MODIFY FLAG", "InheritedType": 10, "childs": [
+                      {"strtype": "MODIFY FLAG/Object", "strval": "GUID1101-1S1", "InheritedType": 9},
+                      {"strtype": "MODIFY FLAG/Flag", "strval": "HIDDEN", "InheritedType": 3},
+                      {"strtype": "MODIFY FLAG/Action", "strval": "ADD", "InheritedType": 3}
+                    ]},
+                    {"strtype": "_event/action", "strval": "CHANGE SCREEN", "InheritedType": 10, "childs": [
+                      {"strtype": "CHANGE SCREEN/Screen_to", "strval": "GUID1100-1S1", "InheritedType": 9},
+                      {"strtype": "CHANGE SCREEN/Fade_mode", "strval": "NONE", "InheritedType": 3},
+                      {"strtype": "CHANGE SCREEN/Speed", "integer": 0, "InheritedType": 6}
+                    ]}
+                  ]}
+                ]
+              }
+            ]
+          },
+          {
+            "guid": "GUID1020-1S1", "deepid": 2, "saved_objtypeKey": "SLIDER", "children": [],
+            "properties": [
+              {"strtype": "OBJECT/Name", "strval": "Volume", "InheritedType": 10},
+              {"strtype": "OBJECT/Position", "intarray": [20, 118], "flags": 17, "InheritedType": 7},
+              {"strtype": "OBJECT/Size", "intarray": [200, 14], "flags": 17, "InheritedType": 7},
+              {"strtype": "SLIDER/Range", "intarray": [-20, 80], "InheritedType": 7},
+              {"strtype": "SLIDER/Value", "integer": 37, "InheritedType": 6},
+              {"strtype": "SLIDER/Value_left", "integer": 10, "InheritedType": 6},
+              {"strtype": "SLIDER/Mode", "strval": "RANGE", "InheritedType": 3},
+              {"strtype": "SLIDER/Style_indicator", "InheritedType": 11, "childs": [
+                {"strtype": "_style/StyleState", "strval": "DEFAULT", "childs": [
+                  {"strtype": "_style/Bg_Color", "intarray": [10, 180, 100, 255], "flags": 4096, "InheritedType": 7}
+                ]}
+              ]},
+              {"strtype": "SLIDER/Style_knob", "InheritedType": 11, "childs": [
+                {"strtype": "_style/StyleState", "strval": "CHECKED|PRESSED", "childs": [
+                  {"strtype": "_style/Bg_Color", "intarray": [250, 160, 20, 255], "flags": 4096, "InheritedType": 7},
+                  {"strtype": "_style/Padding", "intarray": [3, 4, 5, 6], "InheritedType": 7}
+                ]}
+              ]}
+            ]
+          },
+          {
+            "guid": "GUID1030-1S1", "deepid": 2, "saved_objtypeKey": "TEXTAREA", "children": [],
+            "properties": [
+              {"strtype": "OBJECT/Name", "strval": "Entry", "InheritedType": 10},
+              {"strtype": "OBJECT/Position", "intarray": [20, 148], "flags": 17, "InheritedType": 7},
+              {"strtype": "OBJECT/Size", "intarray": [180, 36], "flags": 17, "InheritedType": 7},
+              {"strtype": "TEXTAREA/Text", "strval": "Bonjour", "InheritedType": 10},
+              {"strtype": "TEXTAREA/Placeholder", "strval": "Your name", "InheritedType": 10},
+              {"strtype": "TEXTAREA/One_line_mode", "strval": "True", "InheritedType": 2},
+              {"strtype": "TEXTAREA/Max_text_length", "integer": 24, "InheritedType": 6}
+            ]
+          },
+          {
+            "guid": "GUID1031-1S1", "deepid": 2, "saved_objtypeKey": "KEYBOARD", "children": [],
+            "properties": [
+              {"strtype": "OBJECT/Name", "strval": "EntryKeyboard", "InheritedType": 10},
+              {"strtype": "OBJECT/Position", "intarray": [0, 188], "flags": 17, "InheritedType": 7},
+              {"strtype": "OBJECT/Size", "intarray": [320, 52], "flags": 17, "InheritedType": 7},
+              {"strtype": "KEYBOARD/Target_textarea", "strval": "GUID1030-1S1", "InheritedType": 9},
+              {"strtype": "KEYBOARD/Mode", "strval": "NUMBER", "InheritedType": 3},
+              {"strtype": "OBJECT/Hidden", "strval": "True", "InheritedType": 2}
+            ]
+          }
+        ]
+      },
+      {
+        "guid": "GUID1100-1S1", "deepid": 1, "isPage": true, "saved_objtypeKey": "SCREEN",
+        "properties": [
+          {"strtype": "OBJECT/Name", "strval": "Details", "InheritedType": 10},
+          {"strtype": "OBJECT/Size", "intarray": [320, 240], "flags": 17, "InheritedType": 7}
+        ],
+        "children": [
+          {
+            "guid": "GUID1101-1S1", "deepid": 2, "saved_objtypeKey": "LABEL", "children": [],
+            "properties": [
+              {"strtype": "OBJECT/Name", "strval": "Status", "InheritedType": 10},
+              {"strtype": "OBJECT/Position", "intarray": [16, 20], "flags": 17, "InheritedType": 7},
+              {"strtype": "OBJECT/Size", "intarray": [250, 32], "flags": 17, "InheritedType": 7},
+              {"strtype": "LABEL/Text", "strval": "Waiting", "InheritedType": 10}
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
