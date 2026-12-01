@@ -18,12 +18,16 @@
 #include "ScreenMemory.h"
 #include "TextInputModes.h"
 #include "EditorInputMatrix.h"
+#include "EditorInputTest.h"
 #include "ObjectIcons.h"
 #include "HierarchyIcons.h"
 #include "MenuToolbarIcons.h"
 #include "Updates.h"
 #include "ThemeGallery.h"
 #include "Variables.h"
+#include "WidgetProperties.h"
+#include "CommonProperties.h"
+#include "CompoundProperties.h"
 #include "../Figma/FigmaEditor.h"
 #include "../SquareLine/SquareLineEditor.h"
 #include "../../../UICreator/Utils/SdlSimulator.h"
@@ -134,6 +138,15 @@ int main(int argc, char* argv[])
         SdlSimulator simulator;
         Require(simulator.Initialize(1440, 960), "SDL initialization failed");
         UI editor(simulator.GetKeyboard());
+        if (argc == 2 && std::string(argv[1]) == "--widget-properties") {
+            CheckWidgetProperties(editor, simulator); return 0;
+        }
+        if (argc == 2 && std::string(argv[1]) == "--common-properties") {
+            CheckCommonProperties(editor, simulator); return 0;
+        }
+        if (argc == 2 && std::string(argv[1]) == "--compound-properties") {
+            CheckCompoundProperties(editor, simulator); return 0;
+        }
         if (argc == 3 && std::string(argv[1]) == "--figma-import") {
             CheckFigmaEditor(editor, simulator, std::filesystem::u8path(argv[2])); return 0;
         }
@@ -1210,9 +1223,10 @@ int main(int argc, char* argv[])
             auto* object = lv_obj_get_child(surface, -1);
             const auto* type = Serialization::CustomWidgets::Type(object);
             Require(type != nullptr && std::string(type) == (std::string(widget) == "Text box" ? "textBox" : "layerView"), "Custom widget type was not retained");
-            auto* title = FindText(lv_screen_active(), "Title");
+            auto* properties = static_cast<ObjectUserData*>(lv_obj_get_user_data(object))->toolTray->GetPropertyWindow();
+            auto* title = EditorInputTest::FindField(properties->ObjectPropWin()->GetWindow(), "Title");
             Require(title != nullptr, "Custom title editor is missing");
-            lv_textarea_set_text(lv_obj_get_child(lv_obj_get_parent(title), 1), "Custom title");
+            lv_textarea_set_text(title, "Custom title");
             Require(Serialization::CustomWidgets::ToJSON(object)[type]["title"] == "Custom title", "Custom property edit did not reach its widget");
             if (std::string(widget) == "Text box")
             {

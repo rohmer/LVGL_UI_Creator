@@ -40,7 +40,7 @@ CUSTOM_DEPENDENCIES = {
     "radioGroup": {"BUTTON", "LABEL", "FLEX"},
     "checkboxButton": {"BUTTON", "LABEL", "CHECKBOX", "FLEX"},
     "labeledCheckbox": {"BUTTON", "LABEL", "CHECKBOX", "FLEX"},
-    "datePicker": {"BUTTON", "LABEL", "FLEX", "CALENDAR"},
+    "datePicker": {"BUTTON", "LABEL", "FLEX", "CALENDAR", "CALENDAR_HEADER_ARROW"},
     "menu": {"BUTTON", "LABEL", "FLEX"},
 }
 CUSTOM_SOURCES = {"LVSERIAL_USE_ADVANCED_KEYBOARD": [keyboard_dependency.PREFIX + "/src/" + name for name in (
@@ -52,7 +52,7 @@ DEPENDENCIES = {
     "SLIDER": {"BAR"}, "SPINBOX": {"TEXTAREA"}, "SPINNER": {"ARC"},
     "KEYBOARD": {"BUTTONMATRIX", "TEXTAREA"}, "TEXTAREA": {"LABEL"},
     "DROPDOWN": {"LABEL"}, "ROLLER": {"LABEL"},
-    "CALENDAR": {"BUTTONMATRIX", "BUTTON", "LABEL", "FLEX", "CALENDAR_HEADER_ARROW"},
+    "CALENDAR": {"BUTTONMATRIX", "BUTTON", "LABEL", "FLEX"},
     "TABVIEW": {"BUTTON", "LABEL", "FLEX"}, "MSGBOX": {"BUTTON", "LABEL", "IMAGE", "FLEX"},
     "QRCODE": {"CANVAS"}, "BARCODE": {"CANVAS"}, "CANVAS": {"IMAGE"},
 }
@@ -516,6 +516,10 @@ def analyze_projects(documents: list[dict], *, color_depth=16, default_font=14) 
                 if sections:
                     kinds.add(sections[0]); need(SECTIONS[sections[0]], path or "widget")
                     if sections[0] == "scale" and value["scale"].get("variant") == "gauge": need("LINE", "scale gauge needle")
+                    if sections[0] == "cal":
+                        dropdown = value["cal"].get("header", "arrow") == "dropdown"
+                        need("CALENDAR_HEADER_DROPDOWN" if dropdown else "CALENDAR_HEADER_ARROW", "calendar header")
+                        if dropdown: need("DROPDOWN", "calendar dropdown header")
                     if sections[0] == "button" and value["button"].get("layout", 0): need("FLEX", "legacy button layout")
                     if sections[0] == "img" and value["img"].get("srcType") == 1 and "asset" not in value["img"]:
                         raise ValueError("Import/embed external image files in the editor before creating a self-contained ESP32 component")
@@ -719,7 +723,9 @@ def source_plan(plan: dict, root: Path) -> list[str]:
     for feature, directory in WIDGET_DIRS.items():
         if feature in enabled:
             for source in (lvgl / "src/widgets" / directory).glob("*.c"):
-                if source.name == "lv_calendar_header_dropdown.c" or source.name == "lv_calendar_chinese.c": continue
+                if source.name == "lv_calendar_chinese.c": continue
+                if source.name == "lv_calendar_header_dropdown.c" and "CALENDAR_HEADER_DROPDOWN" not in enabled: continue
+                if source.name == "lv_calendar_header_arrow.c" and "CALENDAR_HEADER_ARROW" not in enabled: continue
                 selected.add(source.relative_to(root).as_posix())
     for feature in ("FLEX", "GRID"):
         if feature in enabled: add("src/layouts/" + feature.lower() + "/*.c")

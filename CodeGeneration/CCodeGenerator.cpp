@@ -1,4 +1,5 @@
 #include "CCodeGenerator.h"
+#include <Serialization/WidgetPropertySettings.h>
 #include "ProjectAssets.h"
 #include "CRuntime.h"
 #include "../LVSerial/Serialization/InteractionActions.h"
@@ -84,7 +85,7 @@ std::string kind(const json& r) {
     throw std::runtime_error("Widget record has no base or supported widget type");
 }
 struct Generator {
-    std::ostringstream globals,body,assets,assetHeader,header,variableCode,variableInit,variableFree,variableWiring,keyboardFree,actionCode,actionInit;
+    std::ostringstream globals,body,assets,assetHeader,header,variableCode,variableInit,variableFree,variableWiring,keyboardFree,actionCode,actionInit,scaleStyleFree;
     std::filesystem::path source;
     std::string target="9.6";
     std::set<std::string> requirements, keyboardLanguages;
@@ -534,12 +535,15 @@ std::string Generator::object(const json& r,const std::string& parent,const std:
         const int layout=d.value("layout",0);if(layout) {requirements.insert("FLEX");call("lv_obj_set_flex_flow",o,layout>=2&&layout<=4?"LV_FLEX_FLOW_COLUMN":layout>=8?"LV_FLEX_FLOW_ROW_WRAP":"LV_FLEX_FLOW_ROW");call("lv_obj_set_flex_align",o,std::string(layout==1?"LV_FLEX_ALIGN_CENTER":"LV_FLEX_ALIGN_START")+", "+(layout==1||layout==3||layout==6?"LV_FLEX_ALIGN_CENTER":layout==4||layout==7?"LV_FLEX_ALIGN_END":"LV_FLEX_ALIGN_START")+", LV_FLEX_ALIGN_START");}
         for(auto s:{std::make_pair("rel","0"),{"pr","LV_STATE_PRESSED"},{"ina","LV_STATE_DISABLED"},{"tglRel","LV_STATE_CHECKED"},{"tglPr","LV_STATE_CHECKED | LV_STATE_PRESSED"}})legacyStyle(o,section(section(d,"styles"),s.first),s.second);
     } else if(t=="label") {
+        const auto maxLines=Serialization::WidgetPropertySettings::MaxLines(r);
         if(r.value("longmode",0)==2)text(r,"text","lv_label_set_text",o);
         else literalText(r,"text","lv_label_set_text",o);
         if(r.contains("longmode")){const char* modes[]={"LV_LABEL_LONG_MODE_WRAP","LV_LABEL_LONG_MODE_WRAP","LV_LABEL_LONG_MODE_DOTS","LV_LABEL_LONG_MODE_SCROLL","LV_LABEL_LONG_MODE_SCROLL_CIRCULAR","LV_LABEL_LONG_MODE_CLIP"};const auto mode=r["longmode"].get<int>();if(mode<0||mode>5)throw std::runtime_error("Invalid label long mode");call("lv_label_set_long_mode",o,modes[mode]);}
+        if(maxLines>0)call("lv_label_set_max_lines",o,std::to_string(maxLines));
         if(!Serialization::HasNativeStyleSnapshot(section(r,"base")) && r.contains("textalign")){const char* align[]={"LV_TEXT_ALIGN_LEFT","LV_TEXT_ALIGN_CENTER","LV_TEXT_ALIGN_RIGHT"};const auto index=r["textalign"].get<int>();if(index<0||index>2)throw std::runtime_error("Invalid label alignment");call("lv_obj_set_style_text_align",o,std::string(align[index])+", LV_PART_MAIN");}
         if(!Serialization::HasNativeStyleSnapshot(section(r,"base")) && r.contains("drawback"))call("lv_obj_set_style_bg_opa",o,std::string(r.value("drawback",false)?"LV_OPA_COVER":"LV_OPA_TRANSP")+", LV_PART_MAIN");
     } else if(t=="checkbox"||t=="switch") {
+        if(t=="switch") {const auto orientation=Serialization::WidgetPropertySettings::Orientation(d);if(orientation)call("lv_switch_set_orientation",o,std::to_string(orientation));}
         if(t=="checkbox")literalText(d,"text","lv_checkbox_set_text",o);
         prop(d,"checked","lv_obj_set_checked",o);prop(d,"inact","lv_obj_set_disabled",o);
         if(t=="checkbox")for(auto s:{std::make_pair("bg","LV_PART_MAIN"),{"rel","LV_PART_INDICATOR"},{"pr","(lv_style_selector_t)LV_PART_INDICATOR | LV_STATE_PRESSED"},{"tglRel","(lv_style_selector_t)LV_PART_INDICATOR | LV_STATE_CHECKED"},{"tglPr","(lv_style_selector_t)LV_PART_INDICATOR | LV_STATE_CHECKED | LV_STATE_PRESSED"},{"ina","(lv_style_selector_t)LV_PART_INDICATOR | LV_STATE_DISABLED"}})legacyStyle(o,section(section(d,"style"),s.first),s.second);
@@ -589,13 +593,17 @@ std::string Generator::object(const json& r,const std::string& parent,const std:
         }
         auto& off=section(d,"offset");prop(off,"x","lv_image_set_offset_x",o);prop(off,"y","lv_image_set_offset_y",o);
     } else if(t=="calendar") {
-        requirements.insert("CALENDAR_HEADER_ARROW");
-        line("lv_calendar_add_header_arrow("+o+");");
+        const auto settings=Serialization::WidgetPropertySettings::Calendar(d);
+        const bool dropdown=settings.at("header")=="dropdown";
+        requirements.insert(dropdown?"CALENDAR_HEADER_DROPDOWN":"CALENDAR_HEADER_ARROW");
+        if(dropdown)requirements.insert("DROPDOWN");
+        line(std::string(dropdown?"lv_calendar_add_header_dropdown(":"lv_calendar_add_header_arrow(")+o+");");
+        if(dropdown && !settings.at("yearList").get_ref<const std::string&>().empty())call("lv_calendar_header_dropdown_set_year_list",o,quote(settings.at("yearList").get<std::string>()));
         auto& today=section(d,"today");if(!today.empty())call("lv_calendar_set_today_date",o,number(today.at("year"))+", "+number(today.at("month"))+", "+number(today.at("day")));
         auto& shown=section(d,"shown");if(!shown.empty())call("lv_calendar_set_showed_date",o,number(shown.at("year"))+", "+number(shown.at("month")));
         if(d.contains("hlDates")&&!d["hlDates"].empty()) {auto name=unique("dates");globals<<"static lv_calendar_date_t "<<name<<"[] = {";for(auto& date:d["hlDates"])globals<<'{'<<date.at("year")<<','<<date.at("month")<<','<<date.at("day")<<"},";globals<<"};\n";call("lv_calendar_set_highlighted_dates",o,name+", "+std::to_string(d["hlDates"].size()));}
         if(d.contains("dayN")) {auto name=unique("days");globals<<"static const char *"<<name<<"[] = {";for(auto& day:d["dayN"])globals<<quote(day)<<',';globals<<"};\n";call("lv_calendar_set_day_names",o,name);}
-        if(d.contains("monthN")) {
+        if(d.contains("monthN") && !dropdown) {
             if(d["monthN"].size()!=12)throw std::runtime_error("Calendar requires twelve month names");
             auto name=unique("months");globals<<"static const char *const "<<name<<"[] = {";for(auto& month:d["monthN"])globals<<quote(month)<<',';globals<<"};\n";
             globals<<"static void "<<name<<"_update(lv_event_t *event) { lv_obj_t *calendar=lv_event_get_target_obj(event); const lv_calendar_date_t *date=lv_calendar_get_showed_date(calendar); if (date && date->month>=1 && date->month<=12 && ui_calendar_month_label(calendar)) lv_label_set_text_fmt(ui_calendar_month_label(calendar), \"%u %s\", date->year, "<<name<<"[date->month-1]); }\n";
@@ -626,8 +634,35 @@ std::string Generator::object(const json& r,const std::string& parent,const std:
         if(d.contains("rows")){call("lv_table_set_row_count",o,std::to_string(d["rows"].size()));for(size_t i=0;i<d["rows"].size();++i)for(size_t j=0;j<d["rows"][i].size();++j){const auto& cell=d["rows"][i][j];auto pos=std::to_string(i)+", "+std::to_string(j);call("lv_table_set_cell_value",o,pos+", "+quote(cell.value("text",std::string{})));call("lv_table_set_cell_ctrl",o,pos+", "+std::to_string(cell.value("flags",0)));}}
         call("lv_table_set_selected_cell",o,std::to_string(d.value("selectedRow",0xffffu))+", "+std::to_string(d.value("selectedColumn",0xffffu)));
     } else if(t=="scale") {
+        const auto settings=Serialization::WidgetPropertySettings::Scale(d);
         prop(d,"mode","lv_scale_set_mode",o);call("lv_scale_set_range",o,std::to_string(d.value("min",0))+", "+std::to_string(d.value("max",100)));
         for(auto p:{std::make_pair("ticks","total_tick_count"),{"majorEvery","major_tick_every"},{"rotation","rotation"},{"angleRange","angle_range"},{"showLabels","label_show"}})prop(d,p.first,"lv_scale_set_"+std::string(p.second),o);
+        if(settings.at("postDraw").get<bool>())call("lv_scale_set_post_draw",o,"true");
+        if(settings.at("ticksOnTop").get<bool>())call("lv_scale_set_draw_ticks_on_top",o,"true");
+        if(!settings.at("labels").empty()) {
+            auto name=unique("scale_labels");globals<<"static const char *"<<name<<"[] = {";
+            for(const auto& label:settings.at("labels"))globals<<quote(label.get<std::string>())<<',';
+            globals<<"NULL};\n";call("lv_scale_set_text_src",o,name);
+        }
+        for(const auto& section:settings.at("sections")) {
+            auto sn=unique("scale_section");line("lv_scale_section_t *"+sn+" = lv_scale_add_section("+o+");");
+            line("if (!"+sn+") {ui_deinit();return false;}");
+            call("lv_scale_set_section_range",o,sn+", "+number(section.at("min"))+", "+number(section.at("max")));
+            for(const auto& part:section.at("styles").items()) {
+                if(part.value().empty())continue;
+                auto st=unique("scale_style");globals<<"static lv_style_t "<<st<<";\nstatic bool "<<st<<"_initialized;\n";
+                line("lv_style_init(&"+st+"); "+st+"_initialized=true;");
+                scaleStyleFree<<"    if ("<<st<<"_initialized) {lv_style_reset(&"<<st<<"); "<<st<<"_initialized=false;}\n";
+                for(const auto& value:part.value().items()) {
+                    auto expression=value.key()=="text_font"?font(value.value()):number(value.value());
+                    uint32_t id=0;bool color=false;
+                    if(value.key()!="text_font" && Serialization::NativeStyles::FindScalarProperty(value.key(),id,color) && color)expression="lv_color_hex("+expression+")";
+                    call("lv_style_set_"+value.key(),"&"+st,expression);
+                }
+                const std::string suffix=part.key()=="Main"?"main":part.key()=="Indicator"?"indicator":"items";
+                call("lv_scale_set_section_style_"+suffix,o,sn+", &"+st);
+            }
+        }
         children(d,"children",o);
         if(d.value("variant",std::string{})=="gauge") {requirements.insert("LINE");auto needle=object({{"base",json::object()},{"line",json::object()}},o);call("lv_obj_set_style_line_color",needle,"lv_color_hex("+std::to_string(d.value("needleColor",0xffffffu))+"), 0");call("lv_obj_set_style_line_width",needle,std::to_string(d.value("needleWidth",3))+", 0");call("lv_obj_update_layout",o,"");call("lv_scale_set_line_needle_value",o,needle+", "+std::to_string(d.value("needleLength",50))+", "+std::to_string(d.value("value",50)));}
     } else if(t=="tabview"||t=="tileview") {
@@ -640,8 +675,8 @@ std::string Generator::object(const json& r,const std::string& parent,const std:
         auto active=d.value("active",0u);if(active<panels.size())call(tabs?"lv_tabview_set_active":"lv_tileview_set_tile",o,(tabs?std::to_string(active):panels[active])+", LV_ANIM_OFF");
     } else if(t=="window") {
         requirements.insert("FLEX");call("lv_obj_set_flex_flow",o,"LV_FLEX_FLOW_COLUMN");
-        auto h=object({{"base",d.value("headerBase",json::object())}},o);call("lv_obj_set_height",h,std::to_string(d.value("headerHeight",40)));call("lv_obj_set_flex_flow",h,"LV_FLEX_FLOW_ROW");
-        auto c=object({{"base",d.value("contentBase",json::object())}},o);call("lv_obj_set_flex_grow",c,"1");children(d,"header",h);children(d,"children",c);
+        auto h=object({{"base",json::object()}},o);call("lv_obj_set_height",h,std::to_string(d.value("headerHeight",40)));call("lv_obj_set_flex_flow",h,"LV_FLEX_FLOW_ROW");base(h,section(d,"headerBase"));
+        auto c=object({{"base",json::object()}},o);call("lv_obj_set_flex_grow",c,"1");base(c,section(d,"contentBase"));children(d,"header",h);children(d,"children",c);
         if(!d.contains("header")&&d.contains("title"))object({{"base",json::object()},{"text",d["title"]}},h);
     } else if(t=="messagebox") {
         if(d.contains("headerBase")||!d.value("title",std::string{}).empty()||(d.contains("headerButtons")&&!d["headerButtons"].empty()))call("lv_msgbox_add_title",o,quote(d.value("title",std::string{})));
@@ -1379,7 +1414,7 @@ static void ui_cancel_legacy_screen_transition(lv_obj_t *screen)
     if(usesTransitions)c<<"    /* Cancel a pending first-screen transition even before it becomes active. */\n    if (active && active==ui_previous_screen) {\n        lv_obj_t *guard=lv_obj_create(NULL);\n        if (guard) {lv_screen_load(guard);lv_screen_load(ui_previous_screen);lv_obj_delete(guard);}\n    }\n";
     c<<"    for (i=0;i<"<<screenCount<<";++i) if (ui_screens[i] && active == ui_screens[i]) { if (!ui_previous_screen) ui_previous_screen=lv_obj_create(NULL); lv_screen_load(ui_previous_screen); break; }\n    for (i=0;i<"<<screenCount<<";++i) if (ui_screens[i]) lv_obj_delete(ui_screens[i]);\n";
     if(!focusOwners.empty())c<<"    ui_focus_free();\n";
-    c<<keyboardFree.str()<<variableFree.str()<<"    if (ui_previous_screen) {\n        lv_obj_remove_event_cb_with_user_data(ui_previous_screen, ui_forget_object, &ui_previous_screen);\n    }\n    ui_previous_screen=NULL;\n    ui_ready=false;\n    ui_syncing_vars=false;\n}\n";
+    c<<keyboardFree.str()<<variableFree.str()<<scaleStyleFree.str()<<"    if (ui_previous_screen) {\n        lv_obj_remove_event_cb_with_user_data(ui_previous_screen, ui_forget_object, &ui_previous_screen);\n    }\n    ui_previous_screen=NULL;\n    ui_ready=false;\n    ui_syncing_vars=false;\n}\n";
     c<<"bool ui_init(void) {\n    if (ui_ready) return true;\n    if (!lv_display_get_default()) return false;\n    ui_previous_screen=lv_screen_active(); if (ui_previous_screen) ui_track_object(ui_previous_screen, &ui_previous_screen);\n    ui_ready=true;\n";
     if(!focusOwners.empty())c<<"    ui_focus_group=lv_group_get_default();\n";
     c<<body.str()<<variableInit.str()<<actionInit.str();

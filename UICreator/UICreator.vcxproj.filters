@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <ClInclude Include="Windows\PropertyWindows\CommonProperties.h"><Filter>Header Files</Filter></ClInclude>
     <ClCompile Include="$(AdvancedKeyboardRoot)\tools\NativeTrieGenerator\source\TrainingModel.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="$(AdvancedKeyboardRoot)\tools\ModelCodec\RadixModelBuilder.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClInclude Include="$(AdvancedKeyboardRoot)\tools\NativeTrieGenerator\source\TrainingModel.h"><Filter>Header Files</Filter></ClInclude>

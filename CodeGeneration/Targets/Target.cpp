@@ -47,6 +47,22 @@ static void Walk(json &value, const json &caps, const std::string &target, bool 
     }
     if (!value.is_object())
         return;
+    if(value.contains("base") && value.contains("text") && value["text"].is_string() && value.value("maxLines",0)>0)
+        throw std::invalid_argument("Label maximum lines requires LVGL 9.6 or later");
+    if(value.contains("switch") && (target=="9.1" || target=="9.2" || target=="8.3") && value["switch"].value("orientation",0)!=0)
+        throw std::invalid_argument("Explicit switch orientation requires LVGL 9.3 or later");
+    if(value.contains("cal") && target=="8.3" && value["cal"].value("header",std::string("arrow"))=="dropdown")
+        throw std::invalid_argument("Configurable calendar dropdown headers require LVGL 9.1 or later");
+    if(value.contains("scale")) {
+        auto& scale=value["scale"];
+        if(target=="8.3" && (!scale.value("labels",json::array()).empty() || !scale.value("sections",json::array()).empty() || scale.value("postDraw",false) || scale.value("ticksOnTop",false)))
+            throw std::invalid_argument("Custom scale labels, sections and draw order require LVGL 9.1 or later");
+        if(target=="9.1" && scale.value("ticksOnTop",false))throw std::invalid_argument("Scale ticksOnTop requires LVGL 9.2 or later");
+        if(scale.contains("sections"))for(auto& section:scale["sections"])if(section.contains("styles"))for(auto& part:section["styles"].items()) {
+            json wrapper={{"nativeStyles",json::array({{{"selector",0},{"values",part.value()}}})}};
+            Walk(wrapper,caps,target,runtime);part.value()=std::move(wrapper["nativeStyles"][0]["values"]);
+        }
+    }
     if (value.contains("base") && (value.contains("barcode") || value.contains("qrcode") || value.contains("advancedKeyboard")))
         throw std::invalid_argument("Barcode, QR code and Advanced Keyboard widgets require the bundled LVGL 9.6 target");
     if(runtime && value.contains("deviceFrames")) {

@@ -3,6 +3,7 @@
 #include "LVCalendar.h"
 #if LVGL_VERSION_MAJOR >= 9 || defined(LV_RUNTIME_PORTABLE)
 #include "WidgetRecords.h"
+#include "WidgetPropertySettings.h"
 #include "Style.h"
 #include <array>
 #include <stdexcept>
@@ -25,7 +26,12 @@ namespace Serialization
             for (uint32_t i = 0; i < lv_obj_get_child_count(calendar); ++i)
             {
                 auto* child = lv_obj_get_child(calendar, i);
+#if LV_USE_CALENDAR_HEADER_ARROW
                 if (lv_obj_get_class(child) == &lv_calendar_header_arrow_class) return child;
+#endif
+#if LV_USE_CALENDAR_HEADER_DROPDOWN
+                if (lv_obj_get_class(child) == &lv_calendar_header_dropdown_class) return child;
+#endif
             }
             return nullptr;
         }
@@ -35,8 +41,10 @@ namespace Serialization
             const auto& state = WidgetData<CalendarData>(calendar);
             auto* header = Header(calendar);
             const auto* shown = lv_calendar_get_showed_date(calendar);
-            if (header && state.months.size() == 12 && shown->month >= 1 && shown->month <= 12)
+#if LV_USE_CALENDAR_HEADER_ARROW
+            if (header && lv_obj_get_class(header)==&lv_calendar_header_arrow_class && state.months.size() == 12 && shown->month >= 1 && shown->month <= 12)
                 lv_label_set_text_fmt(lv_obj_get_child(header, 1), "%u %s", shown->year, state.months[shown->month - 1].c_str());
+#endif
         }
 
         std::pair<lv_obj_t*, lv_style_selector_t> StyleTarget(lv_obj_t* object, const std::string& key)
@@ -58,6 +66,10 @@ namespace Serialization
     json LVCalendar::ToJSON(lv_obj_t* object)
     {
         auto record = ReadSection(object, "cal");
+        record=WidgetPropertySettings::Calendar(std::move(record));
+#if LV_USE_CALENDAR_HEADER_DROPDOWN
+        if(auto* header=Header(object))record["header"]=lv_obj_get_class(header)==&lv_calendar_header_dropdown_class?"dropdown":"arrow";
+#endif
         const auto& state = WidgetData<CalendarData>(object);
         record["dayN"] = state.days.empty() ? std::vector<std::string>{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"} : state.days;
         record["monthN"] = state.months.empty() ? std::vector<std::string>{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"} : state.months;
@@ -82,16 +94,47 @@ namespace Serialization
         if (!j["base"].is_object())
             return nullptr;
         auto* object = LVObject::FromJSON(j["base"], lv_calendar_create(lv_screen_active()));
-        lv_calendar_add_header_arrow(object);
         auto record = j["cal"];
         if (!record.is_object())
-            return object;
+            record=json::object();
         Apply(object, record, !HasNativeStyleSnapshot(j["base"]));
         return object;
     }
 
     void LVCalendar::Apply(lv_obj_t* object, json record, bool applyStyles)
     {
+        record=WidgetPropertySettings::Calendar(std::move(record));
+        const auto previous=ReadSection(object,"cal");
+        const bool dropdown=record.at("header")=="dropdown";
+#if LVGL_VERSION_MAJOR < 9
+        if(dropdown)throw std::invalid_argument("Configurable calendar dropdown headers require LVGL 9.1 or later");
+#endif
+        auto* header=Header(object);
+        bool wasDropdown=false;
+#if LV_USE_CALENDAR_HEADER_DROPDOWN
+        wasDropdown=header && lv_obj_get_class(header)==&lv_calendar_header_dropdown_class;
+#else
+        if(dropdown)throw std::invalid_argument("Enable LV_USE_CALENDAR_HEADER_DROPDOWN for dropdown calendar headers");
+#endif
+        const bool resetYears=dropdown && record.at("yearList")=="" && previous.value("yearList",std::string{})!="";
+        if(header && (wasDropdown!=dropdown || resetYears)){lv_obj_delete(header);header=nullptr;}
+        if(!header) {
+            if(dropdown) {
+#if LVGL_VERSION_MAJOR >= 9 && LV_USE_CALENDAR_HEADER_DROPDOWN
+                header=lv_calendar_add_header_dropdown(object);
+#endif
+            } else {
+#if LV_USE_CALENDAR_HEADER_ARROW
+                header=lv_calendar_add_header_arrow(object);
+#else
+                throw std::invalid_argument("Enable LV_USE_CALENDAR_HEADER_ARROW for arrow calendar headers");
+#endif
+            }
+        }
+#if LVGL_VERSION_MAJOR >= 9 && LV_USE_CALENDAR_HEADER_DROPDOWN
+        if(dropdown && !record.at("yearList").get_ref<const std::string&>().empty())
+            lv_calendar_header_dropdown_set_year_list(object,record.at("yearList").get_ref<const std::string&>().c_str());
+#endif
         const auto validateDate = [](const json& date) {
             const int year = date.value("year", 2026), month = date.value("month", 1), day = date.value("day", 1);
             if (year < 1 || year > 65535 || month < 1 || month > 12 || day < 1 || day > 31)

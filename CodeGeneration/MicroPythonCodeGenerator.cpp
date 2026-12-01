@@ -6,6 +6,7 @@
 #include <Serialization/Base64.h>
 #include <Serialization/CodeWidgets.h>
 #include <Serialization/AdvancedControls.h>
+#include <Serialization/WidgetPropertySettings.h>
 #include <Serialization/ImageAsset.h>
 #include <Serialization/ImageRecords.h>
 #include <Serialization/InteractionActions.h>
@@ -338,6 +339,23 @@ struct Exporter {
             value["text"]["font"] = font(value["text"]["font"]);
         if (value.contains("advancedKeyboard"))
             throw std::invalid_argument("Advanced Keyboard requires the custom C++ widget; the official MicroPython binding does not expose it. Use a standard Keyboard or C/Protobuf export");
+        if(value.contains("base") && value.contains("text") && value["text"].is_string() && Serialization::WidgetPropertySettings::MaxLines(value)>0)
+            throw std::invalid_argument("Label maximum lines requires LVGL 9.6; the pinned MicroPython 9.3 binding needs a native extension or an unlimited label");
+        if(value.contains("switch"))Serialization::WidgetPropertySettings::Orientation(value.at("switch"));
+        if(value.contains("cal")) {
+            value["cal"]=Serialization::WidgetPropertySettings::Calendar(value.at("cal"));
+            requirements.insert(value["cal"]["header"]=="dropdown"?"LV_USE_CALENDAR_HEADER_DROPDOWN":"LV_USE_CALENDAR_HEADER_ARROW");
+            if(value["cal"]["header"]=="dropdown")requirements.insert("LV_USE_DROPDOWN");
+        }
+        if(value.contains("scale")) {
+            value["scale"]=Serialization::WidgetPropertySettings::Scale(value.at("scale"));
+            for(auto& section:value["scale"]["sections"])for(auto& part:section["styles"].items()) {
+                json wrapper={{"nativeStyles",json::array({{{"selector",0},{"values",part.value()}}})}};
+                CGeneration::PrepareTarget(wrapper,"9.3",false);
+                part.value()=std::move(wrapper["nativeStyles"][0]["values"]);
+                if(part.value().contains("text_font"))part.value()["text_font"]=font(part.value().at("text_font"));
+            }
+        }
         if (value.contains("textBox") || value.contains("layerView"))
             throw std::invalid_argument("The Text box and Layer view composite widgets require C/Protobuf export; replace them with native LVGL controls for MicroPython");
         for(const auto* type:{"radioGroup","checkboxButton","labeledCheckbox","datePicker","menu"})

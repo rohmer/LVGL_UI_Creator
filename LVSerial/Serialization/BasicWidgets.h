@@ -1,6 +1,7 @@
 #pragma once
 
 #include "WidgetRecords.h"
+#include "WidgetPropertySettings.h"
 #include "RuntimeFeatures.h"
 #include <algorithm>
 #include <vector>
@@ -150,7 +151,14 @@ namespace Serialization
             }
 #endif
 #if !LVSERIAL_MINIMAL_RUNTIME || LV_USE_SWITCH
-            if (type == "switch") data["checked"] = lv_obj_has_state(object, LV_STATE_CHECKED);
+            if (type == "switch") {
+                data["checked"] = lv_obj_has_state(object, LV_STATE_CHECKED);
+#if LV_VERSION_CHECK(9,3,0)
+                data["orientation"] = lv_switch_get_orientation(object);
+#else
+                data["orientation"] = 0;
+#endif
+            }
 #endif
 #if !LVSERIAL_MINIMAL_RUNTIME || LV_USE_TEXTAREA
             if (type == "textarea")
@@ -217,7 +225,7 @@ namespace Serialization
                 auto& strings = WidgetData<TextData>(object);
                 const auto symbol = data.value("symbol", json(LV_SYMBOL_DOWN));
                 strings.accepted = symbol.is_string() ? symbol.get<std::string>() : "";
-                lv_dropdown_set_symbol(object, strings.accepted.empty() ? nullptr : strings.accepted.c_str());
+                lv_dropdown_set_symbol(object, symbol.is_string() ? strings.accepted.c_str() : nullptr);
                 const auto text = data.find("text");
                 strings.text = text != data.end() && text->is_string() ? text->get<std::string>() : "";
                 lv_dropdown_set_text(object, text != data.end() && text->is_string() ? strings.text.c_str() : nullptr);
@@ -259,7 +267,15 @@ namespace Serialization
             }
 #endif
 #if !LVSERIAL_MINIMAL_RUNTIME || LV_USE_SWITCH
-            if (type == "switch") lv_obj_set_state(object, LV_STATE_CHECKED, data.value("checked", false));
+            if (type == "switch") {
+                const auto orientation=WidgetPropertySettings::Orientation(data);
+#if LV_VERSION_CHECK(9,3,0)
+                lv_switch_set_orientation(object,static_cast<lv_switch_orientation_t>(orientation));
+#else
+                if(orientation!=0)throw std::invalid_argument("Explicit switch orientation requires LVGL 9.3 or later");
+#endif
+                lv_obj_set_state(object, LV_STATE_CHECKED, data.value("checked", false));
+            }
 #endif
 #if !LVSERIAL_MINIMAL_RUNTIME || LV_USE_TEXTAREA
             if (type == "textarea")

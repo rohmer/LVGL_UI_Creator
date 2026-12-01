@@ -29,4 +29,5 @@ private:
     };
     static void layoutCB(lv_obj_t* obj, EditorEventCode event);
     static void fitCB(lv_obj_t* obj, EditorEventCode event);
+    static void toggleCB(lv_obj_t* obj, EditorEventCode event);
 };

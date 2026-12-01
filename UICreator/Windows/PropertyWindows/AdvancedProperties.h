@@ -7,6 +7,7 @@
 #include "../PropertyWindow.h"
 #include "../../Utils/EditorControls.h"
 #include "TextInputModeControl.h"
+#include "CommonProperties.h"
 #include "../../KeyboardModels/BundledTries.h"
 #include <Serialization/ExtendedWidgets.h>
 #include <Serialization/CustomWidgets.h>
@@ -29,7 +30,7 @@
 #if LVGL_VERSION_MAJOR >= 9
 class AdvancedProperties
 {
-    enum class Kind { Value, Numbers, Source, Width, Flag, Add, Remove };
+    enum class Kind { Value, Numbers, Source, Width, Flag, Add, Remove, CalendarHeader };
     struct EditorState { std::set<std::string> expanded; };
     struct Binding
     {
@@ -92,10 +93,13 @@ class AdvancedProperties
         if (key == "firstDay") return "First day of week";
         if (key == "horizontal") return "Arrange options horizontally";
         if (key == "description") return "Supporting label";
+        if (key == "yearList") return "Years (descending YYYY; blank uses defaults)";
+        if (key == "postDraw") return "Draw scale after children";
+        if (key == "ticksOnTop") return "Draw ticks above the scale";
         std::string result;
         for (char ch : key)
         {
-            if (std::isupper(static_cast<unsigned char>(ch))) result += ' ';
+            if (!result.empty() && std::isupper(static_cast<unsigned char>(ch))) result += ' ';
             result += ch == '_' || ch == '.' ? ' ' : ch;
         }
         if (!result.empty()) result[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(result[0])));
@@ -158,7 +162,9 @@ class AdvancedProperties
             else
             {
                 json value;
-                if (binding->path == "/textBox/inputMode")
+                if (binding->kind == Kind::CalendarHeader)
+                    value = lv_dropdown_get_selected(field) == 0 ? "arrow" : "dropdown";
+                else if (binding->path == "/textBox/inputMode")
                     value = Serialization::TextInputMode::Name(static_cast<lv_advanced_keyboard_input_mode_t>(lv_dropdown_get_selected(field)));
                 else if (binding->path == "/datePicker/format")
                 {
@@ -282,7 +288,8 @@ class AdvancedProperties
         lv_obj_t* control;
         std::vector<int> choices;
         std::string options;
-        if (path == "/textBox/inputMode") options = TextInputModeControl::Options;
+        if (path == "/cal/header") { options = "Arrow buttons\nDropdown month and year"; kind = Kind::CalendarHeader; }
+        else if (path == "/textBox/inputMode") options = TextInputModeControl::Options;
         else if (path == "/datePicker/format") options = "YYYY-MM-DD\nDD/MM/YYYY\nMM/DD/YYYY";
         else if (path == "/datePicker/firstDay")
         { options = "Sunday\nMonday\nTuesday\nWednesday\nThursday\nFriday\nSaturday"; choices = {0, 1, 2, 3, 4, 5, 6}; }
@@ -365,11 +372,13 @@ class AdvancedProperties
             auto* label = lv_label_create(field);
             lv_label_set_text(label, title.c_str());
             if (path == "/textBox/inputMode") TextInputModeControl::AddHint(label);
+            if (path == "/cal/yearList") EditorStyle::Help(field, "Use consecutive four-digit years, one per line: 2030, 2029, 2028. Leave blank for the default range.");
             if (!options.empty())
             {
                 control = lv_dropdown_create(field);
                 lv_dropdown_set_options(control, options.c_str());
-                if (path == "/textBox/inputMode") lv_dropdown_set_selected(control, Serialization::TextInputMode::Parse(value.get<std::string>()));
+                if (kind == Kind::CalendarHeader) lv_dropdown_set_selected(control, value == "dropdown" ? 1 : 0);
+                else if (path == "/textBox/inputMode") lv_dropdown_set_selected(control, Serialization::TextInputMode::Parse(value.get<std::string>()));
                 else if (path == "/datePicker/format")
                 {
                     const auto format = value.get<std::string>();
@@ -397,7 +406,8 @@ class AdvancedProperties
                     text = stream.str();
                 }
                 else text = value.dump();
-                const bool multiline = kind == Kind::Numbers || text.find('\n') != std::string::npos;
+                const bool multiline = kind == Kind::Numbers || path == "/cal/yearList" ||
+                    value.is_string() && (path.size() >= 5 && path.substr(path.size() - 5) == "/text") || text.find('\n') != std::string::npos;
                 lv_textarea_set_one_line(control, !multiline);
                 lv_textarea_set_text(control, text.c_str());
                 lv_obj_set_height(control, multiline ? 76 : 36);
@@ -412,6 +422,11 @@ class AdvancedProperties
 
     static json NewItem(const json& record, const std::string& key)
     {
+        if (key == "labels" && record.contains("scale")) return "Label";
+        if (key == "sections" && record.contains("scale")) return {{"min", 0}, {"max", 100}, {"styles", {
+            {"Main", {{"arc_color", 0xffef4444u}, {"arc_width", 6}, {"line_color", 0xffef4444u}, {"line_width", 4}}},
+            {"Indicator", {{"line_color", 0xffef4444u}, {"line_width", 4}, {"text_color", 0xffef4444u}}},
+            {"Items", {{"line_color", 0xffef4444u}, {"line_width", 2}}}}}};
         if (key == "options" && record.contains("radioGroup")) return {{"text", "New option"}, {"disabled", false}};
         if (key == "items" && record.contains("menu"))
         {
@@ -468,15 +483,82 @@ class AdvancedProperties
         },LV_EVENT_ALL,new ImageChoice{window,object,state,side});
     }
 
+    struct NestedBase
+    {
+        PropertyWindow* window;
+        lv_obj_t* owner;
+        lv_obj_t* content;
+        std::string path;
+        bool built = false;
+        bool stylesOnly = false;
+    };
+
+    static void PopulateBase(NestedBase* context)
+    {
+        if (context->built || context->window->GetSelectedObject() != context->owner) return;
+        context->built = true;
+        auto* window = context->window;
+        auto* owner = context->owner;
+        const auto path = context->path;
+        const bool stylesOnly = context->stylesOnly;
+        CommonProperties::Build(window, context->content,
+            [window, owner, path, stylesOnly] {
+                if (window->GetSelectedObject() != owner) return json::object();
+                const auto record = Serialization::ObjectSerializer::SerializeObject(owner);
+                const auto pointer = json::json_pointer(path);
+                auto values = record.contains(pointer) && record.at(pointer).is_object() ? record.at(pointer) : json::object();
+                return stylesOnly ? json{{"nativeStyles", json::array({{{"selector", 0}, {"values", values}}})}} : values;
+            },
+            [window, owner, path, stylesOnly](const json& base) {
+                if (window->GetSelectedObject() != owner) return;
+                auto record = Serialization::ObjectSerializer::SerializeObject(owner);
+                if (stylesOnly)
+                {
+                    auto values = json::object();
+                    for (const auto& style : base.value("nativeStyles", json::array()))
+                        if (style.value("selector", 0u) == 0) values = style.value("values", json::object());
+                    record[json::json_pointer(path)] = std::move(values);
+                }
+                else record[json::json_pointer(path)] = base;
+                Apply(window, owner, record);
+                static_cast<ObjectUserData*>(lv_obj_get_user_data(owner))->objectJson = Serialization::ObjectSerializer::SerializeObject(owner);
+            }, nullptr, stylesOnly);
+        window->GetCWM()->Update();
+    }
+
+    static void BaseGroup(PropertyWindow* window, lv_obj_t* parent, const std::string& path, const std::string& title, bool stylesOnly = false)
+    {
+        auto* content = Group(window, parent, path, title);
+        auto* toggle = lv_obj_get_child(lv_obj_get_parent(content), 0);
+        auto* context = new NestedBase{window, window->GetSelectedObject(), content, path};
+        context->stylesOnly = stylesOnly;
+        lv_obj_add_event_cb(toggle, [](lv_event_t* event) {
+            auto* nested = static_cast<NestedBase*>(lv_event_get_user_data(event));
+            if (lv_event_get_code(event) == LV_EVENT_DELETE) { delete nested; return; }
+            if (lv_event_get_code(event) == LV_EVENT_CLICKED && !lv_obj_is_hidden(nested->content)) PopulateBase(nested);
+        }, LV_EVENT_ALL, context);
+        if (!lv_obj_is_hidden(content)) PopulateBase(context);
+    }
+
     static void Build(PropertyWindow* window, lv_obj_t* parent, const std::string& path, const std::string& key,
                       const json& value, const json& record)
     {
         // Encoded image/canvas bytes stay hidden; code payload text is editable.
         if (key == "data" && path != "/barcode/data" && path != "/qrcode/data") return;
-        if (key == "partBases" || key == "toggleBase" || key == "captionBase" || key == "base" || key == "barBase" || key == "buttonBase" || key == "headerBase" || key == "contentBase" || key == "footerBase" || key == "nativeStyles" ||
+        if (path.rfind("/scale/sections/", 0) == 0 && (key == "Main" || key == "Indicator" || key == "Items"))
+        {
+            BaseGroup(window, parent, path, Name(key), true);
+            return;
+        }
+        if (key == "toggleBase" || key == "captionBase" || key == "base" || key == "barBase" || key == "buttonBase" || key == "headerBase" || key == "contentBase" || key == "footerBase" ||
+            (path.find("/partBases/") != std::string::npos && value.is_object()))
+        {
+            BaseGroup(window, parent, path, Name(key));
+            return;
+        }
+        if (key == "nativeStyles" ||
             key == "id" || key == "contentClass" || key == "variant" || key == "ctrl" || key == "formatVersion" ||
             key == "cf" || key == "stride" || key == "header.w" || key == "header.h" || key == "img.w" || key == "img.h") return;
-        if (path == "/window/header") return;
         if (value.is_object())
         {
             auto* group = Group(window, parent, path, Name(key));

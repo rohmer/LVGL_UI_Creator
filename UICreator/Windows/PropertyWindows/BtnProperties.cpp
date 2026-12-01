@@ -16,8 +16,8 @@ void BtnProperties::CreateBtnProperties(PropertyWindow* pw)
     auto* textLabel = lv_label_create(cont);
     lv_label_set_text(textLabel, "Text");
     text = lv_textarea_create(cont);
-    lv_obj_set_size(text, LV_PCT(100), 36);
-    lv_textarea_set_one_line(text, true);
+    lv_obj_set_size(text, LV_PCT(100), 90);
+    lv_textarea_set_one_line(text, false);
     lv_obj_add_event_cb(text, [](lv_event_t* event) {
         auto* window = static_cast<PropertyWindow*>(lv_event_get_user_data(event));
         auto* field = lv_event_get_target_obj(event);
@@ -44,6 +44,8 @@ void BtnProperties::CreateBtnProperties(PropertyWindow* pw)
 
     toggle = lv_cb_create(props2, nullptr);
     lv_cb_set_text(toggle, "Toggle");
+    lv_obj_set_user_data(toggle,pw);
+    SetEditorEventCallback<toggleCB>(toggle);
 
     lv_obj_t* lLab = lv_label_create(props2, nullptr);
     lv_label_set_text(lLab, "Layout");
@@ -97,6 +99,24 @@ void BtnProperties::CreateBtnProperties(PropertyWindow* pw)
     bfs->pw = pw;
     lv_obj_set_user_data(fitBot, bfs);
     SetEditorEventCallback<fitCB>(fitBot);
+#if LVGL_VERSION_MAJOR >= 9
+    for(auto* control:{fitLeft,fitTop,fitRight,fitBot})
+        lv_obj_add_event_cb(control,[](lv_event_t* event){delete static_cast<sFitStruct*>(lv_event_get_user_data(event));},LV_EVENT_DELETE,lv_obj_get_user_data(control));
+#endif
+}
+
+void BtnProperties::toggleCB(lv_obj_t* object,EditorEventCode event)
+{
+    auto* window=static_cast<PropertyWindow*>(lv_obj_get_user_data(object));
+    if(!window||window->Drawing())return;
+#if LVGL_VERSION_MAJOR >= 9
+    if(event==LV_EVENT_CLICKED)FocusEditorControl(window->GetKBGroup(),object);
+    if(event!=LV_EVENT_VALUE_CHANGED)return;
+#else
+    if(event!=LV_EVENT_CLICKED)return;
+#endif
+    if(auto* selected=window->GetSelectedObject())
+        Serialization::LVButton::SetValue(selected,"/button/toggle",lv_cb_is_checked(object));
 }
 
 void BtnProperties::fitCB(lv_obj_t* obj, EditorEventCode event)
@@ -159,5 +179,12 @@ void BtnProperties::UpdateBtnProperties(PropertyWindow* pw, json j)
 #if LVGL_VERSION_MAJOR >= 9
     lv_textarea_set_text(text, j["button"].value("text", std::string{}).c_str());
 #endif
+    const auto& button=j["button"];
+    lv_cb_set_checked(toggle,button.value("toggle",false));
+    lv_ddlist_set_selected(layout,static_cast<uint16_t>(button.value("layout",0)));
+    for(const auto& entry:std::vector<std::pair<lv_obj_t*,const char*>>{{inkIn,"in"},{inkOut,"out"},{inkWait,"wait"}})
+        lv_ta_set_text(entry.first,std::to_string(button.value("ink",json::object()).value(entry.second,0)).c_str());
+    for(const auto& entry:std::vector<std::pair<lv_obj_t*,const char*>>{{fitLeft,"left"},{fitTop,"top"},{fitRight,"right"},{fitBot,"bottom"}})
+        lv_ddlist_set_selected(entry.first,static_cast<uint16_t>(button.value("fit",json::object()).value(entry.second,0)));
     pw->Drawing(false);
 }

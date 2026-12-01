@@ -17,4 +17,5 @@ public:
     static void CreateBarProperties(PropertyWindow* pw);
 
     static lv_obj_t *rngStart, *rngEnd, *sym, *animTime, *value, *bg, *ind, *sel;
+    static lv_obj_t *mode, *startValue, *orientation;
 };

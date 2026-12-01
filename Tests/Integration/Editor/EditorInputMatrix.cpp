@@ -90,9 +90,20 @@ lv_obj_t* FindClass(lv_obj_t* root,const lv_obj_class_t* type){
     for(uint32_t i=0;i<lv_obj_get_child_count(root);++i)if(auto* found=FindClass(lv_obj_get_child(root,i),type))return found;return nullptr;
 }
 lv_obj_t* FindField(lv_obj_t* root,const char* caption,const lv_obj_class_t* type){
-    auto* label=FindLabel(root,caption);if(!label)return nullptr;auto* row=lv_obj_get_parent(label);
-    for(uint32_t i=lv_obj_get_index(label)+1;i<lv_obj_get_child_count(row);++i)if(auto* found=FindClass(lv_obj_get_child(row,i),type))return found;
-    return FindClass(row,type);
+    if(!root)return nullptr;
+    if(lv_obj_has_class(root,&lv_label_class)&&std::string(lv_label_get_text(root))==caption){
+        auto* row=lv_obj_get_parent(root);
+        if(row&&!lv_obj_has_class(row,type)){
+            for(uint32_t i=lv_obj_get_index(root)+1;i<lv_obj_get_child_count(row);++i)
+                if(auto* found=FindClass(lv_obj_get_child(row,i),type))return found;
+            if(auto* found=FindClass(row,type))return found;
+        }
+    }
+    // Internal part headings may share a caption with an editable property.
+    // Continue until a caption actually has the requested kind of control.
+    for(uint32_t i=0;i<lv_obj_get_child_count(root);++i)
+        if(auto* found=FindField(lv_obj_get_child(root,i),caption,type))return found;
+    return nullptr;
 }
 std::vector<lv_obj_t*> Fields(lv_obj_t* root,const lv_obj_class_t* type){
     std::vector<lv_obj_t*> result;if(!root)return result;if(lv_obj_has_class(root,type))result.push_back(root);

@@ -104,6 +104,7 @@ class UI:
         self._transitions = []
         self._callbacks = []
         self._resources = []
+        self._section_styles = []
         self._images = {}
         self._image_data = {}
         self._timers = []
@@ -238,6 +239,9 @@ class UI:
         self._histories.clear()
         self._transitions = []
         self._callbacks = []
+        for style in self._section_styles:
+            style.reset()
+        self._section_styles = []
         self._resources = []
         self._images.clear()
         self._image_data.clear()
@@ -505,6 +509,8 @@ class UI:
         native = "nativeStyles" in record.get("base", {})
         if kind == "text":
             obj.set_text(data)
+            if record.get("maxLines", 0) > 0:
+                _call(obj, "set_max_lines", record["maxLines"])
             if "longmode" in record:
                 modes = (0, 0, 1, 2, 3, 4)
                 obj.set_long_mode(modes[record["longmode"]])
@@ -590,6 +596,8 @@ class UI:
             if "stepDirection" in data:
                 obj.set_digit_step_direction(data["stepDirection"])
         elif kind == "switch":
+            if data.get("orientation", 0):
+                _call(obj, "set_orientation", data["orientation"])
             if "checked" in data:
                 _flag(obj, "checked", data["checked"])
         elif kind == "textarea":
@@ -718,6 +726,37 @@ class UI:
                 ("angleRange", "set_angle_range", 270), ("showLabels", "set_label_show", True)):
                 _call(obj, method, data.get(key, default))
             obj.set_range(data.get("min", 0), data.get("max", 100))
+            if data.get("postDraw", False):
+                _call(obj, "set_post_draw", True)
+            if data.get("ticksOnTop", False):
+                _call(obj, "set_draw_ticks_on_top", True)
+            if data.get("labels"):
+                names = list(data["labels"])
+                pointers = lv.C_Pointer(len(names) + 1)
+                for index, name in enumerate(names):
+                    pointers[index].str_val = name
+                pointers[len(names)].ptr_val = None
+                self._resources.extend((names, pointers))
+                obj.set_text_src(pointers)
+            for record in data.get("sections", []):
+                section = obj.add_section()
+                obj.set_section_range(section, record.get("min", 0), record.get("max", 100))
+                for part, values in record.get("styles", {}).items():
+                    if not values:
+                        continue
+                    style = lv.style_t()
+                    style.init()
+                    self._resources.append(style)
+                    self._section_styles.append(style)
+                    for name, value in values.items():
+                        if name in _COLORS or name.endswith("_color"):
+                            value = lv.color_hex(value & 0xffffff)
+                        elif name == "text_font":
+                            value = self._font(value)
+                        else:
+                            value = _coord(value)
+                        _call(style, "set_" + name, value)
+                    _call(obj, "set_section_style_" + part.lower(), section, style)
             if data.get("variant") == "gauge":
                 needle = lv.line(obj)
                 needle.set_style_line_color(lv.color_hex(data.get("needleColor", 0xeeeeee)), 0)
@@ -849,7 +888,10 @@ class UI:
         return pointers
 
     def _calendar(self, obj, data, apply_styles):
-        header = obj.add_header_arrow()
+        dropdown = data.get("header", "arrow") == "dropdown"
+        header = _call(obj, "add_header_dropdown" if dropdown else "add_header_arrow")
+        if dropdown and data.get("yearList"):
+            _call(obj, "header_dropdown_set_year_list", data["yearList"])
         if "today" in data:
             date = data["today"]
             obj.set_today_date(date["year"], date["month"], date.get("day", 1))

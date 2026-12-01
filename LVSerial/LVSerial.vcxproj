@@ -147,6 +147,8 @@
     <ClInclude Include="Serialization\ImageRecords.h" />
     <ClInclude Include="Serialization\ImageAsset.h" />
     <ClInclude Include="Serialization\NativeStyles.h" />
+    <ClInclude Include="Serialization\WidgetPropertySettings.h" />
+    <ClInclude Include="Serialization\ScaleProperties.h" />
     <ClInclude Include="Serialization\WidgetRecords.h" />
     <ClInclude Include="Serialization\Base64.h" />
     <ClInclude Include="Serialization\lodepng.h" />

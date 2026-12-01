@@ -19,6 +19,7 @@ public:
 private:
 #pragma region Arc Properties
     static lv_obj_t *arcStartTA, *arcEndTA, *arcLineWidth, *arcLineRound;
+    static lv_obj_t *minimum, *maximum, *valueEntry, *mode, *rotation, *knobOffset, *changeRate, *indicatorStart, *indicatorEnd, *lineOpacity;
     static ColorPicker* cp;
 #pragma endregion
 };

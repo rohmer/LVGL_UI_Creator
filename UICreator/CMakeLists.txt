@@ -230,6 +230,9 @@ if(BUILD_TESTING AND UICREATOR_USE_LVGL9)
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/Updates.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/ThemeGallery.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/Variables.cpp"
+        "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/WidgetProperties.cpp"
+        "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/CommonProperties.cpp"
+        "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/CompoundProperties.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/PolishCore.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/VisualRegression.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/WorkflowProblems.cpp"
@@ -263,6 +266,14 @@ if(BUILD_TESTING AND UICREATOR_USE_LVGL9)
     add_test(NAME UICreatorTextInputModes COMMAND UICreatorEditorTests --text-input-modes)
     set_tests_properties(UICreatorTextInputModes PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software" TIMEOUT 45 LABELS "functional;editor;advanced-keyboard;input-modes")
     add_test(NAME UICreatorEditorInputMatrix COMMAND UICreatorEditorTests --editor-input-matrix)
+    include("${PROJECT_SOURCE_DIR}/Tests/Integration/WidgetProperties.cmake")
+    foreach(property_case Widget Common Compound)
+        string(TOLOWER "${property_case}" property_argument)
+        add_test(NAME "UICreator${property_case}Properties" COMMAND UICreatorEditorTests "--${property_argument}-properties")
+        set_tests_properties("UICreator${property_case}Properties" PROPERTIES
+            ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software"
+            TIMEOUT 90 LABELS "functional;editor;properties")
+    endforeach()
     add_test(NAME UICreatorObjectIcons COMMAND UICreatorEditorTests --object-icons "${PROJECT_BINARY_DIR}/object-icon-tests")
     add_test(NAME UICreatorHierarchyIcons COMMAND UICreatorEditorTests --hierarchy-icons "${PROJECT_BINARY_DIR}/hierarchy-icon-tests")
     add_test(NAME UICreatorMenuToolbarIcons COMMAND UICreatorEditorTests --menu-toolbar-icons "${PROJECT_BINARY_DIR}/menu-toolbar-icon-tests")

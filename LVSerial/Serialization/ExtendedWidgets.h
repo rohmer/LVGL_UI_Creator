@@ -4,6 +4,7 @@
 #include "ObjectSerializer.h"
 #include "ImageRecords.h"
 #include "Style.h"
+#include "ScaleProperties.h"
 #include <array>
 #include <vector>
 #include <algorithm>
@@ -415,6 +416,7 @@ namespace Serialization
 #if !LVSERIAL_MINIMAL_RUNTIME || LV_USE_SCALE
             if (type == "scale")
             {
+                data = WidgetPropertySettings::Scale(std::move(data));
                 data["mode"] = lv_scale_get_mode(object);
                 data["min"] = lv_scale_get_range_min_value(object);
                 data["max"] = lv_scale_get_range_max_value(object);
@@ -621,6 +623,7 @@ namespace Serialization
                 lv_scale_set_rotation(object, data.value("rotation", 0));
                 lv_scale_set_angle_range(object, data.value("angleRange", 270));
                 lv_scale_set_label_show(object, data.value("showLabels", true));
+                ScaleProperties::Apply(object,data);
                 auto& gauge = WidgetData<GaugeData>(object);
                 if (data.value("variant", std::string{}) == "gauge")
                 {

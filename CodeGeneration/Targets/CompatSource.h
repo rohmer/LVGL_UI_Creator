@@ -25,10 +25,25 @@ static inline lv_obj_t *lv_tabview_get_tab_button(lv_obj_t *object, uint32_t ind
 #endif
 #if LVGL_VERSION_MINOR < 3
 #define lv_calendar_add_header_arrow lv_calendar_header_arrow_create
+#define lv_calendar_add_header_dropdown lv_calendar_header_dropdown_create
 #define lv_chart_set_axis_range lv_chart_set_range
 #define lv_chart_get_series_x_array lv_chart_get_x_array
 #define lv_chart_get_series_y_array lv_chart_get_y_array
 #define lv_table_set_cell_ctrl lv_table_add_cell_ctrl
+#endif
+#if LVGL_VERSION_MINOR < 3 && LV_USE_SCALE
+static inline void lv_scale_set_section_range(lv_obj_t *object,lv_scale_section_t *section,int32_t minimum,int32_t maximum) {
+    lv_scale_section_set_range(section,minimum,maximum);lv_obj_invalidate(object);
+}
+static inline void lv_scale_set_section_style_main(lv_obj_t *object,lv_scale_section_t *section,const lv_style_t *style) {
+    lv_scale_section_set_style(section,LV_PART_MAIN,(lv_style_t *)style);lv_obj_invalidate(object);
+}
+static inline void lv_scale_set_section_style_indicator(lv_obj_t *object,lv_scale_section_t *section,const lv_style_t *style) {
+    lv_scale_section_set_style(section,LV_PART_INDICATOR,(lv_style_t *)style);lv_obj_invalidate(object);
+}
+static inline void lv_scale_set_section_style_items(lv_obj_t *object,lv_scale_section_t *section,const lv_style_t *style) {
+    lv_scale_section_set_style(section,LV_PART_ITEMS,(lv_style_t *)style);lv_obj_invalidate(object);
+}
 #endif
 static inline void lv_obj_set_hidden(lv_obj_t *object, bool enabled)
 {

@@ -130,6 +130,10 @@ namespace Serialization
         // selectors. Legacy resolved styles also contain inherited theme values;
         // applying both turns those inherited values into local overrides.
         if (!HasNativeStyleSnapshot(j)) ApplyBaseStyle(widget, ReadObject(j, "style"));
+        // Remove cleared overrides before applying explicit geometry and legacy
+        // fields; those fields are also valid when absent from nativeStyles.
+        if (HasNativeStyleSnapshot(j))
+            NativeStyles::RemoveMissingLocalProperties(widget, j.at("nativeStyles"));
         const auto& coords = ReadObject(j, "coords");
         for (const auto* property : {"x", "y", "width", "height"})
         {

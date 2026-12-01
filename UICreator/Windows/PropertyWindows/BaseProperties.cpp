@@ -1,4 +1,7 @@
 #include "BaseProperties.h"
+#if LVGL_VERSION_MAJOR >= 9
+#include "CommonProperties.h"
+#endif
 #include "../../Utils/EditorStyle.h"
 #include "../../Utils/EditorControls.h"
 #include "../../Utils/EditorEvents.h"
@@ -311,8 +314,14 @@ void BaseProperties::UpdateGlobalProps(PropertyWindow* pw, json j)
     pw->Drawing(true);
     const auto& base=j.at("base");
     lv_textarea_set_text(objectNameEntry,base.value("name",std::string{}).c_str());
+    auto* selected=pw->GetSelectedObject();
     for(auto item:{std::make_pair(taX,"x"),std::make_pair(taY,"y"),std::make_pair(taWidth,"width"),std::make_pair(taHeight,"height")})
-        lv_textarea_set_text(item.first,base.at("coords").at(item.second).dump().c_str());
+    {
+        const std::string key=item.second;
+        const auto value=key=="x"?lv_obj_get_style_x(selected,LV_PART_MAIN):key=="y"?lv_obj_get_style_y(selected,LV_PART_MAIN):
+            key=="width"?lv_obj_get_style_width(selected,LV_PART_MAIN):lv_obj_get_style_height(selected,LV_PART_MAIN);
+        lv_textarea_set_text(item.first,CommonProperties::Format(key,value).c_str());
+    }
     lv_obj_set_state(hidden,LV_STATE_CHECKED,base.value("hidden",false));
     lv_obj_set_state(click,LV_STATE_CHECKED,base.value("click",true));
     lv_obj_set_state(parentEvent,LV_STATE_CHECKED,base.value("parevent",false));

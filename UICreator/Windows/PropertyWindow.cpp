@@ -12,6 +12,7 @@
 #include "PropertyWindows/ProjectKeyboardProperties.h"
 #include "PropertyWindows/CustomProperties.h"
 #include "PropertyWindows/ImageProperties.h"
+#include "PropertyWindows/CommonProperties.h"
 #include "../Fonts/BuiltinFonts.h"
 #include "../Fonts/FontConverterWindow.h"
 
@@ -24,6 +25,23 @@ void StylePropertyControls(lv_obj_t* parent)
     if(type==&lv_textarea_class || type==&lv_dropdown_class) EditorStyle::Control(parent);
     for(uint32_t i=0;i<lv_obj_get_child_count(parent);++i) StylePropertyControls(lv_obj_get_child(parent,i));
 }
+#if LVGL_VERSION_MAJOR >= 9
+void RefreshMirroredWidgetProperties(PropertyWindow* window, const json& record)
+{
+    auto* object = window->GetSelectedObject();
+    if (CustomProperties::Supports(object)) CustomProperties::Update(window, record);
+    else if (AdvancedProperties::Supports(object)) AdvancedProperties::Update(window, record);
+    else if (record.contains("arc")) ArcProperties::UpdateArcProperties(window, record);
+    else if (record.contains("bar")) BarProperties::UpdateBarProperties(window, record);
+    else if (record.contains("button")) BtnProperties::UpdateBtnProperties(window, record);
+    else if (lv_obj_get_class(object) == &lv_image_class) ImageProperties::Update(window, record);
+    else BasicProperties::Update(window, record);
+    window->AddFontSelector();
+    auto* panel = window->ObjectPropWin();
+    FitEditorPropertyRows(panel->GetWindow()); StylePropertyControls(panel->GetWindow());
+    panel->UpdateHeight(LV_SIZE_CONTENT); window->GetCWM()->Update();
+}
+#endif
 }
 bool PropertyWindow::drawing = false;
 lv_group_t* PropertyWindow::kbGroup;
@@ -53,6 +71,7 @@ PropertyWindow::PropertyWindow(lv_indev_t* kb_indev,
 
 PropertyWindow::~PropertyWindow()
 {
+    inspectorLifetime.reset();
     if(refreshState)refreshState->window = nullptr;
 }
 
@@ -144,6 +163,8 @@ void PropertyWindow::createPropertyWin()
 #endif
     // TreeView is the last property
     createTreeView();
+    commonProps = new CollapsableWindow(propertyWin, "Shared properties", false, 10, 0, 375, 0);
+    cwm->AddWindow(commonProps);
     cwm->Update();
 }
 
@@ -199,6 +220,7 @@ void PropertyWindow::SetSelectedObject(lv_obj_t* object, bool synchronizeTree, b
     objectData->objectJson = j;
     lv_obj_set_user_data(object, objectData);
     BaseProperties::UpdateGlobalProps(this, j);
+    updateCommonProperties();
 #if LVGL_VERSION_MAJOR >= 9
     if (CustomProperties::Supports(object) || AdvancedProperties::Supports(object))
     {
@@ -273,6 +295,33 @@ void PropertyWindow::AddFontSelector()
             choices->selected=index;pw->Fonts().Apply(pw->GetSelectedObject(),index?pw->Fonts().ToJSON()[index-1].at("id").get<std::string>():std::string{});
         }
     },LV_EVENT_ALL,new FontChoices{this,builtinStart,selected});
+}
+
+void PropertyWindow::updateCommonProperties()
+{
+#if LVGL_VERSION_MAJOR >= 9
+    if(!commonProps||!selectedObject)return;
+    commonProps->DeleteChildren();
+    auto* object=selectedObject;
+    auto read=[this,object] {
+        if(selectedObject!=object||!lv_obj_is_valid(object))throw std::runtime_error("The selected widget changed");
+        return Serialization::ObjectSerializer::SerializeObject(object).at("base");
+    };
+    auto apply=[this,object](const json& base) {
+        if(selectedObject!=object||!lv_obj_is_valid(object))throw std::runtime_error("The selected widget changed");
+        auto before=Serialization::ObjectSerializer::SerializeObject(object);before.erase("base");
+        Serialization::LVObject::FromJSON(base,object);
+        auto snapshot=Serialization::ObjectSerializer::SerializeObject(object);
+        if(auto* data=static_cast<ObjectUserData*>(lv_obj_get_user_data(object)))data->objectJson=snapshot;
+        BaseProperties::UpdateGlobalProps(this,snapshot);
+        auto after=snapshot;after.erase("base");
+        // Keep duplicate widget controls current without rebuilding the shared
+        // field the user is typing into. Most style edits need no panel rebuild.
+        if(before!=after)RefreshMirroredWidgetProperties(this,snapshot);
+    };
+    auto* content=CommonProperties::Build(this,commonProps->GetWindow(),std::move(read),std::move(apply),object);
+    commonProps->AddObjectToWindow(content);commonProps->UpdateHeight(LV_SIZE_CONTENT);
+#endif
 }
 
 void PropertyWindow::createObjProps()

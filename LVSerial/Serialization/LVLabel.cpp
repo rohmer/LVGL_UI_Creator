@@ -1,6 +1,7 @@
 #include "RuntimeFeatures.h"
 #if !LVSERIAL_MINIMAL_RUNTIME || LV_USE_LABEL
 #include "LVLabel.h"
+#include "WidgetPropertySettings.h"
 
 namespace Serialization
 {
@@ -24,6 +25,11 @@ namespace Serialization
         j["base"] = LVObject::ToJSON(label);
         std::string text(lv_label_get_text(label));
         j["text"] = text;
+#if LV_VERSION_CHECK(9,6,0)
+        j["maxLines"] = lv_label_get_max_lines(label);
+#else
+        j["maxLines"] = 0;
+#endif
 #if LVGL_VERSION_MAJOR >= 9 || defined(LV_RUNTIME_PORTABLE)
         const auto mode = lv_label_get_long_mode(label);
         if (mode == LV_LABEL_LONG_MODE_WRAP)
@@ -48,6 +54,12 @@ namespace Serialization
     {
         if (!j["base"].is_object())
             return nullptr;
+#if LVGL_VERSION_MAJOR >= 9 || defined(LV_RUNTIME_PORTABLE)
+        const auto maxLines=WidgetPropertySettings::MaxLines(j);
+#if !LV_VERSION_CHECK(9,6,0)
+        if(maxLines>0)throw std::invalid_argument("Label maximum lines requires LVGL 9.6 or later");
+#endif
+#endif
 
 #if LVGL_VERSION_MAJOR >= 9 || defined(LV_RUNTIME_PORTABLE)
         lv_obj_t* label = LVObject::FromJSON(j["base"], lv_label_create(lv_screen_active()));
@@ -72,6 +84,9 @@ namespace Serialization
             }
         }
         // A native snapshot records local styles, including intentional
+#if LV_VERSION_CHECK(9,6,0)
+        lv_label_set_max_lines(label,maxLines);
+#endif
         // inheritance. Legacy convenience fields must not turn inherited
         // alignment/background into new local overrides on each restore.
         const bool nativeStyles = HasNativeStyleSnapshot(j["base"]);

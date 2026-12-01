@@ -105,6 +105,7 @@
     <ClInclude Include="Windows\PropertyWindows\AdvancedProperties.h" />
     <ClInclude Include="Windows\PropertyWindows\ProjectKeyboardProperties.h" />
     <ClInclude Include="Windows\PropertyWindows\BasicProperties.h" />
+    <ClInclude Include="Windows\PropertyWindows\CommonProperties.h" />
     <ClInclude Include="ObjectCreation\Bar.h" />
     <ClInclude Include="ObjectCreation\Button.h" />
     <ClInclude Include="ObjectCreation\ButtonMatrix.h" />

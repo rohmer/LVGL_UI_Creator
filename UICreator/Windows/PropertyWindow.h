@@ -58,6 +58,7 @@ public:
     TrieLibrary& Tries() { return tries; }
     lv_obj_t* ProjectScreen() { return simWindow->GetDrawSurface(); }
     void AddFontSelector();
+    std::weak_ptr<void> InspectorLifetime() const { return inspectorLifetime; }
     void DeleteSelectedObject();
     bool RenameSelected(const std::string& name);
     void ForgetObject(lv_obj_t* object) {
@@ -155,6 +156,7 @@ public:
 private:
     struct RefreshState { PropertyWindow* window; size_t generation = 0; };
     std::shared_ptr<RefreshState> refreshState;
+    std::shared_ptr<void> inspectorLifetime = std::make_shared<int>(0);
     bool projectPropertiesVisible = false;
     std::vector<std::pair<CollapsableWindow*, bool>> projectHiddenPanels;
     FontLibrary fonts;
@@ -168,6 +170,7 @@ private:
     int screenX, screenY;
     bool globalExpanded;
     CollapsableWindow *globalProps, *baseObjProps, *treeWin, *objProps;
+    CollapsableWindow* commonProps = nullptr;
     CollapsableWindowManager* cwm;
     TreeView* treeView;
     static lv_theme_t* activeTheme;
@@ -187,6 +190,7 @@ private:
     void createGlobalProps();
     void createObjProps();
     void createTreeView();
+    void updateCommonProperties();
     void initStyles();
 
     static void objSelectCB(TreeNode* node);

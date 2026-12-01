@@ -395,6 +395,27 @@ namespace Serialization
         };
         inline static std::vector<const lv_style_t*> transientStyles;
     public:
+        static bool FindScalarProperty(const std::string& name, uint32_t& id, bool& color)
+        {
+            for (const auto& property : properties)
+                if (name == property.name)
+                {
+                    id = static_cast<uint32_t>(property.id);
+                    color = property.color;
+                    return true;
+                }
+            return false;
+        }
+
+        // Keep the inspector's property list aligned with the portable style contract.
+        static json PropertyCatalog()
+        {
+            auto catalog = json::array();
+            for (const auto& property : properties)
+                catalog.push_back({{"name", property.name}, {"id", static_cast<uint32_t>(property.id)}, {"color", property.color}});
+            return catalog;
+        }
+
         static void IgnoreTransientStyle(const lv_style_t* style) { transientStyles.push_back(style); }
         static bool IsTransientStyle(const lv_style_t* style) { return std::find(transientStyles.begin(),transientStyles.end(),style)!=transientStyles.end(); }
 
@@ -472,11 +493,11 @@ namespace Serialization
                         saved["stops"].push_back({{"color", lv_color_to_u32(source.stops[i].color)}, {"opacity", source.stops[i].opa}, {"fraction", source.stops[i].frac}});
 #if LV_VERSION_CHECK(9, 6, 0) || (LV_VERSION_CHECK(9, 2, 0) && LV_USE_DRAW_SW_COMPLEX_GRADIENTS)
                     auto point = [](lv_point_t p) { return json::array({p.x, p.y}); };
-                    if (source.dir == LV_GRAD_DIR_LINEAR) saved["points"] = {point(source.params.linear.start), point(source.params.linear.end)};
-                    else if (source.dir == LV_GRAD_DIR_RADIAL) saved["points"] = {point(source.params.radial.focal), point(source.params.radial.focal_extent), point(source.params.radial.end), point(source.params.radial.end_extent)};
+                    if (source.dir == LV_GRAD_DIR_LINEAR) saved["points"] = json::array({point(source.params.linear.start), point(source.params.linear.end)});
+                    else if (source.dir == LV_GRAD_DIR_RADIAL) saved["points"] = json::array({point(source.params.radial.focal), point(source.params.radial.focal_extent), point(source.params.radial.end), point(source.params.radial.end_extent)});
                     else if (source.dir == LV_GRAD_DIR_CONICAL)
                     {
-                        saved["points"] = {point(source.params.conical.center)};
+                        saved["points"] = json::array({point(source.params.conical.center)});
                         saved["startAngle"] = source.params.conical.start_angle;
                         saved["endAngle"] = source.params.conical.end_angle;
                     }
@@ -618,7 +639,7 @@ namespace Serialization
                     else if (gradient.dir == LV_GRAD_DIR_CONICAL)
                     {
                         gradient.params.conical.center = point(0);
-                        gradient.params.conical.start_angle = saved.value("startAngle", 0); gradient.params.conical.end_angle = saved.value("endAngle", 3600);
+                        gradient.params.conical.start_angle = saved.value("startAngle", 0); gradient.params.conical.end_angle = saved.value("endAngle", 360);
                     }
 #endif
                     lv_obj_set_style_bg_grad(object, &gradient, selector);
@@ -713,6 +734,13 @@ namespace Serialization
             {"state_user_4", lv_obj_is_state_user_4, lv_obj_set_state_user_4},
         };
     public:
+        static json Names()
+        {
+            auto names = json::array();
+            for (const auto& flag : flags) names.push_back(flag.name);
+            return names;
+        }
+
         static json Read(lv_obj_t* object)
         {
             json values = json::object();

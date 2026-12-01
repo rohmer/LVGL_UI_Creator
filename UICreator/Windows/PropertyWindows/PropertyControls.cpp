@@ -1,4 +1,7 @@
 #include "PropertyControls.h"
+#if LVGL_VERSION_MAJOR >= 9
+#include "CommonProperties.h"
+#endif
 #include "../../Utils/EditorStyle.h"
 #include <charconv>
 #include "../../Utils/EditorControls.h"
@@ -109,6 +112,9 @@ lv_obj_t* PropertyControls::createNumericEntry(PropertyWindow* pw, lv_obj_t* par
     lv_obj_t* obj = lv_ta_create(parent, nullptr);
     lv_ta_set_one_line(obj, true);
     lv_ta_set_accepted_chars(obj, "-0123456789");
+#if LVGL_VERSION_MAJOR >= 9
+    if (path.rfind("/base/coords/", 0) == 0) lv_textarea_set_accepted_chars(obj, nullptr);
+#endif
     lv_ta_set_text(obj, "");
     lv_ta_set_cursor_type(obj, LV_CURSOR_NONE);
     sPropChange* propChange = new sPropChange();
@@ -122,7 +128,8 @@ lv_obj_t* PropertyControls::createNumericEntry(PropertyWindow* pw, lv_obj_t* par
     lv_obj_set_style_pad_all(obj, 8, LV_PART_MAIN);
     lv_obj_set_style_radius(obj, 5, LV_PART_MAIN);
     EditorStyle::Control(obj);
-    if(path.find("/coords/") != std::string::npos || path.find("width") != std::string::npos || path.find("Width") != std::string::npos) EditorStyle::Help(parent,"px");
+    if(path.rfind("/base/coords/", 0) == 0) EditorStyle::Help(parent,"px / % / content");
+    else if(path.find("width") != std::string::npos || path.find("Width") != std::string::npos) EditorStyle::Help(parent,"px");
     else if(path.find("/angle/") != std::string::npos) EditorStyle::Help(parent,"degrees");
     lv_obj_add_event_cb(obj,[](lv_event_t* event){delete static_cast<sPropChange*>(lv_event_get_user_data(event));},LV_EVENT_DELETE,propChange);
 #endif
@@ -156,9 +163,22 @@ void PropertyControls::numericEntryCB(lv_obj_t* obj, EditorEventCode event)
         const std::string input = lv_ta_get_text(obj);
         int parsedValue = 0;
         const auto parsed = std::from_chars(input.data(), input.data()+input.size(), parsedValue);
+        bool valid = parsed.ec == std::errc{} && parsed.ptr == input.data()+input.size();
         const bool dimension = pc->propertyPath == "/base/coords/width" || pc->propertyPath == "/base/coords/height";
         const bool opacity = pc->propertyPath == "/base/opascale";
-        if(parsed.ec != std::errc{} || parsed.ptr != input.data()+input.size() || (dimension && parsedValue < 1) || (opacity && (parsedValue < 0 || parsedValue > 255))) {
+#if LVGL_VERSION_MAJOR >= 9
+        if (pc->propertyPath.rfind("/base/coords/", 0) == 0)
+        {
+            try {
+                const auto value = CommonProperties::Parse(pc->propertyPath.substr(pc->propertyPath.rfind('/') + 1), input);
+                valid = value.is_number_integer();
+                if (valid) parsedValue = value.get<int32_t>();
+            } catch (const std::exception&) { valid = false; }
+        }
+        else
+#endif
+        if (dimension && parsedValue < 1) valid = false;
+        if(!valid || (opacity && (parsedValue < 0 || parsedValue > 255))) {
             lv_obj_set_style_border_color(obj, lv_color_hex(EditorStyle::Error), LV_PART_MAIN);
             return;
         }

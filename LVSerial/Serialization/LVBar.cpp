@@ -58,6 +58,11 @@ namespace Serialization
             lv_bar_set_range(obj, value, lv_bar_get_max_value(obj));
         else if (key == "/bar/value")
             lv_bar_set_value(obj, value, lv_obj_get_style_anim_duration(obj, LV_PART_MAIN) ? LV_ANIM_ON : LV_ANIM_OFF);
+        else if (key == "/bar/startValue") lv_bar_set_start_value(obj, value, LV_ANIM_OFF);
+        else if (key == "/bar/mode" && value >= LV_BAR_MODE_NORMAL && value <= LV_BAR_MODE_RANGE)
+            lv_bar_set_mode(obj, static_cast<lv_bar_mode_t>(value));
+        else if (key == "/bar/orientation" && value >= 0 && value <= 2)
+            lv_bar_set_orientation(obj, static_cast<lv_bar_orientation_t>(value));
         else if (key == "/bar/animT" && value >= 0)
             lv_obj_set_style_anim_duration(obj, value, LV_PART_MAIN);
         else if (key == "/bar/sym" || key == "/bar/symmetrical")

@@ -132,13 +132,25 @@ namespace Serialization
             lv_arc_set_bg_start_angle(obj, value);
         else if (key == "/arc/angle/end")
             lv_arc_set_bg_end_angle(obj, value);
+        else if (key == "/arc/min" && value < lv_arc_get_max_value(obj))
+            lv_arc_set_range(obj, value, lv_arc_get_max_value(obj));
+        else if (key == "/arc/max" && value > lv_arc_get_min_value(obj))
+            lv_arc_set_range(obj, lv_arc_get_min_value(obj), value);
+        else if (key == "/arc/value") lv_arc_set_value(obj, value);
+        else if (key == "/arc/mode" && value >= LV_ARC_MODE_NORMAL && value <= LV_ARC_MODE_REVERSE)
+            lv_arc_set_mode(obj, static_cast<lv_arc_mode_t>(value));
+        else if (key == "/arc/rotation") lv_arc_set_rotation(obj, value);
+        else if (key == "/arc/knobOffset") lv_arc_set_knob_offset(obj, value);
+        else if (key == "/arc/changeRate" && value >= 0) lv_arc_set_change_rate(obj, static_cast<uint32_t>(value));
+        else if (key == "/arc/indicatorStart") lv_arc_set_start_angle(obj, value);
+        else if (key == "/arc/indicatorEnd") lv_arc_set_end_angle(obj, value);
         else if (key == "/arc/style/line.rounded")
             lv_obj_set_style_arc_rounded(obj, value != 0, LV_PART_MAIN);
-        else if (key == "/arc/style/line.width")
+        else if (key == "/arc/style/line.width" && value >= 0)
             lv_obj_set_style_arc_width(obj, value, LV_PART_MAIN);
         else if (key == "/arc/style/line.color")
             lv_obj_set_style_arc_color(obj, lv_color_hex(value), LV_PART_MAIN);
-        else if (key == "/arc/style/line.opa")
+        else if (key == "/arc/style/line.opa" && value >= 0 && value <= 255)
             lv_obj_set_style_arc_opa(obj, value, LV_PART_MAIN);
         else
             return false;
