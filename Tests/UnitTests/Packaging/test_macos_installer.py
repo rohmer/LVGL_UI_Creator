@@ -236,6 +236,39 @@ class MacOSInstallerTests(unittest.TestCase):
             with mock.patch.object(installer.subprocess, "run", return_value=result), self.assertRaises(ValueError):
                 installer.check_unsigned(self.root / "application.pkg", self.root)
 
+    def test_actual_native_pkgutil_receipt_uses_empty_root_relative_location(self):
+        # Captured from the successful Intel installation in native run 46734959288.
+        captured = b'''<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>install-location</key><string></string>
+<key>install-time</key><integer>1796156022</integer>
+<key>pkg-version</key><string>0.9.6.2</string>
+<key>pkgid</key><string>org.lvgl.uicreator.Application</string>
+<key>receipt-plist-version</key><real>1</real>
+<key>volume</key><string>/</string>
+</dict></plist>'''
+        receipt = plistlib.loads(captured)
+        installer.validate_receipt(receipt, VERSION)
+        installer.validate_receipt(dict(receipt, **{"install-location": "/"}), VERSION)
+
+    def test_receipt_requires_exact_package_version_volume_and_explicit_root_location(self):
+        receipt = {"pkgid": installer.IDENTIFIER, "pkg-version": VERSION, "volume": "/", "install-location": ""}
+        for field, values in (("pkgid", (None, "org.other.application")),
+                              ("pkg-version", (None, "0.9.6", "0.9.6.2.1")),
+                              ("volume", (None, "", "/Volumes/USB")),
+                              ("install-location", (None, "/tmp", "../", "./", "Applications", "//", False))):
+            for value in values:
+                with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                    installer.validate_receipt(dict(receipt, **{field: value}), VERSION)
+            missing = dict(receipt)
+            del missing[field]
+            with self.subTest(missing=field), self.assertRaises(ValueError):
+                installer.validate_receipt(missing, VERSION)
+        for value in (None, [], "not a receipt"):
+            with self.subTest(receipt=value), self.assertRaises(ValueError):
+                installer.validate_receipt(value, VERSION)
+
     def test_transfer_draft_is_exact_and_unpublished(self):
         good = {"draft": True, "tag_name": "build-installer-inputs-" + SOURCE[:12], "target_commitish": SOURCE}
         transfer.validate_draft(good, SOURCE)

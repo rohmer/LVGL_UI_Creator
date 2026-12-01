@@ -130,6 +130,14 @@ def check_unsigned(package, output):
             "developerIDInstaller": False, "notarized": False}
 
 
+def validate_receipt(receipt, version):
+    # pkgutil reports the root as an empty location relative to volume '/'.
+    if (not isinstance(receipt, dict) or receipt.get("pkgid") != IDENTIFIER
+            or receipt.get("pkg-version") != version or receipt.get("volume") != "/"
+            or receipt.get("install-location") not in ("", "/")):
+        raise ValueError("The actual installed package receipt differs")
+
+
 def inspect_and_install(package, output, version, architecture, source, smoke, install=True):
     if sys.platform != "darwin" or platform.machine() != architecture:
         raise ValueError("Verify the installer on a native Mac matching its architecture")
@@ -153,8 +161,7 @@ def inspect_and_install(package, output, version, architecture, source, smoke, i
         smoke_module().verify_payload(parent, manifest)
         smoke.run("installer-receipt", ["/usr/sbin/pkgutil", "--pkg-info-plist", IDENTIFIER])
         receipt = plistlib.loads((smoke.output / "installer-receipt.log").read_bytes())
-        if receipt.get("pkg-version") != version or receipt.get("install-location") != "/":
-            raise ValueError("The actual installed package receipt differs")
+        validate_receipt(receipt, version)
     return manifest, parent, {"signature": signature, "payloadVerified": True,
         "installed": install, "installLocation": str(parent / APP_NAME), "receiptIdentifier": IDENTIFIER,
         "sourceCommit": source, "architecture": architecture}
