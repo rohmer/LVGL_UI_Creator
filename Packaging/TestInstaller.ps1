@@ -15,13 +15,14 @@ New-Item -ItemType Directory -Path $TestRoot | Out-Null
 $applicationResults=[Collections.Generic.List[object]]::new()
 $iconResults=[Collections.Generic.List[object]]::new()
 $workbenchResults=[Collections.Generic.List[object]]::new()
-function CheckWorkbench([string]$Directory){
+function CheckWorkbench([string]$Directory,[string]$ExpectedArchitecture){
     $marker=Get-Content -LiteralPath (Join-Path $Directory 'install-mode.ini') -Raw
     if($marker -notmatch '(?m)^Product=CorpusWorkbench\r?$' -or $marker -notmatch '(?m)^Isolated=1\r?$'){
         throw 'The bundled Workbench must be installed in isolated mode during tests.'
     }
     $inventory=Get-Content -LiteralPath (Join-Path $Directory 'install-manifest.json') -Raw | ConvertFrom-Json
-    if($inventory.product -ne 'CorpusWorkbench' -or $inventory.version -ne $workbenchVersion -or !$inventory.selfContained -or $inventory.runtimeIdentifier -ne 'win-x64' -or !@($inventory.files).Count){throw 'The parent installed the wrong or incomplete Corpus Workbench payload.'}
+    if($inventory.product -ne 'CorpusWorkbench' -or $inventory.version -ne $workbenchVersion -or !$inventory.selfContained -or $inventory.runtimeIdentifier -ne "win-$ExpectedArchitecture" -or !@($inventory.files).Count){throw 'The parent installed the wrong or incomplete Corpus Workbench payload.'}
+    if($marker -notmatch "(?m)^RuntimeIdentifier=win-$ExpectedArchitecture\r?$"){throw 'The Workbench ownership marker has the wrong runtime architecture.'}
     foreach($entry in $inventory.files){
         $path=[IO.Path]::GetFullPath((Join-Path $Directory $entry.path))
         if(!$path.StartsWith($Directory+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Unsafe Workbench inventory path.'}
@@ -225,10 +226,10 @@ foreach($selection in $selections){
     # This prefix did not exist before the parent ran. No separate Workbench
     # installation step is allowed to mask a missing automatic dependency.
     $workbenchDirectory=$destination+'-CorpusWorkbench'
-    $workbenchInventory=CheckWorkbench $workbenchDirectory
+    $expected=if($selection -eq 'default'){if([Environment]::Is64BitOperatingSystem){'x64'}else{'x86'}}else{$selection}
+    $workbenchInventory=CheckWorkbench $workbenchDirectory $expected
     $workbenchUserFile=Join-Path $workbenchDirectory 'user-corpus-must-survive.txt'
     [IO.File]::WriteAllText($workbenchUserFile,'Preserve shared corpus data.')
-    $expected=if($selection -eq 'default'){if([Environment]::Is64BitOperatingSystem){'x64'}else{'x86'}}else{$selection}
     $manifest=Get-Content -LiteralPath (Join-Path $StageRoot "$expected/architecture-manifest.json") -Raw | ConvertFrom-Json
     $installed=Get-Content -LiteralPath (Join-Path $destination 'architecture-manifest.json') -Raw | ConvertFrom-Json
     if($installed.architecture -ne $expected){throw "Wrong architecture installed for $selection"}
@@ -258,7 +259,8 @@ foreach($selection in $selections){
         $workbenchSmoke=Join-Path $TestRoot ('workbench-'+$selection+'.json')
         SmokeProcess (Join-Path $workbenchDirectory 'CorpusWorkbench.exe') @('--smoke-test',$workbenchSmoke) $TestRoot ('corpus-workbench-'+$selection) 90
         $workbenchReport=Get-Content -LiteralPath $workbenchSmoke -Raw | ConvertFrom-Json
-        if($workbenchReport.status -ne 'passed' -or @($workbenchReport.pages.PSObject.Properties).Count -ne 6 -or $workbenchReport.pointerBits -ne 64 -or !$workbenchReport.selfContained){throw 'The automatically installed Workbench did not open all six tool pages with its self-contained x64 runtime.'}
+        $workbenchBits=if($expected -eq 'x86'){32}else{64}
+        if($workbenchReport.status -ne 'passed' -or @($workbenchReport.pages.PSObject.Properties).Count -ne 6 -or $workbenchReport.pointerBits -ne $workbenchBits -or !$workbenchReport.selfContained){throw 'The automatically installed Workbench did not open all six tool pages with its matching self-contained runtime.'}
     }
     $userFile=Join-Path $destination 'user-project-must-survive.txt';[IO.File]::WriteAllText($userFile,'Preserve user files.')
     # Fail the real child while a complete prior Creator is present. Verify all
@@ -286,7 +288,7 @@ foreach($selection in $selections){
     $upgradeArch=if($Architecture -eq 'combined'){" /ARCH=$switch"}else{''}
     $upgrade=Start-Process -FilePath $Installer -ArgumentList "/S /TESTMODE=1$upgradeArch /D=$destination" -WindowStyle Hidden -Wait -PassThru
     if($upgrade.ExitCode){throw "Parent upgrade failed: $($upgrade.ExitCode)"}
-    $null=CheckWorkbench $workbenchDirectory
+    $null=CheckWorkbench $workbenchDirectory $switch
     if((Get-Content -LiteralPath $workbenchUserFile -Raw) -ne 'Preserve shared corpus data.'){throw 'Parent upgrade modified shared corpus data.'}
     if($selection -eq 'default'){
         $manifest=Get-Content -LiteralPath (Join-Path $StageRoot "$switch/architecture-manifest.json") -Raw | ConvertFrom-Json
@@ -301,9 +303,9 @@ foreach($selection in $selections){
     while((Test-Path -LiteralPath (Join-Path $destination 'installation.ini')) -and [DateTime]::UtcNow -lt $deadline){Start-Sleep -Milliseconds 100}
     if((Get-Content -LiteralPath $userFile -Raw) -ne 'Preserve user files.'){throw 'Uninstaller modified an unrelated user file.'}
     foreach($entry in $manifest.files.PSObject.Properties){if(Test-Path -LiteralPath (Join-Path $destination $entry.Name)){throw "Uninstaller left a packaged file: $($entry.Name)"}}
-    $null=CheckWorkbench $workbenchDirectory
+    $null=CheckWorkbench $workbenchDirectory $switch
     if((Get-Content -LiteralPath $workbenchUserFile -Raw) -ne 'Preserve shared corpus data.'){throw 'Creator uninstall modified shared corpus data.'}
-    $workbenchResults.Add(@{selection=$selection;version=$workbenchVersion;files=@($workbenchInventory.files).Count;parentInstalled=$true;parentUpdated=$true;parentUninstallPreserved=$true;previousVersion=if($PreviousCorpusWorkbenchInstaller){$oldInventory.version}else{$null}})
+    $workbenchResults.Add(@{selection=$selection;architecture=$expected;upgradedArchitecture=$switch;version=$workbenchVersion;files=@($workbenchInventory.files).Count;parentInstalled=$true;parentUpdated=$true;parentUninstallPreserved=$true;previousVersion=if($PreviousCorpusWorkbenchInstaller){$oldInventory.version}else{$null}})
     # Cleanup only the isolated child after proving the parent left it intact.
     $childUninstall=Start-Process -FilePath (Join-Path $workbenchDirectory 'Uninstall.exe') -ArgumentList "/S _?=$workbenchDirectory" -WindowStyle Hidden -Wait -PassThru
     if($childUninstall.ExitCode){throw "Isolated Workbench cleanup failed: $($childUninstall.ExitCode)"}

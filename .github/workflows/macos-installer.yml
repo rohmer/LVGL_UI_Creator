@@ -1,0 +1,89 @@
+name: macOS native installers
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact version of the verified Mac app inputs
+        required: true
+        default: '0.9.6.2'
+      expected_source_commit:
+        description: Full source commit recorded in both app manifests
+        required: true
+      input_release_id:
+        description: Owned unpublished transfer release ID (or use input_run_id)
+        required: false
+      input_run_id:
+        description: Successful run containing macos-installer-input-ARCH artifacts
+        required: false
+
+permissions:
+  # GitHub restricts draft visibility to push-capable identities. The transfer
+  # helper only issues GET requests and strips this token before app execution.
+  contents: write
+  actions: read
+
+concurrency:
+  group: macos-installer-${{ inputs.expected_source_commit }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: Native installer (${{ matrix.architecture }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-15-intel, architecture: x86_64}
+          - {runner: macos-15, architecture: arm64}
+    steps:
+      - name: Check out the exact app source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.expected_source_commit }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Install the pinned CMake and CPack toolset
+        run: python .github/scripts/setup_cmake.py
+      - name: Build, audit, install and execute the native package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE_VERSION: ${{ inputs.version }}
+          SOURCE_COMMIT: ${{ inputs.expected_source_commit }}
+          INPUT_RELEASE_ID: ${{ inputs.input_release_id }}
+          INPUT_RUN_ID: ${{ inputs.input_run_id }}
+          TARGET_ARCHITECTURE: ${{ matrix.architecture }}
+        run: |
+          origin=()
+          if [[ -n "$INPUT_RELEASE_ID" && -z "$INPUT_RUN_ID" ]]; then
+            origin=(--input-release-id "$INPUT_RELEASE_ID")
+          elif [[ -n "$INPUT_RUN_ID" && -z "$INPUT_RELEASE_ID" ]]; then
+            origin=(--input-run-id "$INPUT_RUN_ID")
+          else
+            echo 'Choose exactly one transfer release or Actions input run.' >&2
+            exit 1
+          fi
+          python .github/scripts/macos_installer.py --version "$PACKAGE_VERSION" \
+            --expected-source-commit "$SOURCE_COMMIT" --architecture "$TARGET_ARCHITECTURE" \
+            --output "$RUNNER_TEMP/macos-installer" "${origin[@]}"
+      - name: Preserve installers and native verification evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: macos-installer-${{ matrix.architecture }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/macos-installer/*.pkg
+            ${{ runner.temp }}/macos-installer/*.pkg.sha256
+            ${{ runner.temp }}/macos-installer/*report.json
+            ${{ runner.temp }}/macos-installer/transfer-provenance.json
+            ${{ runner.temp }}/macos-installer/*.manifest.json
+            ${{ runner.temp }}/macos-installer/*.log
+            ${{ runner.temp }}/macos-installer/*.bmp
+            ${{ runner.temp }}/macos-installer/language-model/report.json
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 14

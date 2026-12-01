@@ -90,12 +90,13 @@ Function .onInit
         Quit
         safe_test_prefix:
     ${EndIf}
-    ; Workbench is currently Windows x64, including with an x86 Creator payload.
-    ${IfNot} ${RunningX64}
-        MessageBox MB_ICONSTOP "This release includes Corpus Workbench and requires 64-bit Windows." /SD IDOK
-        SetErrorLevel 2
-        Quit
-    ${EndIf}
+    !if "${ARCH}" == "x64"
+        ${IfNot} ${RunningX64}
+            MessageBox MB_ICONSTOP "This package requires 64-bit Windows. Download the x86 package for 32-bit Windows." /SD IDOK
+            SetErrorLevel 2
+            Quit
+        ${EndIf}
+    !endif
 FunctionEnd
 
 Section "-Registration"

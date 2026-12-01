@@ -122,7 +122,7 @@ class Smoke:
         self.output.mkdir(parents=True, exist_ok=True)
         self.records = []
         self.env = {key: value for key, value in os.environ.items()
-                    if key not in ("PYTHONHOME", "PYTHONPATH", "NODE_PATH", "NODE_OPTIONS")
+                    if key not in ("PYTHONHOME", "PYTHONPATH", "NODE_PATH", "NODE_OPTIONS", "GH_TOKEN", "GITHUB_TOKEN", "ACTIONS_RUNTIME_TOKEN")
                     and not key.startswith("DYLD_")}
         self.env.update(PATH="/usr/bin:/bin:/usr/sbin:/sbin", SDL_VIDEO_DRIVER="dummy",
                         SDL_AUDIO_DRIVER="dummy", SDL_RENDER_DRIVER="software",
@@ -267,6 +267,44 @@ def require_file(path):
         raise ValueError("Expected nonempty output is missing: " + str(path))
 
 
+def execute_bundle(smoke, parent, manifest, architecture):
+    """Run the same native payload checks before publication and after install."""
+    sys.path.insert(0, str(ROOT / "Packaging"))
+    from MacOS import macho
+    bundle = parent / APP_NAME
+    verify_payload(parent, manifest)
+    smoke.run("apple-codesign", ["/usr/bin/codesign", "--verify", "--deep", "--strict", "--verbose=2", bundle])
+    inventory = {item["path"] for item in manifest["nativeFiles"]}
+    actual = {p.relative_to(bundle).as_posix() for p in bundle.rglob("*")
+              if p.is_file() and not p.is_symlink() and macho.inspect(p)}
+    if inventory != actual:
+        raise ValueError("The native file inventory differs from the installed payload")
+    for index, native in enumerate(manifest["nativeFiles"]):
+        member_path(APP_NAME + "/" + native["path"])
+        binary = bundle / native["path"]
+        smoke.run(f"architecture-{index:03}", ["/usr/bin/lipo", "-archs", binary])
+        if (smoke.output / f"architecture-{index:03}.log").read_text().strip().split() != [architecture]:
+            raise ValueError("Native file has unexpected architecture: " + native["path"])
+        smoke.run(f"deployment-{index:03}", ["/usr/bin/otool", "-l", binary])
+        minimum = deployment_version((smoke.output / f"deployment-{index:03}.log").read_text())
+        if version_tuple(minimum) > version_tuple(manifest["minimumMacOS"]):
+            raise ValueError("Native file requires a newer macOS version: " + native["path"])
+        for item in macho.inspect(binary):
+            if item["rpaths"]:
+                raise ValueError("Native file retains build-time runtime paths")
+            for dependency in item["dependencies"]:
+                if dependency.startswith(("/usr/lib/", "/System/Library/")):
+                    continue
+                if not dependency.startswith("@loader_path/"):
+                    raise ValueError("Unresolved native dependency: " + dependency)
+                target = (binary.parent / dependency.removeprefix("@loader_path/")).resolve()
+                if not target.is_relative_to(bundle.resolve()) or not target.is_file():
+                    raise ValueError("Native dependency escapes or is missing: " + dependency)
+    smoke.applications(bundle)
+    smoke.run("apple-codesign-after-execution", ["/usr/bin/codesign", "--verify", "--deep", "--strict", "--verbose=2", bundle])
+    verify_payload(parent, manifest)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tag", default="0.9.2")
@@ -275,7 +313,7 @@ def main():
     parser.add_argument("--source", type=Path, default=ROOT, help="Exact package source checkout containing font/LVGL fixtures")
     parser.add_argument("--output", type=Path, default=ROOT / "build/macos-release-smoke")
     args = parser.parse_args()
-    if not re.fullmatch(r"\d+\.\d+\.\d+", args.tag) or not re.fullmatch(r"[0-9a-fA-F]{40}", args.expected_source_commit):
+    if not re.fullmatch(r"\d+\.\d+\.\d+(?:\.\d+)?", args.tag) or not re.fullmatch(r"[0-9a-f]{40}", args.expected_source_commit):
         parser.error("Use a numeric release version and full source commit SHA")
     if sys.platform != "darwin" or platform.machine() != args.architecture:
         parser.error("Run on a native Mac matching the requested architecture")
@@ -285,6 +323,29 @@ def main():
               "gatekeeperAcceptance": "not tested", "notarization": "not requested", "status": "failed"}
     try:
         stem = f"LVGL-UI-Creator-{args.tag}-macOS-{args.architecture}"
+        request = urllib.request.Request(f"https://api.github.com/repos/{REPOSITORY}/releases/tags/{urllib.parse.quote(args.tag)}",
+            headers={"User-Agent": "LVGL-UI-Creator-release-smoke", "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(request, timeout=60) as response:
+            release = json.load(response)
+        if release.get("draft") or release.get("tag_name") != args.tag:
+            raise ValueError("Expected a published release with the exact tag")
+        installers = [item for item in release["assets"] if item["name"] == stem + ".pkg"]
+        if installers:
+            if len(installers) != 1:
+                raise ValueError("Ambiguous published installer")
+            asset = installers[0]
+            installer = smoke.output / asset["name"]
+            smoke.download(asset["browser_download_url"], installer)
+            if asset.get("digest") != "sha256:" + sha256(installer) or asset["size"] != installer.stat().st_size:
+                raise ValueError("Published installer differs from GitHub's SHA256 digest")
+            sys.path.insert(0, str(ROOT / "Packaging"))
+            from MacOSInstaller import inspect_and_install
+            manifest, parent, installation = inspect_and_install(installer, smoke.output, args.tag, args.architecture,
+                args.expected_source_commit, smoke)
+            execute_bundle(smoke, parent, manifest, args.architecture)
+            result.update(status="passed", installer=installation, packageSha256=sha256(installer),
+                nativeFiles=len(manifest["nativeFiles"]), appleCodeSign="--verify --deep --strict passed before and after installed execution")
+            return
         prefix = f"https://github.com/{REPOSITORY}/releases/download/{urllib.parse.quote(args.tag)}/"
         archive = smoke.output / (stem + ".zip")
         checksum = smoke.output / (archive.name + ".sha256")
@@ -307,23 +368,7 @@ def main():
         extracted = smoke.output / "extracted"
         extracted.mkdir()
         smoke.run("extract", ["/usr/bin/ditto", "-x", "-k", archive, extracted])
-        verify_payload(extracted, manifest)
-        bundle = extracted / APP_NAME
-        smoke.run("apple-codesign", ["/usr/bin/codesign", "--verify", "--deep", "--strict", "--verbose=2", bundle])
-        for index, native in enumerate(manifest["nativeFiles"]):
-            binary = bundle / native["path"]
-            member_path(APP_NAME + "/" + native["path"])
-            smoke.run(f"architecture-{index:03}", ["/usr/bin/lipo", "-archs", binary])
-            if (smoke.output / f"architecture-{index:03}.log").read_text().strip().split() != [args.architecture]:
-                raise ValueError("Native file has unexpected architecture: " + native["path"])
-            smoke.run(f"deployment-{index:03}", ["/usr/bin/otool", "-l", binary])
-            minimum = deployment_version((smoke.output / f"deployment-{index:03}.log").read_text())
-            if version_tuple(minimum) > version_tuple(manifest["minimumMacOS"]):
-                raise ValueError("Native file requires a newer macOS version: " + native["path"])
-        smoke.applications(bundle)
-        # The tests must not modify the signed application or its resource files.
-        smoke.run("apple-codesign-after-execution", ["/usr/bin/codesign", "--verify", "--deep", "--strict", "--verbose=2", bundle])
-        verify_payload(extracted, manifest)
+        execute_bundle(smoke, extracted, manifest, args.architecture)
         result.update(status="passed", archiveSha256=digest, nativeFiles=len(manifest["nativeFiles"]),
                       appleCodeSign="--verify --deep --strict passed before and after execution")
     except Exception as error:

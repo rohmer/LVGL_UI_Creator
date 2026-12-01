@@ -1,7 +1,7 @@
 param(
     [string]$StageRoot='', [string]$BuildDirectory='', [string]$OutputDirectory='',
     [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?$')][string]$Version='0.9.6.2',
-    [string]$CorpusWorkbenchInstaller='',
+    [Alias('CorpusWorkbenchInstallerX64')][string]$CorpusWorkbenchInstaller='', [string]$CorpusWorkbenchInstallerX86='',
     [ValidateSet('both','x64','x86','combined')][string]$Architecture='both',
     [switch]$TestInstaller, [switch]$SmokeApplications, [string]$CMakeExecutable='', [string]$NsisExecutable='', [string]$PythonExecutable=''
 )
@@ -10,7 +10,12 @@ $repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 . (Join-Path $PSScriptRoot 'CMakeTools.ps1')
 . (Join-Path $PSScriptRoot 'PeTools.ps1')
 . (Join-Path $PSScriptRoot 'CorpusWorkbenchTools.ps1')
-$workbench=Get-UICreatorCorpusWorkbench -Installer $CorpusWorkbenchInstaller -Version $Version
+$workbenches=@{}
+$workbenchArchitectures=if($Architecture -in @('both','combined')){@('x64','x86')}else{@($Architecture)}
+foreach($workbenchArchitecture in $workbenchArchitectures){
+    $workbenchInput=if($workbenchArchitecture -eq 'x64'){$CorpusWorkbenchInstaller}elseif($CorpusWorkbenchInstallerX86){$CorpusWorkbenchInstallerX86}elseif($Architecture -eq 'x86'){$CorpusWorkbenchInstaller}else{''}
+    $workbenches[$workbenchArchitecture]=Get-UICreatorCorpusWorkbench -Installer $workbenchInput -Version $Version -Architecture $workbenchArchitecture
+}
 $cmakeTools=Get-UICreatorCMakeTools -Executable $CMakeExecutable
 $nsisTool=$null
 if($NsisExecutable){$nsisTool=Get-UICreatorNsisTool -Executable $NsisExecutable}
@@ -57,9 +62,11 @@ $plans=if($Architecture -eq 'combined'){@('combined')}else{$selectedArchitecture
 $packageResults=[Collections.Generic.List[object]]::new()
 foreach($packageArchitecture in $plans){
     $combined=$packageArchitecture -eq 'combined'
+    $workbench=if($combined){$workbenches['x64']}else{$workbenches[$packageArchitecture]}
     $packageBuild=if($combined){$BuildDirectory}else{Join-Path $BuildDirectory $packageArchitecture}
     $packageSource=if($combined){Join-Path $PSScriptRoot 'Combined'}else{Join-Path $PSScriptRoot 'Single'}
     $configureArguments=@('-S',$packageSource,'-B',$packageBuild,'-G','Ninja',"-DSTAGE_ROOT=$($StageRoot.Replace('\','/'))","-DRELEASE_VERSION=$Version","-DCORPUS_WORKBENCH_INSTALLER:FILEPATH=$($workbench.path.Replace('\','/'))")
+    if($combined){$configureArguments+="-DCORPUS_WORKBENCH_INSTALLER_X86:FILEPATH=$($workbenches['x86'].path.Replace('\','/'))"}
     if(!$combined){$configureArguments+="-DAPPLICATION_ARCHITECTURE=$packageArchitecture"}
     if($nsisTool){$configureArguments+="-DCPACK_NSIS_EXECUTABLE:FILEPATH=$($nsisTool.Executable.Replace('\','/'))"}
     & $cmake @configureArguments
@@ -79,9 +86,10 @@ foreach($packageArchitecture in $plans){
         cmakeVersion=$cmakeTools.Version;cmakeExecutable=$cmakeTools.CMake;ctestExecutable=$cmakeTools.CTest;cpackExecutable=$cmakeTools.CPack
         nsisExecutable=if($nsisTool){$nsisTool.Executable}else{''};nsisVersion=if($nsisTool){$nsisTool.Version}else{''}
         installer=@{file=[IO.Path]::GetFileName($installer);sha256=$hash;bytes=(Get-Item -LiteralPath $installer).Length}
-        corpusWorkbench=@{file=$workbench.file;version=$workbench.version;bytes=$workbench.bytes;sha256=$workbench.sha256;automaticInstall=$true}
+        corpusWorkbench=@{file=$workbench.file;version=$workbench.version;architecture=$workbench.architecture;runtimeIdentifier=$workbench.runtimeIdentifier;bytes=$workbench.bytes;sha256=$workbench.sha256;automaticInstall=$true}
         payloadManifests=$payloadHashes
     }
+    if($combined){$package.corpusWorkbenches=@{};foreach($childArchitecture in @('x64','x86')){$child=$workbenches[$childArchitecture];$package.corpusWorkbenches[$childArchitecture]=@{file=$child.file;version=$child.version;architecture=$child.architecture;runtimeIdentifier=$child.runtimeIdentifier;bytes=$child.bytes;sha256=$child.sha256;automaticInstall=$true}}}
     $package | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath ($installer+'.manifest.json') -Encoding UTF8
     $packageResults.Add($package)
     Write-Output "Windows $packageArchitecture installer: $installer"

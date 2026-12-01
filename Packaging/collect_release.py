@@ -1,4 +1,4 @@
-"""Collect verified setup EXE/DEB installers; keep evidence outside the payload."""
+"""Collect verified setup EXE/DEB/PKG installers; keep evidence outside the payload."""
 from __future__ import annotations
 
 import argparse
@@ -54,9 +54,51 @@ def validate_parent_producer(path: Path, record: dict, corpus: dict, version: st
         raise ValueError(f"Installer does not match its producer manifest: {path}")
     child = producer.get("corpusWorkbench", {})
     if (child.get("automaticInstall") is not True or child.get("version") != version
+            or child.get("runtimeIdentifier") != "win-" + record["architecture"]
             or any(child.get(key) != corpus[key] for key in ("file", "bytes", "sha256"))):
         raise ValueError(f"Installer must automatically install the exact selected Corpus Workbench: {path}")
     return child
+
+
+def validate_workbench_producer(path: Path, record: dict, version: str) -> Path:
+    sidecar = Path(str(path) + ".manifest.json")
+    producer = json.loads(sidecar.read_text(encoding="utf-8-sig"))
+    if (producer.get("version") != version
+            or producer.get("runtimeIdentifier") != "win-" + record["architecture"]
+            or producer.get("sourceDirty") is not False
+            or not isinstance(producer.get("sourceRevision"), str)
+            or not re.fullmatch(r"[0-9a-f]{40}", producer["sourceRevision"])
+            or any(producer.get(key) != record[key] for key in ("file", "bytes", "sha256"))):
+        raise ValueError(f"Not a matching clean Corpus Workbench producer manifest: {path}")
+    return sidecar
+
+
+def validate_macos_installer(path: Path, record: dict, version: str, source_commit: str | None) -> Path:
+    # Native package inspection/install is performed on macOS. Bind that exact
+    # evidence to the downloaded bytes rather than trusting a renamed archive.
+    with path.open("rb") as stream:
+        if stream.read(4) != b"xar!":
+            raise ValueError(f"Installer is not a macOS XAR package: {path}")
+    report_path = Path(str(path) + ".report.json")
+    if not report_path.is_file():
+        report_path = path.parent / "installer-report.json"
+    report = json.loads(report_path.read_text(encoding="utf-8-sig"))
+    source = report.get("sourceCommit", "")
+    installer = report.get("installer", {})
+    checks = report.get("checks", [])
+    if (report.get("schema") != 1 or report.get("status") != "passed"
+            or report.get("release") != version or report.get("generator") != "CPack productbuild"
+            or report.get("architecture") != record["architecture"]
+            or not isinstance(source, str) or not re.fullmatch(r"[0-9a-f]{40}", source)
+            or (source_commit is not None and source != source_commit)
+            or any(report.get(key) != record[key] for key in ("file", "bytes", "sha256"))
+            or installer.get("payloadVerified") is not True or installer.get("installed") is not True
+            or installer.get("sourceCommit") != source or installer.get("architecture") != record["architecture"]
+            or installer.get("receiptIdentifier") != "org.lvgl.uicreator.Application"
+            or installer.get("installLocation") != "/Applications/LVGL UI Creator.app"
+            or not checks or any(check.get("exitCode") != 0 for check in checks)):
+        raise ValueError(f"Not a matching passed native macOS installer report: {path}")
+    return report_path
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -69,17 +111,26 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--linux-packages", type=Path)
     parser.add_argument("--linux-architectures", type=lambda text: architectures(text, ("x86_64", "arm64")),
                         default=("x86_64", "arm64"), help="Comma-separated built Linux architectures (default: x86_64,arm64)")
+    parser.add_argument("--macos-packages", type=Path,
+                        help="PKG/report directory, with per-architecture subdirectories when building both")
+    parser.add_argument("--macos-architectures", type=lambda text: architectures(text, ("x86_64", "arm64")),
+                        default=("x86_64", "arm64"))
+    parser.add_argument("--source-commit", help="Require native macOS evidence for this exact clean source commit")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--corpus-workbench-installer", type=Path, required=True,
-                        help="Required matching CorpusWorkbench-VERSION-windows-x64-setup.exe (with adjacent .sha256)")
+    parser.add_argument("--corpus-workbench-installer", type=Path,
+                        help="Matching x64 Workbench setup, with adjacent checksum/producer manifest")
+    parser.add_argument("--corpus-workbench-installer-x86", type=Path,
+                        help="Matching x86 Workbench setup, with adjacent checksum/producer manifest")
     parser.add_argument("--metadata-output", type=Path,
                         help="Checksum/manifest directory outside --output (default: sibling <output>-metadata)")
     parser.add_argument("--version", default="0.9.6.2")
     args = parser.parse_args(argv)
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:\.\d+)?", args.version):
         parser.error("Version must contain three or four numeric components")
-    if args.windows_packages is None and args.linux_packages is None:
-        parser.error("Provide --windows-packages and/or --linux-packages")
+    if args.windows_packages is None and args.linux_packages is None and args.macos_packages is None:
+        parser.error("Provide --windows-packages, --linux-packages and/or --macos-packages")
+    if args.source_commit is not None and not re.fullmatch(r"[0-9a-f]{40}", args.source_commit):
+        parser.error("--source-commit must be a full lowercase Git commit hash")
     if args.windows_x86_packages is not None and args.windows_packages is None:
         parser.error("--windows-x86-packages requires --windows-packages")
     output = args.output.resolve()
@@ -88,10 +139,8 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("--metadata-output must be outside the installer-only output directory")
     if metadata.exists() and not metadata.is_dir():
         raise FileExistsError(f"Metadata output is not a directory: {metadata}")
-    corpus_name = f"CorpusWorkbench-{args.version}-windows-x64-setup.exe"
-    if args.corpus_workbench_installer.name != corpus_name:
-        parser.error("--corpus-workbench-installer must name " + corpus_name)
     entries = []
+    workbenches = {"x64": args.corpus_workbench_installer, "x86": args.corpus_workbench_installer_x86}
     for architecture in args.windows_architectures if args.windows_packages is not None else ():
         directory = (args.windows_x86_packages or args.windows_packages) if architecture == "x86" else args.windows_packages
         entries.append((directory, "Windows", architecture, "installer",
@@ -99,7 +148,20 @@ def main(argv: list[str] | None = None) -> None:
     for architecture in args.linux_architectures if args.linux_packages is not None else ():
         entries.append((args.linux_packages, "Linux", architecture, "installer",
                         f"LVGL-UI-Creator-{args.version}-Linux-{architecture}.deb"))
-    entries.append((args.corpus_workbench_installer.parent, "Windows", "x64", "installer", corpus_name))
+    for architecture in args.macos_architectures if args.macos_packages is not None else ():
+        directory = args.macos_packages / architecture
+        if not directory.is_dir():
+            directory = args.macos_packages
+        entries.append((directory, "macOS", architecture, "installer",
+                        f"LVGL-UI-Creator-{args.version}-macOS-{architecture}.pkg"))
+    corpus_names = set()
+    for architecture in args.windows_architectures if args.windows_packages is not None else ():
+        source = workbenches[architecture]
+        name = f"CorpusWorkbench-{args.version}-windows-{architecture}-setup.exe"
+        if source is None or source.name != name:
+            parser.error(f"Provide the matching {architecture} Corpus Workbench installer: {name}")
+        corpus_names.add(name)
+        entries.append((source.parent, "Windows", architecture, "installer", name))
     expected = {entry[-1] for entry in entries}
     if output.exists():
         if not output.is_dir():
@@ -113,24 +175,29 @@ def main(argv: list[str] | None = None) -> None:
         checksum = Path(str(source) + ".sha256")
         recorded = checksum.read_text(encoding="utf-8-sig").strip().split()
         digest = sha256(source)
-        if not recorded or recorded[0].lower() != digest:
+        if len(recorded) != 2 or recorded[0].lower() != digest or recorded[1].lstrip("*") != source.name:
             raise ValueError(f"Published checksum does not match {source}")
         if system == "Windows":
             validate_windows_installer(source)
         destination = output / filename
         if destination.exists() and sha256(destination) != digest:
             raise FileExistsError(f"Use a new output directory; existing release differs: {destination}")
-        verified.append((source, {"product": "CorpusWorkbench" if filename == corpus_name else "LVGL UI Creator",
+        verified.append((source, {"product": "CorpusWorkbench" if filename in corpus_names else "LVGL UI Creator",
                                   "os": system, "architecture": architecture,
                                   "kind": kind, "file": filename,
                                   "bytes": source.stat().st_size, "sha256": digest}))
     manifest = {"version": args.version, "packages": [record for _, record in verified]}
-    corpus_record = next(record for _, record in verified if record["product"] == "CorpusWorkbench")
+    corpus_records = {record["architecture"]: record for _, record in verified if record["product"] == "CorpusWorkbench"}
     producers = []
     for source, record in verified:
         if record["product"] == "LVGL UI Creator" and record["os"] == "Windows":
-            record["corpusWorkbench"] = validate_parent_producer(source, record, corpus_record, args.version)
+            record["corpusWorkbench"] = validate_parent_producer(source, record, corpus_records[record["architecture"]], args.version)
             producers.append(Path(str(source) + ".manifest.json"))
+        elif record["product"] == "CorpusWorkbench":
+            producers.append(validate_workbench_producer(source, record, args.version))
+        elif record["os"] == "macOS":
+            report = validate_macos_installer(source, record, args.version, args.source_commit)
+            producers.append((report, record["file"] + ".report.json"))
     if args.windows_packages is not None:
         manifest["defaultWindowsArchitecture"] = "x64" if "x64" in args.windows_architectures else "x86"
     # Validation of every selected installer precedes output mutation. Evidence
@@ -146,7 +213,8 @@ def main(argv: list[str] | None = None) -> None:
         (metadata / (record["file"] + ".sha256")).write_text(
             f"{record['sha256']}  {record['file']}\n", encoding="ascii")
     for producer in producers:
-        shutil.copy2(producer, metadata / producer.name)
+        source, name = producer if isinstance(producer, tuple) else (producer, producer.name)
+        shutil.copy2(source, metadata / name)
     (metadata / "release.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(f"Verified {len(verified)} installer(s): {output}; evidence: {metadata}")
 

@@ -1,5 +1,25 @@
 # LVGL UI Creator 0.9.6.2
 
+## Property inspector and export completion
+
+- Add the missing LVGL style, layout, scrolling, flag and initial-state controls,
+  including part/state selectors, inheritance/reset, and native widget options.
+- Fix Button Toggle updates and expose range/orientation, scale sections and
+  labels, calendar headers, label limits, and optional text-area/dropdown data.
+- Preserve the properties through project save/load, Protobuf/XML runtime
+  loading, generated C and MicroPython exports. Unsupported older LVGL targets
+  report unsupported properties explicitly.
+- Add editor, round-trip, generated-C, runtime and MicroPython regressions.
+- Rebuild the desktop installers and their embedded device SDKs from the same
+  recorded source and locked keyboard dependency.
+- Supply architecture-matched Windows x86/x64 Corpus Workbench installers,
+  Linux x64/ARM64 DEBs, and native Intel/Apple Silicon macOS PKGs. Mac apps use
+  ad-hoc signatures; their PKGs are unsigned and are not notarized.
+- Prefer native installers in **Help > Check for Update**, retaining archive
+  fallback for older releases. Public release binaries contain installers;
+  portable payloads, SDK archives and audit reports remain in build outputs or
+  inside the installed applications.
+
 ## Automatic Corpus Workbench installation
 
 - The Windows setup now contains the matching self-contained Corpus Workbench
@@ -10,8 +30,8 @@
   installed. Workbench has its own uninstall entry.
 - A Workbench installation failure stops setup before replacing Creator. Release
   builds require a matching, checksum-verified child setup and producer manifest.
-- Windows releases require 64-bit Windows because Workbench is currently x64.
-  The optional x86 Creator payload remains usable on a 64-bit Windows host.
+- Windows x86 includes the matching 32-bit Workbench and conversion helpers;
+  Windows x64 includes their 64-bit counterparts.
 - Installer checks cover isolated clean installation, updates, child failure,
   shared-data preservation and parent uninstall without production settings changes.
 

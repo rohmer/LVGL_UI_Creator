@@ -117,10 +117,10 @@ std::vector<std::string> PackageNames(const std::string& version, Target target)
         if(target.architecture == Architecture::X86) return {prefix + "-windows-x86-setup.exe"};
     } else if(target.platform == Platform::Linux && target.architecture != Architecture::X86) {
         const auto arch = target.architecture == Architecture::Arm64 ? "arm64" : "x86_64";
-        // The portable archive works on distributions without a Debian installer.
-        return {prefix + "-Linux-" + arch + ".tar.gz", prefix + "-Linux-" + arch + ".deb"};
+        return {prefix + "-Linux-" + arch + ".deb", prefix + "-Linux-" + arch + ".tar.gz"};
     } else if(target.platform == Platform::MacOS && target.architecture != Architecture::X86) {
-        return {prefix + "-macOS-" + (target.architecture == Architecture::Arm64 ? "arm64" : "x86_64") + ".zip"};
+        const auto name = prefix + "-macOS-" + (target.architecture == Architecture::Arm64 ? "arm64" : "x86_64");
+        return {name + ".pkg", name + ".zip"};
     }
     return {};
 }

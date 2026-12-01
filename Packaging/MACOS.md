@@ -1,4 +1,4 @@
-# macOS cross builds and app archives
+# macOS cross builds and native installers
 
 The macOS build runs on Linux x86-64, including Ubuntu in WSL2 on Windows.
 It downloads an Apple macOS SDK, pinned OSXCross, LLVM, CMake, Rust target
@@ -55,8 +55,9 @@ statically linked; its license is included in the application notices.
 so a Mac build added after a version tag can be traced to its actual sources.
 
 The normal build downloads the existing device SDK archives from the matching
-published application release, verifies the release manifest checksums and
-includes them in the application. Supply `--sdk-directory /path/to/sdk-inputs`
+published application release and verifies their checksums. For installer-only
+releases it verifies the Linux x64 DEB's GitHub asset digest and extracts only
+the embedded device SDK inputs. Supply `--sdk-directory /path/to/sdk-inputs`
 for an existing set of those archives and SHA256 sidecars, or `--sdk-release`
 to use an explicitly selected published release during development.
 `--without-sdks` creates a development package without those archives.
@@ -103,11 +104,10 @@ the regression tests. The `rcodesign verify` command in version 0.29.0 has a
 documented ad-hoc CMS verification limitation, so it is not used as evidence
 of successful verification.
 
-These checks do not execute the app or establish Gatekeeper acceptance.
-On a Mac, download the matching `arm64` archive for Apple Silicon or `x86_64`
-archive for Intel. Open the ZIP in Finder, then drag `LVGL UI Creator.app` into
-the Applications folder. Alternatively, extract and copy it from Terminal
-(replace the example archive name with the downloaded version):
+The Linux checks do not execute the app or establish Gatekeeper acceptance.
+Release assets use native `.pkg` installers: select `arm64` for Apple Silicon
+or `x86_64` for Intel and open the package to install in `/Applications`.
+Older releases and local cross builds can still provide ZIP archives:
 
 ```sh
 ditto -x -k LVGL-UI-Creator-0.9.6-macOS-arm64.zip .
@@ -150,3 +150,37 @@ python3 -m unittest discover -s Tests/Integration/Packaging -p test_macos_cross.
 
 The CMake cross build sets `BUILD_TESTING=OFF`; Linux cannot execute macOS
 CTest binaries. Native/editor tests continue to run on their host platforms.
+
+## Native CPack installer
+
+Use the **macOS native installers** workflow with the full source commit and
+one of the transfer-input identifiers described below. It runs the following
+command on a disposable GitHub Mac runner of each architecture, with
+CMake/CPack 4.5.1 and Python 3.12 or newer. The installer check writes to
+`/Applications` and refuses an existing Creator installation:
+
+```sh
+python3 Packaging/MacOSInstaller.py \
+  --archive /path/to/LVGL-UI-Creator-0.9.6.2-macOS-arm64.zip \
+  --manifest /path/to/macOS-arm64.manifest.json \
+  --version 0.9.6.2 --architecture arm64 \
+  --expected-source-commit FULL_SOURCE_SHA --output build/macos-installer-arm64
+```
+
+Use the Intel inputs and `--architecture x86_64` on the Intel runner. The wrapper verifies
+the exact clean source provenance and sealed app, invokes CPack `productbuild`,
+expands and audits the PKG, installs it, and exercises the installed native
+applications. Embedded package resources retain the app manifest for later
+verification without a public sidecar. The installation check requires
+`GITHUB_ACTIONS=true`; this wrapper is intended for the disposable workflow
+runners. The package is explicitly unsigned;
+the enclosed app retains its ad-hoc signatures. Developer ID and notarization
+require separate credentials and are not part of this build.
+
+`.github/workflows/macos-installer.yml` runs this workflow on both native
+architectures. It accepts either a successful exact-source Actions input run or
+an unpublished transfer release named `build-installer-inputs-<source-prefix>`.
+It downloads only the matching app ZIP and manifest, verifies their GitHub
+digests, and uploads the PKG and verification report as Actions artifacts.
+It does not publish a release. The release coordinator publishes verified PKGs
+and removes its owned temporary transfer release after successful consumption.

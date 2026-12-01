@@ -90,7 +90,7 @@ Function ArchitecturePage
     ${If} $ArchitectureDialog == error
         Abort
     ${EndIf}
-    ${NSD_CreateLabel} 0 0 100% 28u "64-bit is recommended. Choose 32-bit Creator only for a compatibility requirement. The included Corpus Workbench requires 64-bit Windows."
+    ${NSD_CreateLabel} 0 0 100% 28u "64-bit is recommended. Creator and the included Corpus Workbench use the selected architecture."
     Pop $0
     ${NSD_CreateRadioButton} 0 40u 100% 14u "Windows x64 (64-bit, recommended)"
     Pop $X64Radio
@@ -164,10 +164,12 @@ Function .onInit
         ${EndIf}
         StrCpy $Architecture $OptionValue
     ${EndIf}
-    ${IfNot} ${RunningX64}
-        MessageBox MB_ICONSTOP "This release includes Corpus Workbench and requires 64-bit Windows." /SD IDOK
-        SetErrorLevel 2
-        Quit
+    ${If} $Architecture == "x64"
+        ${IfNot} ${RunningX64}
+            MessageBox MB_ICONSTOP "The x64 package requires 64-bit Windows. Choose x86 on 32-bit Windows." /SD IDOK
+            SetErrorLevel 2
+            Quit
+        ${EndIf}
     ${EndIf}
     Call ApplyArchitecture
 FunctionEnd

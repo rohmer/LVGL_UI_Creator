@@ -20,7 +20,7 @@ folders can be reused with `-X86BuildDirectory` and `-BuildRoot`.
 Create separate x64 and x86 installers with CMake's CPack NSIS generator:
 
 ```powershell
-./Packaging/BuildInstaller.ps1 -Architecture both -CorpusWorkbenchInstaller 'C:\release\CorpusWorkbench-0.9.6.2-windows-x64-setup.exe' -TestInstaller -SmokeApplications
+./Packaging/BuildInstaller.ps1 -Architecture both -CorpusWorkbenchInstaller 'C:\release\CorpusWorkbench-0.9.6.2-windows-x64-setup.exe' -CorpusWorkbenchInstallerX86 'C:\release\CorpusWorkbench-0.9.6.2-windows-x86-setup.exe' -TestInstaller -SmokeApplications
 ```
 
 NSIS must be installed or selected with `-NsisExecutable`. The backend verifies
@@ -28,8 +28,8 @@ each complete payload manifest and native architecture before packaging.
 `-Architecture both` (the default) writes two independent setup executables;
 `-Architecture x64` or `x86` builds just that installer and needs only its stage.
 Each package contains its matching editor, tools, runtime DLLs and device SDKs.
-There is no architecture selection page. This release requires 64-bit Windows
-for the included Corpus Workbench, including with an x86 Creator payload.
+There is no architecture selection page. Each installer includes the matching
+architecture of Corpus Workbench; the x86 package supports 32-bit Windows.
 Installation is per user,
 requires no elevation and does not modify PATH. Separate architecture folders,
 Start menu entries and uninstall registrations allow the packages to coexist.
@@ -37,11 +37,25 @@ Updating an architecture removes its previous exact package files and preserves
 user-created projects.
 
 Both Windows installer backends include the matching, self-contained Corpus
-Workbench setup. Packaging verifies its versioned x64 filename, executable header,
+Workbench setup. Packaging verifies its versioned architecture filename, executable header,
 checksum and producer manifest. Supply the setup plus its `.exe.sha256` and
 `.exe.manifest.json` sidecars using `-CorpusWorkbenchInstaller`; the CMake target
-uses `UICREATOR_CORPUS_WORKBENCH_INSTALLER`. CPack configuration also rejects a
+uses `UICREATOR_CORPUS_WORKBENCH_INSTALLER`. Supply the x86 setup through
+`-CorpusWorkbenchInstallerX86` (CMake
+`UICREATOR_CORPUS_WORKBENCH_INSTALLER_X86`) when packaging both architectures.
+CPack configuration also rejects a
 missing or mismatched child when invoked directly.
+
+Build each child from the pinned shared producer after staging its matching
+native Creator payload (substitute `x86` for the second architecture):
+
+```powershell
+python 3rdParty/AdvancedKeyboard/tools/CorpusWorkbench/Packaging/build_installer.py --version 0.9.6.2 --architecture x64 --native-runtime build/windows-installer/payload/x64 --nsis 'C:\Program Files (x86)\NSIS\makensis.exe' --build-root build/workbench-installer/x64
+```
+
+The child and its `.sha256`/`.manifest.json` files appear in the build root's
+`packages` directory. The manifest records the .NET runtime architecture;
+both managed apps and every native helper must match it.
 
 Setup installs Workbench silently before replacing Creator. A failed child stops
 the parent with exit code 5 and leaves the existing Creator intact. Workbench is

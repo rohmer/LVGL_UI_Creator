@@ -1,13 +1,25 @@
 ; Required dependency: no optional component or download is involved. This runs
 ; before Creator's old installation is removed, so a child error preserves it.
 Var WorkbenchDirectory
+Var WorkbenchRuntime
 Section "-Install Corpus Workbench"
     InitPluginsDir
     SetOutPath "$PLUGINSDIR"
     ClearErrors
     ; The child is already a compressed installer; do not recompress its bytes.
     SetCompress off
-    File /oname=CorpusWorkbench-setup.exe "@UICREATOR_WORKBENCH_INSTALLER@"
+    !if "@UICREATOR_WORKBENCH_COMBINED@" == "ON"
+        ${If} $Architecture == "x86"
+            StrCpy $WorkbenchRuntime "win-x86"
+            File /oname=CorpusWorkbench-setup.exe "@UICREATOR_WORKBENCH_INSTALLER_x86@"
+        ${Else}
+            StrCpy $WorkbenchRuntime "win-x64"
+            File /oname=CorpusWorkbench-setup.exe "@UICREATOR_WORKBENCH_INSTALLER_x64@"
+        ${EndIf}
+    !else
+        StrCpy $WorkbenchRuntime "win-@APPLICATION_ARCHITECTURE@"
+        File /oname=CorpusWorkbench-setup.exe "@UICREATOR_WORKBENCH_INSTALLER@"
+    !endif
     SetCompress auto
     IfErrors workbench_launch_failed
     StrCpy $WorkbenchDirectory "$LOCALAPPDATA\Programs\CorpusWorkbench"
@@ -32,6 +44,8 @@ Section "-Install Corpus Workbench"
     StrCmp $0 "CorpusWorkbench" 0 workbench_incomplete
     StrCmp $1 "@UICREATOR_WORKBENCH_VERSION@" 0 workbench_incomplete
     StrCmp $2 "$TestMode" 0 workbench_incomplete
+    ReadINIStr $0 "$WorkbenchDirectory\install-mode.ini" "Installer" "RuntimeIdentifier"
+    StrCmp $0 "$WorkbenchRuntime" 0 workbench_incomplete
     IfFileExists "$WorkbenchDirectory\CorpusWorkbench.exe" 0 workbench_incomplete
     IfFileExists "$WorkbenchDirectory\install-manifest.json" 0 workbench_incomplete
     Goto workbench_done

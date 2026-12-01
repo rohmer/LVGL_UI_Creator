@@ -20,7 +20,7 @@ if($LASTEXITCODE -or $revision -ne $lock.revision){throw 'AdvancedKeyboard must 
 $sourceStatus=(& git -C $source status --porcelain --untracked-files=all)
 if($LASTEXITCODE -or $sourceStatus){throw 'Publish shared tool changes before creating release packages.'}
 $architectures=if($Architecture -eq 'both'){@('x64','x86')}else{@($Architecture)}
-$version=([regex]::Match((Get-Content (Join-Path $repo 'CMakeLists.txt') -Raw), 'project\([^)]*VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)')).Groups[1].Value
+$version=([regex]::Match((Get-Content (Join-Path $repo 'CMakeLists.txt') -Raw), 'project\([^)]*VERSION\s+([0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?)')).Groups[1].Value
 if(!$version){throw 'Cannot read the release version from CMakeLists.txt.'}
 New-Item -ItemType Directory -Force -Path $OutputDirectory,$PublishRoot | Out-Null
 $nugetCache=((& dotnet nuget locals global-packages --list) -replace '^global-packages:\s*','').Trim()
@@ -36,7 +36,7 @@ foreach($arch in $architectures){
     foreach($wordlist in @('words_alpha.txt','words_de_top150000.txt','words_el_top150000.txt','words_es_top150000.txt','words_fr_top150000.txt')){
         if(!(Test-Path -LiteralPath (Join-Path $wordlists $wordlist) -PathType Leaf)){throw "Native model generator word list is missing: $wordlist"}
     }
-    & dotnet publish (Join-Path $source 'tools/CorpusWorkbench/CorpusWorkbench.csproj') -c Release -r "win-$arch" --self-contained true --nologo -m:1 -nodeReuse:false -o $payload -p:PublishSingleFile=false -p:PublishTrimmed=false -p:DebugType=None -p:DebugSymbols=false
+    & dotnet publish (Join-Path $source 'tools/CorpusWorkbench/CorpusWorkbench.csproj') -c Release -r "win-$arch" --self-contained true --nologo -m:1 -nodeReuse:false -o $payload -p:PublishSingleFile=false -p:PublishTrimmed=false -p:DebugType=None -p:DebugSymbols=false -p:CorpusWorkbenchRelease=true "-p:Version=$version" "-p:FileVersion=$version" "-p:AssemblyVersion=$version"
     if($LASTEXITCODE){throw "Corpus Workbench publish failed for $arch."}
     Copy-Item -LiteralPath $helper -Destination $payload
     $languageModels=Join-Path $payload 'language-models'

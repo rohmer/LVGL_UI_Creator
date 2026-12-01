@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<installer-gui-script minSpecVersion="2">
+  <title>LVGL UI Creator @CPACK_PACKAGE_VERSION@</title>
+  <welcome file="@CPACK_RESOURCE_FILE_WELCOME_NOPATH@"/>
+  <readme file="@CPACK_RESOURCE_FILE_README_NOPATH@"/>
+  <license file="@CPACK_RESOURCE_FILE_LICENSE_NOPATH@"/>
+  <allowed-os-versions><os-version min="@CPACK_INSTALLER_MINIMUM_MACOS@"/></allowed-os-versions>
+  <installation-check script="checkArchitecture()"/>
+  <script><![CDATA[
+    function checkArchitecture() {
+      var arm = system.sysctl('hw.optional.arm64') == 1;
+      if (arm == @CPACK_INSTALLER_ARM@) return true;
+      my.result.type = 'Fatal';
+      my.result.message = 'This installer requires a matching @CPACK_INSTALLER_ARCHITECTURE@ Mac.';
+      return false;
+    }
+  ]]></script>
+@CPACK_APPLE_PKG_INSTALLER_CONTENT@
+</installer-gui-script>

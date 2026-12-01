@@ -7,9 +7,11 @@ and the supported release installer formats:
 | Target | Build argument | Installer |
 | --- | --- | --- |
 | Windows 64-bit | `x64` | `LVGL-UI-Creator-0.9.6.2-windows-x64-setup.exe` |
-| Windows x86 application on a 64-bit host | `x86` (`x32` is a build alias) | `LVGL-UI-Creator-0.9.6.2-windows-x86-setup.exe` |
+| Windows 32-bit | `x86` (`x32` is a build alias) | `LVGL-UI-Creator-0.9.6.2-windows-x86-setup.exe` |
 | Linux x86_64 | `x86_64` | `LVGL-UI-Creator-0.9.6.2-Linux-x86_64.deb` |
 | Linux ARM64 / Raspberry Pi | `aarch64` | `LVGL-UI-Creator-0.9.6.2-Linux-arm64.deb` |
+| macOS Intel | `x86_64` | `LVGL-UI-Creator-0.9.6.2-macOS-x86_64.pkg` |
+| macOS Apple Silicon | `arm64` | `LVGL-UI-Creator-0.9.6.2-macOS-arm64.pkg` |
 
 Linux packaging can also produce a portable `.tar.gz` for each architecture;
 these archives are not installer-only release assets. ARM64 means
@@ -284,7 +286,7 @@ installers.
 After staging the payloads:
 
 ```powershell
-./Packaging/BuildInstaller.ps1 -Architecture both -CorpusWorkbenchInstaller 'C:\release\CorpusWorkbench-0.9.6.2-windows-x64-setup.exe' -TestInstaller -SmokeApplications
+./Packaging/BuildInstaller.ps1 -Architecture both -CorpusWorkbenchInstaller 'C:\release\CorpusWorkbench-0.9.6.2-windows-x64-setup.exe' -CorpusWorkbenchInstallerX86 'C:\release\CorpusWorkbench-0.9.6.2-windows-x86-setup.exe' -TestInstaller -SmokeApplications
 ```
 
 This invokes actual CPack/NSIS and produces two independent installers. Use
@@ -295,7 +297,7 @@ combined backend remains available through `-Architecture combined`.
 Portable tool selection:
 
 ```powershell
-./Packaging/BuildInstaller.ps1 -Architecture both -CorpusWorkbenchInstaller 'C:\release\CorpusWorkbench-0.9.6.2-windows-x64-setup.exe' -CMakeExecutable $cmakeTool -NsisExecutable 'C:\Program Files (x86)\NSIS\makensis.exe' -TestInstaller -SmokeApplications
+./Packaging/BuildInstaller.ps1 -Architecture both -CorpusWorkbenchInstaller 'C:\release\CorpusWorkbench-0.9.6.2-windows-x64-setup.exe' -CorpusWorkbenchInstallerX86 'C:\release\CorpusWorkbench-0.9.6.2-windows-x86-setup.exe' -CMakeExecutable $cmakeTool -NsisExecutable 'C:\Program Files (x86)\NSIS\makensis.exe' -TestInstaller -SmokeApplications
 ```
 
 Outputs are in `build/windows-installer/packages`: setup executables, SHA256
@@ -308,10 +310,11 @@ The matching Workbench setup, its `.exe.sha256` checksum and `.exe.manifest.json
 producer record are required inputs. Both installer backends embed the verified
 setup and run it silently before replacing Creator. Normal installation shares
 `%LOCALAPPDATA%\Programs\CorpusWorkbench` with ESP-OS; Creator's uninstaller
-leaves it installed. All Windows packages currently require 64-bit Windows for
-Workbench, even when selecting an x86 Creator payload. Direct CMake packaging
+leaves it installed. Each package uses the matching x86 or x64 Workbench;
+the x86 installer supports 32-bit Windows. Direct CMake packaging
 requires `CORPUS_WORKBENCH_INSTALLER`; the main project's
-`UICreatorWindowsInstaller` target uses `UICREATOR_CORPUS_WORKBENCH_INSTALLER`.
+`UICreatorWindowsInstaller` target uses `UICREATOR_CORPUS_WORKBENCH_INSTALLER`
+and `UICREATOR_CORPUS_WORKBENCH_INSTALLER_X86` for its two child setups.
 
 Tests use `/TESTMODE=1`, which installs Workbench with `/ISOLATED` in an owned
 sibling directory ending in `-CorpusWorkbench`. Tests verify that the parent
@@ -494,10 +497,10 @@ For complete generation/build commands and hardware settings, use:
 
 ## Collect installer-only releases
 
-Once the selected Windows and/or Linux installers pass verification:
+Once the selected desktop installers pass verification:
 
 ```sh
-python3 Packaging/collect_release.py --version 0.9.6.2 --windows-packages build/windows-installer/packages --linux-packages build/linux-desktop/packages --corpus-workbench-installer /path/to/CorpusWorkbench-0.9.6.2-windows-x64-setup.exe --output build/releases/0.9.6.2 --metadata-output build/release-evidence/0.9.6.2
+python3 Packaging/collect_release.py --version 0.9.6.2 --windows-packages build/windows-installer/packages --linux-packages build/linux-desktop/packages --macos-packages build/macos-installers --corpus-workbench-installer /path/to/CorpusWorkbench-0.9.6.2-windows-x64-setup.exe --corpus-workbench-installer-x86 /path/to/CorpusWorkbench-0.9.6.2-windows-x86-setup.exe --output build/releases/0.9.6.2 --metadata-output build/release-evidence/0.9.6.2
 ```
 
 In Windows PowerShell, use `python` instead of `python3` if that is the installed
@@ -511,7 +514,7 @@ python3 Packaging/collect_release.py --version 0.9.6.2 --windows-packages build/
 
 Each supplied platform defaults to both of its supported architectures. Select
 available subsets explicitly with `--windows-architectures x64` or
-`--linux-architectures x86_64,arm64`; omitted platforms are not required. A
+`--linux-architectures x86_64,arm64` or `--macos-architectures arm64`; omitted platforms are not required. A
 selected installer must exist and pass its source `.sha256` check before any
 files are copied. The collector supports three- and four-component versions.
 
@@ -519,10 +522,11 @@ Every release must also include the matching self-contained Corpus Workbench
 setup, supplied with `--corpus-workbench-installer`. The collector checks its
 versioned filename, Windows PE header and adjacent `.sha256` file, and records
 its product, platform, bytes and SHA-256 in the external manifest. Missing or
-invalid Workbench installers fail collection. This Windows x64 setup is attached
-to every release; it does not claim a native Linux/macOS Workbench build.
+invalid Workbench installers fail collection. Releases selecting Windows x86
+also require its matching `--corpus-workbench-installer-x86` setup. These
+Windows setups do not claim a native Linux/macOS Workbench GUI build.
 
-Only the matching `*-setup.exe` and `.deb` files enter `--output`. Publish these
+Only the matching `*-setup.exe`, `.deb` and `.pkg` files enter `--output`. Publish these
 installers as release assets. Portable archives, SDKs, source trees, unpacked
 payloads, checksums, manifests and logs stay outside this directory. Audit hashes
 and `release.json` go to `--metadata-output`, which defaults to a sibling
@@ -566,7 +570,8 @@ build refreshes the source mirror. `--skip-sync` deliberately reuses that mirror
 and should only be used while building an unchanged source snapshot.
 
 Published device SDK inputs are downloaded and checked against the matching
-release manifest automatically. To use already verified release inputs, pass
+release manifest, or extracted from the checksum-verified Linux x64 DEB when the
+release contains only installers. To use already verified release inputs, pass
 `--sdk-directory /absolute/path/to/sdk-inputs`. Development builds can use
 `--without-sdks`; the editor still embeds its project-creation toolkits.
 `--configure-only` validates the configuration without compiling, and
@@ -578,12 +583,35 @@ The frontend configures the actual Darwin C, C++, Objective-C and Objective-C++
 compilers and selects the matching Apple Rust target. Host Python runs build
 steps; converter libraries are cross-compiled and linked into the application.
 
-The packages contain a conventional `LVGL UI Creator.app`, its display library
+The cross-build archives contain a conventional `LVGL UI Creator.app`, its display library
 and CLI tools, bundled converters and project resources. Packaging relocates
 private dylibs, checks Mach-O architecture/deployment/load paths, and applies
 ad-hoc signatures. These builds are not Developer ID signed or notarized.
 Runtime and Gatekeeper testing requires an actual Mac. Apple SDK/toolchain
 inputs stay in the build cache and are not included in application packages.
+
+To produce the release installer, run the **macOS native installers** workflow
+against the exact source commit and verified transfer inputs. Its disposable
+GitHub Mac runner invokes the native wrapper against the cross-build ZIP and
+its architecture manifest. Use CMake/CPack 4.5.1;
+`pkgbuild`, `productbuild`, `pkgutil` and `codesign` come from macOS:
+
+```sh
+python3 Packaging/MacOSInstaller.py --archive /path/to/LVGL-UI-Creator-0.9.6.2-macOS-arm64.zip --manifest /path/to/macOS-arm64.manifest.json --version 0.9.6.2 --architecture arm64 --expected-source-commit FULL_SOURCE_SHA --output build/macos-installer-arm64
+```
+
+The command above is the workflow's runner command. Use `x86_64` and its
+matching archive/manifest on the Intel runner. This invokes
+CPack's `productbuild` generator, audits the expanded payload, installs into
+`/Applications`, and runs the installed editor, converters, exporters, viewer
+and language-model helper. Run it on a disposable build Mac with no existing
+Creator installation. The wrapper requires `GITHUB_ACTIONS=true` for its
+installation check and is intended for those disposable runners. The PKG is
+unsigned and its app is ad-hoc signed; no
+Developer ID or notarization is claimed. The **macOS native installers** GitHub
+workflow performs the same checks on Intel and Apple Silicon runners using
+exact-source private transfer inputs. Only the resulting `.pkg` files are public
+release binaries; ZIP/TGZ inputs and audit evidence remain build artifacts.
 
 See [Packaging/MACOS.md](Packaging/MACOS.md) for bundle layout, verification,
 signing details and troubleshooting. The frontend follows the upstream

@@ -26,9 +26,11 @@ class CollectorTests(unittest.TestCase):
         self.work = Path(temporary.name)
         self.windows = self.work / "windows"
         self.linux = self.work / "linux"
+        self.macos = self.work / "macos"
         self.output = self.work / "release"
         self.metadata = self.work / "evidence"
         self.corpus = self.corpus_installer()
+        self.corpus_x86 = self.corpus_installer(architecture="x86")
 
     @staticmethod
     def windows_fixture(name):
@@ -46,11 +48,14 @@ class CollectorTests(unittest.TestCase):
     def checksum(path):
         Path(str(path) + ".sha256").write_text(hashlib.sha256(path.read_bytes()).hexdigest() + "  " + path.name + "\n", encoding="ascii")
 
-    def corpus_installer(self, version="0.9.6.2"):
-        path = self.work / "corpus" / f"CorpusWorkbench-{version}-windows-x64-setup.exe"
+    def corpus_installer(self, version="0.9.6.2", architecture="x64"):
+        path = self.work / "corpus" / f"CorpusWorkbench-{version}-windows-{architecture}-setup.exe"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(self.windows_fixture(path.name))
         self.checksum(path)
+        Path(str(path) + ".manifest.json").write_text(json.dumps(dict(
+            file=path.name, bytes=path.stat().st_size, sha256=collector.sha256(path), version=version,
+            runtimeIdentifier="win-" + architecture, sourceRevision="a" * 40, sourceDirty=False)))
         return path
 
     def installer(self, platform, architecture, version="0.9.6.2"):
@@ -62,19 +67,35 @@ class CollectorTests(unittest.TestCase):
         path.write_bytes(self.windows_fixture(name) if platform == "Windows" else ("verified fixture: " + name).encode("ascii"))
         self.checksum(path)
         if platform == "Windows":
+            corpus = self.corpus if architecture == "x64" else self.corpus_x86
             producer = dict(release=version, generator="CPack NSIS", architecture=architecture,
                             installer=dict(file=path.name, bytes=path.stat().st_size,
                                            sha256=hashlib.sha256(path.read_bytes()).hexdigest()),
-                            corpusWorkbench=dict(file=self.corpus.name, version=version,
-                                                 bytes=self.corpus.stat().st_size,
-                                                 sha256=hashlib.sha256(self.corpus.read_bytes()).hexdigest(),
+                            corpusWorkbench=dict(file=corpus.name, version=version, runtimeIdentifier="win-" + architecture,
+                                                 bytes=corpus.stat().st_size,
+                                                 sha256=hashlib.sha256(corpus.read_bytes()).hexdigest(),
                                                  automaticInstall=True))
             Path(str(path) + ".manifest.json").write_text(json.dumps(producer), encoding="utf-8")
         return path
 
+    def macos_installer(self, architecture="arm64"):
+        path = self.macos / architecture / f"LVGL-UI-Creator-0.9.6.2-macOS-{architecture}.pkg"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"xar!" + path.name.encode("ascii"))
+        self.checksum(path)
+        report = dict(schema=1, status="passed", release="0.9.6.2", architecture=architecture,
+                      sourceCommit="b" * 40, generator="CPack productbuild", file=path.name,
+                      bytes=path.stat().st_size, sha256=collector.sha256(path), checks=[dict(exitCode=0)],
+                      installer=dict(payloadVerified=True, installed=True, sourceCommit="b" * 40,
+                                     architecture=architecture, receiptIdentifier="org.lvgl.uicreator.Application",
+                                     installLocation="/Applications/LVGL UI Creator.app"))
+        (path.parent / "installer-report.json").write_text(json.dumps(report))
+        return path
+
     def run_collector(self, *extra):
         arguments = ["--output", str(self.output), "--metadata-output", str(self.metadata),
-                     "--corpus-workbench-installer", str(self.corpus), *map(str, extra)]
+                     "--corpus-workbench-installer", str(self.corpus),
+                     "--corpus-workbench-installer-x86", str(self.corpus_x86), *map(str, extra)]
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             collector.main(arguments)
 
@@ -89,7 +110,7 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(manifest["version"], "0.9.6.2")
         self.assertEqual(manifest["defaultWindowsArchitecture"], "x64")
         self.assertEqual([entry["file"] for entry in manifest["packages"]], [source.name, self.corpus.name])
-        self.assertEqual({item.name for item in self.metadata.iterdir()}, {"release.json", source.name + ".sha256", source.name + ".manifest.json", self.corpus.name + ".sha256"})
+        self.assertEqual({item.name for item in self.metadata.iterdir()}, {"release.json", source.name + ".sha256", source.name + ".manifest.json", self.corpus.name + ".sha256", self.corpus.name + ".manifest.json"})
         workbench = manifest["packages"][-1]
         self.assertEqual((workbench["product"], workbench["os"], workbench["architecture"]), ("CorpusWorkbench", "Windows", "x64"))
         self.assertEqual(workbench["bytes"], self.corpus.stat().st_size)
@@ -111,6 +132,7 @@ class CollectorTests(unittest.TestCase):
                      ("corpusWorkbench", "automaticInstall", "true"),
                      ("corpusWorkbench", "sha256", "0" * 64),
                      ("corpusWorkbench", "version", "0.9.6.1"),
+                     ("corpusWorkbench", "runtimeIdentifier", "win-x86"),
                      ("corpusWorkbench", "bytes", 1),
                      ("corpusWorkbench", "file", "a-different-workbench.exe"),
                      ("installer", "sha256", "0" * 64),
@@ -130,10 +152,11 @@ class CollectorTests(unittest.TestCase):
                     self.run_collector("--windows-packages", self.windows, "--windows-architectures", "x64")
                 self.assertFalse(self.output.exists())
 
-    def test_existing_two_platform_invocation_needs_only_four_installers(self):
+    def test_two_platform_invocation_collects_matching_children_for_both_windows_architectures(self):
         expected = {self.installer(platform, architecture).name for platform, architecture in
                     (("Windows", "x64"), ("Windows", "x86"), ("Linux", "x86_64"), ("Linux", "arm64"))}
         expected.add(self.corpus.name)
+        expected.add(self.corpus_x86.name)
         # No portable Linux archives are present or required.
         self.run_collector("--windows-packages", self.windows, "--linux-packages", self.linux)
         self.assertEqual({item.name for item in self.output.iterdir()}, expected)
@@ -146,10 +169,51 @@ class CollectorTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             collector.main(["--version", "0.9.6", "--corpus-workbench-installer", str(self.corpus), "--linux-packages", str(self.linux),
                             "--linux-architectures", "arm64", "--output", str(self.output)])
-        self.assertEqual({item.name for item in self.output.iterdir()}, {source.name, self.corpus.name})
+        self.assertEqual({item.name for item in self.output.iterdir()}, {source.name})
         evidence = self.output.with_name(self.output.name + "-metadata")
         self.assertTrue((evidence / "release.json").is_file())
         self.assertNotIn("defaultWindowsArchitecture", json.loads((evidence / "release.json").read_text()))
+
+    def test_macos_only_collects_both_native_verified_pkg_installers(self):
+        expected = {self.macos_installer(architecture).name for architecture in ("x86_64", "arm64")}
+        self.run_collector("--macos-packages", self.macos, "--source-commit", "b" * 40)
+        self.assertEqual({path.name for path in self.output.iterdir()}, expected)
+        self.assertEqual({path.name for path in self.metadata.glob("*.report.json")},
+                         {name + ".report.json" for name in expected})
+
+    def test_macos_evidence_must_match_installer_architecture_source_and_success(self):
+        path = self.macos_installer()
+        report_path = path.parent / "installer-report.json"
+        original = json.loads(report_path.read_text())
+        mutations = (("sha256", "0" * 64), ("architecture", "x86_64"), ("sourceCommit", "a" * 40),
+                     ("status", "failed"), ("checks", [dict(exitCode=1)]),
+                     ("installer", dict(original["installer"], installed=False)))
+        for key, value in mutations:
+            report = dict(original)
+            report[key] = value
+            report_path.write_text(json.dumps(report))
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.run_collector("--macos-packages", self.macos, "--macos-architectures", "arm64", "--source-commit", "b" * 40)
+            self.assertFalse(self.output.exists())
+        report_path.write_text(json.dumps(original))
+        path.write_bytes(b"not a native package")
+        self.checksum(path)
+        with self.assertRaisesRegex(ValueError, "XAR"):
+            self.run_collector("--macos-packages", self.macos, "--macos-architectures", "arm64")
+        self.assertFalse(self.output.exists())
+
+    def test_workbench_producer_must_prove_matching_architecture_and_clean_source(self):
+        self.installer("Windows", "x86")
+        sidecar = Path(str(self.corpus_x86) + ".manifest.json")
+        original = json.loads(sidecar.read_text())
+        for key, value in (("runtimeIdentifier", "win-x64"), ("sourceDirty", True),
+                           ("sourceRevision", None), ("sha256", "0" * 64)):
+            producer = dict(original)
+            producer[key] = value
+            sidecar.write_text(json.dumps(producer))
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.run_collector("--windows-packages", self.windows, "--windows-architectures", "x86")
+            self.assertFalse(self.output.exists())
 
     def test_unexpected_existing_output_is_preserved_and_rejected(self):
         self.installer("Windows", "x64")

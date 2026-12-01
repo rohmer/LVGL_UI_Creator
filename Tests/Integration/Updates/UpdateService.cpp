@@ -73,6 +73,7 @@ json Release(const std::string& version = "0.9.5", const std::string& tag = {}) 
             Asset(prefix + "-Linux-x86_64.tar.gz", releaseTag), Asset(prefix + "-Linux-arm64.tar.gz", releaseTag),
             Asset(prefix + "-Linux-x86_64.deb", releaseTag), Asset(prefix + "-Linux-arm64.deb", releaseTag),
             Asset(prefix + "-macOS-x86_64.zip", releaseTag), Asset(prefix + "-macOS-arm64.zip", releaseTag),
+            Asset(prefix + "-macOS-x86_64.pkg", releaseTag), Asset(prefix + "-macOS-arm64.pkg", releaseTag),
             Asset(prefix + "-macOS-x86_64.tar.gz", releaseTag), Asset(prefix + "-macOS-arm64.tar.gz", releaseTag)})}};
 }
 json SingleRelease(const std::string& sha = ABC, uint64_t size = 3) {
@@ -168,8 +169,8 @@ void Releases() {
     const auto source = Release();
     const std::vector<std::pair<Updates::Target, std::string>> selected{
         {Windows32, WindowsName("0.9.5", "x86")}, {Windows64, WindowsName()},
-        {Linux64, "LVGL-UI-Creator-0.9.5-Linux-x86_64.tar.gz"}, {LinuxArm, "LVGL-UI-Creator-0.9.5-Linux-arm64.tar.gz"},
-        {Mac64, "LVGL-UI-Creator-0.9.5-macOS-x86_64.zip"}, {MacArm, "LVGL-UI-Creator-0.9.5-macOS-arm64.zip"}};
+        {Linux64, "LVGL-UI-Creator-0.9.5-Linux-x86_64.deb"}, {LinuxArm, "LVGL-UI-Creator-0.9.5-Linux-arm64.deb"},
+        {Mac64, "LVGL-UI-Creator-0.9.5-macOS-x86_64.pkg"}, {MacArm, "LVGL-UI-Creator-0.9.5-macOS-arm64.pkg"}};
     for (const auto& item : selected) {
         const auto result = Updates::ParseLatest(source.dump(), "0.9.4", item.first);
         CHECK(result.status == Updates::CheckStatus::Available); CHECK(result.release.hasAsset);
@@ -178,6 +179,15 @@ void Releases() {
         CHECK(result.release.notes == source.at("body").get<std::string>()); CHECK(!Updates::TargetLabel(item.first).empty());
     }
     CHECK(Updates::ParseLatest(source.dump(), "0.9.5", Windows64).status == Updates::CheckStatus::UpToDate);
+    for (const auto& item : std::vector<std::pair<Updates::Target, std::string>>{
+        {Linux64, "LVGL-UI-Creator-0.9.5-Linux-x86_64.tar.gz"},
+        {LinuxArm, "LVGL-UI-Creator-0.9.5-Linux-arm64.tar.gz"},
+        {Mac64, "LVGL-UI-Creator-0.9.5-macOS-x86_64.zip"},
+        {MacArm, "LVGL-UI-Creator-0.9.5-macOS-arm64.zip"}}) {
+        auto legacy = source; legacy["assets"] = json::array({Asset(item.second)});
+        const auto fallback = Updates::ParseLatest(legacy.dump(), "0.9.4", item.first);
+        CHECK(fallback.release.hasAsset && fallback.release.asset.name == item.second);
+    }
     CHECK(Updates::ParseLatest(source.dump(), "0.10.0", Windows64).status == Updates::CheckStatus::UpToDate);
     auto prefixed = Release("0.9.5", "v0.9.5");
     CHECK(Parsed(prefixed).tag == "v0.9.5"); CHECK(Parsed(prefixed).version == "0.9.5");
