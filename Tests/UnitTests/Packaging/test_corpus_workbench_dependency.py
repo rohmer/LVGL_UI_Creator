@@ -109,6 +109,22 @@ class WorkbenchDependencyTests(unittest.TestCase):
                                 cwd=self.work, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_companion_cpack_supports_three_and_four_component_release_versions(self):
+        payload = self.work / "payload"
+        payload.mkdir()
+        (payload / "corpus-tools-manifest.json").write_text("{}")
+        for version, accepted in (("0.9.6", True), ("0.9.6.2", True), ("0.9.6.2.1", False),
+                                  ("0.9.a", False), ("0x9x6", False), ("0.9.6x2", False)):
+            build = self.work / ("cpack-" + version)
+            result = subprocess.run([CMAKE, "-S", str(ROOT / "Packaging/CorpusTools"), "-B", str(build),
+                                     "-DTOOLS_ARCHITECTURE=x86", "-DRELEASE_VERSION=" + version,
+                                     "-DTOOLS_PAYLOAD=" + str(payload)], cwd=self.work, capture_output=True, text=True)
+            with self.subTest(version=version):
+                self.assertEqual(result.returncode == 0, accepted, result.stdout + result.stderr)
+                if accepted:
+                    config = (build / "CPackConfig.cmake").read_text()
+                    self.assertIn(f'set(CPACK_PACKAGE_FILE_NAME "AdvancedKeyboard-CorpusTools-{version}-windows-x86")', config)
+
     def test_missing_setup_is_rejected(self):
         self.setup.unlink()
         self.check_both(False)

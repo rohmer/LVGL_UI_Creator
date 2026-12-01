@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 project(AdvancedKeyboardCorpusTools NONE)
-if(NOT TOOLS_ARCHITECTURE MATCHES "^(x64|x86)$" OR NOT RELEASE_VERSION MATCHES "^[0-9]+\.[0-9]+\.[0-9]+$")
+if(NOT TOOLS_ARCHITECTURE MATCHES "^(x64|x86)$" OR NOT RELEASE_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+([.][0-9]+)?$")
     message(FATAL_ERROR "Select a Windows tools architecture and release version")
 endif()
 if(NOT EXISTS "${TOOLS_PAYLOAD}/corpus-tools-manifest.json")
