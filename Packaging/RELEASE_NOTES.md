@@ -1,5 +1,24 @@
 # LVGL UI Creator 0.9.6
 
+## SquareLine 1.6.3 compatibility fixes
+
+- Accept empty inherited style states that omit their property lists.
+- Preserve pixel, percentage, content and flex sizes, percentage positions,
+  tiled images, and simplified-theme container spacing without overriding
+  authored colors, borders, padding or rounded corners.
+- Load aliased fonts from local `assets/fonts/*.fcfg` files and their TTF/OTF
+  sources using the native C++ converter. Configured sizes, character ranges,
+  symbols and bit depths become portable project font data.
+- Decode authored text line breaks while preserving escaped backslashes and
+  asset paths. Retain delayed screen links as immediate navigation with a
+  warning about timing that needs manual review.
+- Add sparse-style, geometry and font-asset regressions, including native
+  LVGL layout checks and malformed-input rejection. Validate real-project
+  import through `.spj`, `.sll` and folder inputs and compile/run exported C.
+
+Animations and custom code still require review. MicroPython exports with
+custom bitmap fonts require a compatible native font-binding extension.
+
 ## SquareLine Studio project import
 
 - **File > Import SquareLine project...** imports SquareLine Studio 1.5/1.6
@@ -38,6 +57,10 @@ Application, installer, package, companion-tool and runtime SDK metadata use
 **0.9.6**. Packages cover Windows x64/x86, Linux x64/Raspberry Pi ARM64, and
 Intel/Apple Silicon macOS, together with the existing device SDKs and Windows
 Corpus Workbench/Keyboard Simulator archives.
+
+This maintenance rebuild keeps the published 0.9.6 source tag unchanged.
+Release verification manifests identify the newer build commit and artifact
+hashes separately from that original tag.
 
 SquareLine tests cover original 1.5/1.6 fixtures, real-project import, assets and
 fonts, input limits, resource/reference collisions, native runtime behavior,

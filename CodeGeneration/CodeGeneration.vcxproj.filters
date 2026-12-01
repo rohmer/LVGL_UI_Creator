@@ -5,6 +5,7 @@
     <ClInclude Include="XmlCodeGenerator.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="FigmaImporter.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="SquareLineImporter.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="SquareLineFontAssets.h"><Filter>Header Files</Filter></ClInclude>
     <Filter Include="Source Files">
       <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
       <Extensions>cpp;c;cc;cxx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
@@ -23,6 +24,7 @@
     <ClCompile Include="XmlCodeGenerator.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="FigmaImporter.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="SquareLineImporter.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="SquareLineFontAssets.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClInclude Include="CodeGeneratorBase.h">
       <Filter>Header Files</Filter>
     </ClInclude>

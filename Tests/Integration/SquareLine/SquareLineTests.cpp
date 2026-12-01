@@ -21,6 +21,7 @@
 #include <vector>
 
 #define CHECK(value) do { if (!(value)) throw std::runtime_error(std::string("Line ") + std::to_string(__LINE__) + ": " #value); } while (0)
+void SquareLineFontAssetRegression(const std::filesystem::path& sourceRoot);
 namespace {
 using json = nlohmann::json;
 namespace fs = std::filesystem;
@@ -131,6 +132,18 @@ void Stage16(const fs::path& directory) {
     Write(directory / "assets/mark.png", Read(Root() / "Tests/Fixtures/Images/sample.png"));
 }
 int Id(const json& document, size_t screen, const std::string& name) { return Named(document.at("screens")[screen].at("obj"), name).at("oid"); }
+const std::string MultilineLabel = "First\nSecond\rThird\tTab\\n literal \\ slash \\q";
+json PlainPanelSource(const char* type) {
+    auto source = Source15();
+    auto& panel = Guid(source["root"], "GUID1010-1S1");
+    panel["saved_objtypeKey"] = type;
+    auto& properties = panel["properties"];
+    properties.erase(std::remove_if(properties.begin(), properties.end(), [](const json& property) {
+        return property.value("strtype", std::string{}) == "PANEL/Style_main";
+    }), properties.end());
+    Property(Guid(source["root"], "GUID1011-1S1"), "LABEL/Text")["strval"] = R"(First\nSecond\rThird\tTab\\n literal \\ slash \q)";
+    return source;
+}
 
 void Mapping() {
     const auto source = Source15(); const auto options = Options15();
@@ -151,6 +164,7 @@ void Mapping() {
     CHECK(heading.at("text") == "Ready & connected — café");
     CHECK(heading.at("longmode") == 1); // Serialized mode 1 wraps at the authored width.
     CHECK(Styles(home).at("bg_color") == 0x122233);
+    CHECK(Styles(home).at("pad_row") == 0 && Styles(home).at("pad_column") == 0);
     CHECK(Styles(card).at("bg_color") == 0x284664 && Styles(card).at("bg_opa") == 128);
     CHECK(Styles(card).at("radius") == 9 && Styles(card).at("border_width") == 2);
     CHECK(Styles(card).at("border_color") == 0xf0f5fa);
@@ -177,6 +191,32 @@ void Mapping() {
     CHECK(events[0].at("event") == "clicked" && events[0].at("action") == "hide");
     CHECK(events[0].at("targetScreen") == 1 && events[0].at("targetOid") == Id(document, 1, "Status"));
     CHECK(events[1].at("action") == "navigate" && events[1].at("screen") == 1);
+    for(const auto* type : {"PANEL", "CONTAINER"}) {
+        const auto plain = SquareLineImport::Convert(PlainPanelSource(type), options); CheckDocument(plain);
+        const auto& style = Styles(Named(plain.project.at("obj"), "Card"));
+        CHECK(style.at("bg_opa") == 0 && style.at("border_width") == 0 && style.at("radius") == 0 && style.at("shadow_width") == 0);
+        for(const auto* edge : {"pad_top", "pad_bottom", "pad_left", "pad_right", "pad_row", "pad_column"}) CHECK(style.at(edge) == 0);
+        CHECK(Named(plain.project.at("obj"), "Heading").at("text") == MultilineLabel);
+        auto themedOptions = options; themedOptions.metadata["theme_simplified"] = false;
+        const auto themed = SquareLineImport::Convert(PlainPanelSource(type), themedOptions);
+        const auto& themedStyle = Styles(Named(themed.project.at("obj"), "Card"));
+        for(const auto* key : {"bg_opa", "border_width", "radius", "shadow_width", "pad_top", "pad_bottom", "pad_left", "pad_right", "pad_row", "pad_column"}) CHECK(!themedStyle.contains(key));
+        const auto& themedScreenStyle = Styles(Named(themed.project.at("obj"), "Home"));
+        CHECK(!themedScreenStyle.contains("pad_row") && !themedScreenStyle.contains("pad_column"));
+        CHECK(themed.project.at("squareLine").at("metadata").at("theme_simplified") == false);
+        CHECK(Warns(themed, "theme styling"));
+    }
+    auto padded = source;
+    auto& authored = Property(Guid(padded["root"], "GUID1010-1S1"), "PANEL/Style_main")["childs"][0]["childs"];
+    for(auto& property : authored) if(property.at("strtype") == "_style/Padding") property["intarray"] = {3,5,7,9};
+    authored.push_back({{"strtype","_style/Shadow_params"},{"intarray",{4,1}}});
+    authored.push_back({{"strtype","_style/Padding_RowCol"},{"intarray",{5,11}}});
+    const auto preserved = SquareLineImport::Convert(padded, options);
+    const auto& authoredStyle = Styles(Named(preserved.project.at("obj"), "Card"));
+    CHECK(authoredStyle.at("bg_opa") == 128 && authoredStyle.at("border_width") == 2 && authoredStyle.at("radius") == 9);
+    CHECK(authoredStyle.at("pad_top") == 3 && authoredStyle.at("pad_bottom") == 5 && authoredStyle.at("pad_left") == 7 && authoredStyle.at("pad_right") == 9);
+    CHECK(authoredStyle.at("shadow_width") == 4 && authoredStyle.at("shadow_spread") == 1);
+    CHECK(authoredStyle.at("pad_row") == 5 && authoredStyle.at("pad_column") == 11);
 }
 
 void Formats() {
@@ -209,12 +249,93 @@ void Formats() {
     CHECK(spinbox.at("digits") == 4 && spinbox.at("decimalPlaces") == 2);
     const auto& calendar = Named(objects, "Date").at("cal");
     CHECK(calendar.at("today").at("day") == 29 && calendar.at("today").at("month") == 2 && calendar.at("today").at("year") == 2024);
+    CHECK(Named(objects, "Logo").at("img").at("innerAlign") == int(LV_IMAGE_ALIGN_CENTER));
+    auto tiledSource = Source16();
+    Guid(tiledSource["root"], "GUID2020-1S1")["properties"].push_back({{"strtype","IMAGE/Inner_align"},{"strval","TILE"}});
+    const auto tiled = SquareLineImport::Convert(tiledSource);
+    CHECK(Named(tiled.project.at("obj"), "Logo").at("img").at("innerAlign") == int(LV_IMAGE_ALIGN_TILE));
+    CHECK(!Warns(tiled, "Inner_align"));
+    auto assetEscapes = Source16();
+    const std::string assetPath = R"(assets\new\tile.png)";
+    Property(Guid(assetEscapes["root"], "GUID2020-1S1"), "IMAGE/Asset")["strval"] = assetPath;
+    const auto unchangedPath = SquareLineImport::Convert(assetEscapes);
+    CHECK(Named(unchangedPath.project.at("obj"), "Logo").at("base").at("squareLine").at("asset") == assetPath);
     const auto& events = Named(objects, "Consent").at("base").at("events");
     CHECK(events.size() == 1 && events[0].at("event") == "value_changed" && events[0].at("action") == "toggle");
     CHECK(events[0].at("targetOid") == Named(objects, "Logo").at("oid"));
     auto metadata = Options15(); metadata.metadata["width"] = 640; metadata.metadata["height"] = 360;
     const auto overridden = SquareLineImport::Convert(Source16(), metadata);
     CHECK(overridden.project.at("canvas").at("width") == 640 && overridden.project.at("canvas").at("height") == 360);
+}
+
+void StyleStates() {
+    const auto original = Read(Fixture("v163", "SparseStyles.spj"));
+    const auto source = json::parse(original);
+    const auto result = SquareLineImport::Convert(source); CheckDocument(result);
+    CHECK(source.dump() == json::parse(original).dump());
+    CHECK(result.project.at("screens").size() == 2 && result.objects == 6);
+    const auto& overview = result.project.at("screens")[0].at("obj");
+    const auto& preferences = result.project.at("screens")[1].at("obj");
+    const auto& button = Named(overview, "Continue");
+    CHECK(Styles(Named(overview, "Overview")).at("bg_color") == 0x101820);
+    CHECK(Styles(button).at("bg_color") == 0x23558c && Styles(button).at("radius") == 11);
+    CHECK(Styles(button, LV_STATE_PRESSED).at("bg_color") == 0x0d3465);
+    CHECK(Styles(button, LV_STATE_PRESSED).at("border_width") == 3);
+    CHECK(Styles(Named(overview, "Title")).at("text_color") == 0xf1e3c5);
+    CHECK(Styles(Named(preferences, "Alerts"), LV_PART_INDICATOR | LV_STATE_CHECKED).at("bg_color") == 0x31976f);
+    CHECK(button.at("base").at("nativeStyles").size() == 2);
+    CHECK(Named(preferences, "Alerts").at("base").at("nativeStyles").size() == 2);
+    CHECK(Named(preferences, "InheritedTitle").at("base").at("nativeStyles").size() == 1);
+    for(const auto& screen : result.project.at("screens")) for(const auto& object : screen.at("obj"))
+        for(const auto& style : object.at("base").at("nativeStyles")) CHECK(!style.at("values").empty());
+
+    // An inherited state without local overrides must have the same effect as
+    // leaving that state out altogether, including style order and selectors.
+    auto authoredOnly = source;
+    size_t inherited = 0;
+    const auto removeInherited = [&](const auto& self, json& node) -> void {
+        for(auto& property : node.at("properties")) {
+            if(property.value("strtype", std::string{}).find("/Style_") == std::string::npos) continue;
+            auto& states = property.at("childs");
+            states.erase(std::remove_if(states.begin(), states.end(), [&](const json& state) {
+                const bool omitted = state.value("strtype", std::string{}) == "_style/StyleState" && !state.contains("childs");
+                if(omitted) ++inherited;
+                return omitted;
+            }), states.end());
+        }
+        if(node.contains("children")) for(auto& child : node["children"]) self(self, child);
+    };
+    removeInherited(removeInherited, authoredOnly.at("root"));
+    CHECK(inherited == 15);
+    const auto expected = SquareLineImport::Convert(authoredOnly);
+    CHECK(result.project == expected.project && result.warnings == expected.warnings);
+
+    Temporary temporary;
+    const auto metadata = Read(Fixture("v163", "SparseStyles.sll"));
+    Write(temporary.path / "SparseStyles.spj", original);
+    Write(temporary.path / "SparseStyles.sll", metadata);
+    for(const auto& path : {temporary.path / "SparseStyles.spj", temporary.path / "SparseStyles.sll", temporary.path}) {
+        const auto loaded = SquareLineImport::Load(path); CheckDocument(loaded);
+        CHECK(loaded.project == result.project && loaded.warnings == result.warnings);
+    }
+    CHECK(Read(temporary.path / "SparseStyles.spj") == original);
+    CHECK(Read(temporary.path / "SparseStyles.sll") == metadata);
+
+    // Omission is a valid inheritance marker; explicitly authored non-arrays
+    // remain invalid, even when their JSON value happens to be empty.
+    for(const auto& invalid : {json(nullptr), json::object(), json{{"bad", 1}}, json(""), json("invalid"), json(false), json(0)}) {
+        auto malformed = source;
+        auto& state = Property(Guid(malformed["root"], "GUID3010-1S1"), "BUTTON/Style_main")["childs"][1];
+        CHECK(!state.contains("childs"));
+        state["childs"] = invalid;
+        bool rejected = false;
+        try { SquareLineImport::Convert(malformed); }
+        catch(const std::invalid_argument& error) {
+            CHECK(std::string(error.what()).find("style properties must be an array") != std::string::npos);
+            rejected = true;
+        }
+        CHECK(rejected);
+    }
 }
 
 void Assets() {
@@ -385,6 +506,35 @@ void Warnings() {
     const auto conditionalResult = SquareLineImport::Convert(conditional, Options15());
     CHECK(!conditionalResult.warnings.empty());
     CHECK(Named(conditionalResult.project.at("obj"), "OpenDetails").at("base").value("events", json::array()).empty());
+
+    // Timing cannot be reproduced exactly by an immediate action, but the
+    // supported destination must remain usable with an explicit review note.
+    auto delayed = Source15();
+    auto& navigation = Property(Guid(delayed["root"], "GUID1012-1S1"), "_event/EventHandler")["childs"][2];
+    CHECK(navigation.at("strval") == "CHANGE SCREEN");
+    navigation["childs"].push_back({{"strtype","CHANGE SCREEN/Delay"},{"integer",75}});
+    for(auto& parameter : navigation["childs"]) {
+        if(parameter.at("strtype") == "CHANGE SCREEN/Speed") parameter["integer"] = 250;
+        if(parameter.at("strtype") == "CHANGE SCREEN/Fade_mode") parameter["strval"] = "OVER_LEFT";
+    }
+    const auto delayedResult = SquareLineImport::Convert(delayed, Options15());
+    const auto& actions = Named(delayedResult.project.at("obj"), "OpenDetails").at("base").at("events");
+    CHECK(actions.size() == 2 && actions[0].at("action") == "hide");
+    CHECK(actions[1].at("action") == "navigate" && actions[1].at("screen") == 1);
+    CHECK(Warns(delayedResult, "imported as immediate navigation") && Warns(delayedResult, "per-event screen transitions"));
+    for(const auto& timing : {json(-1), json("custom_delay()")}) {
+        auto invalid = delayed;
+        auto& parameter = Property(Guid(invalid["root"], "GUID1012-1S1"), "_event/EventHandler")["childs"][2]["childs"].back();
+        CHECK(parameter.at("strtype") == "CHANGE SCREEN/Delay");
+        parameter.erase("integer");
+        if(timing.is_string()) parameter["strval"] = timing;
+        else parameter["integer"] = timing;
+        const auto ignored = SquareLineImport::Convert(invalid, Options15());
+        const auto& kept = Named(ignored.project.at("obj"), "OpenDetails").at("base").at("events");
+        CHECK(kept.size() == 1 && kept[0].at("action") == "hide");
+        CHECK(Warns(ignored, timing.is_string() ? "expression-valued timing" : "negative timing"));
+        CHECK(ignored.project.dump().find("custom_delay()") == std::string::npos);
+    }
 }
 
 void Append() {
@@ -440,6 +590,101 @@ Runtime LoadBytes(const void* bytes, size_t count) {
     if (!lvgl_runtime_load_memory(bytes, count, nullptr, &runtime, error, sizeof error)) throw std::runtime_error(error);
     CHECK(runtime); return Runtime(runtime, lvgl_runtime_destroy);
 }
+void Geometry() {
+    // Size flags contain independent unit nibbles, not boolean bit flags.
+    // Original geometry-only records isolate those units from image/font IO.
+    const auto node = [](const char* guid, const char* type, const char* name, int width, int height, int flags) {
+        return json{{"guid",guid},{"saved_objtypeKey",type},{"children",json::array()},
+            {"properties",json::array({
+                {{"strtype","OBJECT/Name"},{"strval",name}},
+                {{"strtype","OBJECT/Size"},{"intarray",{width,height}},{"flags",flags}},
+                {{"strtype","OBJECT/Scrollable"},{"strval","False"}},
+                {{"strtype",std::string(type)+"/Style_main"},{"childs",json::array({
+                    {{"strtype","_style/StyleState"},{"strval","DEFAULT"},{"childs",json::array({
+                        {{"strtype","_style/Padding"},{"intarray",{0,0,0,0}}},
+                        {{"strtype","_style/Padding_RowCol"},{"intarray",{0,0}}},
+                        {{"strtype","_style/Border width"},{"integer",0}},
+                        {{"strtype","_style/Text_Spacing"},{"intarray",{0,0}}}
+                    })}}
+                })}}
+            })}};
+    };
+    const auto label = [&](const char* guid, const char* name, int width, int height, int flags) {
+        auto value=node(guid,"LABEL",name,width,height,flags);
+        value["properties"].push_back({{"strtype","LABEL/Text"},{"strval","One line"}});
+        return value;
+    };
+    const auto layout = [](json& parent, int flow) {
+        parent["properties"].push_back({{"strtype","OBJECT/Layout_type"},{"LayoutType",1},{"Flow",flow},
+            {"Wrap",false},{"Reversed",false},{"MainAlignment",0},{"CrossAlignment",0},{"TrackAlignment",0}});
+    };
+    auto screen=node("GUID4001-1S1","SCREEN","Geometry",640,480,0x11);screen["isPage"]=true;
+    auto plain=node("GUID4010-1S1","CONTAINER","Plain",200,120,0x11);
+    plain["children"].push_back(label("GUID4011-1S1","PercentWidth",50,22,0x12));
+    plain["children"][0]["properties"].push_back({{"strtype","OBJECT/Position"},{"intarray",{15,25}},{"flags",0x22}});
+    plain["children"].push_back(label("GUID4012-1S1","PercentBoth",25,40,0x22));
+    plain["children"].push_back(label("GUID4013-1S1","PercentContent",60,97,0x32));
+    auto row=node("GUID4020-1S1","CONTAINER","Row",240,60,0x11);layout(row,0);
+    row["children"].push_back(label("GUID4021-1S1","FixedWidth",40,20,0x11));
+    row["children"].push_back(label("GUID4022-1S1","RowGrow",2,93,0x36));
+    auto column=node("GUID4030-1S1","CONTAINER","Column",100,160,0x11);layout(column,1);
+    column["children"].push_back(label("GUID4031-1S1","FixedHeight",100,30,0x11));
+    column["children"].push_back(label("GUID4032-1S1","ColumnGrow",50,3,0x62));
+    screen["children"]={plain,row,column,label("GUID4040-1S1","PixelsWithUpperFlags",73,27,0x10011)};
+    const json source={{"info",{{"width",640},{"height",480},{"editor_version","1.6.3"},{"lvgl_version","9.3.0"}}},
+        {"root",{{"guid","GUID4000-1S1"},{"saved_objtypeKey","STARTEVENTS"},{"properties",json::array()},{"children",json::array({screen})}}}};
+    const auto result=SquareLineImport::Convert(source);CheckDocument(result);
+    const auto& document=result.project;const auto& objects=document.at("obj");
+    const auto& percentWidth=Named(objects,"PercentWidth");
+    CHECK(percentWidth.at("base").at("coords").at("width")==50 && percentWidth.at("base").at("coords").at("height")==22);
+    CHECK(percentWidth.at("base").at("coords").at("x")==15 && percentWidth.at("base").at("coords").at("y")==25);
+    CHECK(Styles(percentWidth).at("width")==static_cast<int>(LV_PCT(50)) && !Styles(percentWidth).contains("height"));
+    CHECK(Styles(percentWidth).at("x")==static_cast<int>(LV_PCT(15)) && Styles(percentWidth).at("y")==static_cast<int>(LV_PCT(25)));
+    const auto& percentBoth=Named(objects,"PercentBoth");
+    CHECK(Styles(percentBoth).at("width")==static_cast<int>(LV_PCT(25)) && Styles(percentBoth).at("height")==static_cast<int>(LV_PCT(40)));
+    const auto& percentContent=Named(objects,"PercentContent");
+    CHECK(Styles(percentContent).at("width")==static_cast<int>(LV_PCT(60)) && Styles(percentContent).at("height")==static_cast<int>(LV_SIZE_CONTENT));
+    const auto& rowGrow=Named(objects,"RowGrow");
+    CHECK(rowGrow.at("base").at("coords").at("width")==2 && rowGrow.at("base").at("coords").at("height")==93);
+    CHECK(Styles(rowGrow).at("width")==0 && Styles(rowGrow).at("height")==static_cast<int>(LV_SIZE_CONTENT) && Styles(rowGrow).at("flex_grow")==2);
+    const auto& columnGrow=Named(objects,"ColumnGrow");
+    CHECK(columnGrow.at("base").at("coords").at("width")==50 && columnGrow.at("base").at("coords").at("height")==3);
+    CHECK(Styles(columnGrow).at("width")==static_cast<int>(LV_PCT(50)) && Styles(columnGrow).at("height")==0 && Styles(columnGrow).at("flex_grow")==3);
+    const auto& pixels=Named(objects,"PixelsWithUpperFlags");
+    CHECK(pixels.at("base").at("coords").at("width")==73 && pixels.at("base").at("coords").at("height")==27);
+    CHECK(!Styles(pixels).contains("width") && !Styles(pixels).contains("height") && !Styles(pixels).contains("flex_grow"));
+
+    const auto checkNative=[&](const auto& object) {
+        lv_obj_update_layout(lv_screen_active());
+        CHECK(lv_obj_get_content_width(object("Plain"))==200 && lv_obj_get_content_height(object("Plain"))==120);
+        CHECK(lv_obj_get_width(object("PercentWidth"))==100 && lv_obj_get_height(object("PercentWidth"))==22);
+        CHECK(lv_obj_get_x(object("PercentWidth"))==30 && lv_obj_get_y(object("PercentWidth"))==30);
+        CHECK(lv_obj_get_width(object("PercentBoth"))==50 && lv_obj_get_height(object("PercentBoth"))==48);
+        CHECK(lv_obj_get_width(object("PercentContent"))==120);
+        CHECK(lv_obj_get_height(object("PercentContent"))==lv_font_get_line_height(lv_obj_get_style_text_font(object("PercentContent"),LV_PART_MAIN)));
+        CHECK(lv_obj_get_style_flex_flow(object("Row"),LV_PART_MAIN)==LV_FLEX_FLOW_ROW);
+        CHECK(lv_obj_get_style_flex_grow(object("RowGrow"),LV_PART_MAIN)==2);
+        CHECK(lv_obj_get_width(object("FixedWidth"))==40 && lv_obj_get_width(object("RowGrow"))==200);
+        CHECK(lv_obj_get_height(object("RowGrow"))==lv_font_get_line_height(lv_obj_get_style_text_font(object("RowGrow"),LV_PART_MAIN)));
+        CHECK(lv_obj_get_style_flex_flow(object("Column"),LV_PART_MAIN)==LV_FLEX_FLOW_COLUMN);
+        CHECK(lv_obj_get_style_flex_grow(object("ColumnGrow"),LV_PART_MAIN)==3);
+        CHECK(lv_obj_get_height(object("FixedHeight"))==30 && lv_obj_get_height(object("ColumnGrow"))==130);
+        CHECK(lv_obj_get_width(object("ColumnGrow"))==50);
+        CHECK(lv_obj_get_width(object("PixelsWithUpperFlags"))==73 && lv_obj_get_height(object("PixelsWithUpperFlags"))==27);
+    };
+    Display display;
+    {
+        auto loaded=Serialization::Project::FromJSON(document);
+        checkNative([&](const char* name){return loaded.objects.at(size_t(Id(document,0,name)));});
+        std::vector<lv_obj_t*> roots;
+        for(auto* object:loaded.objects)if(lv_obj_get_parent(object)==lv_screen_active())roots.push_back(object);
+        for(auto* object:roots)lv_obj_delete(object);
+    }
+    const auto bytes=Serialization::Protobuf::Encode(Serialization::EntityKind::Project,"project",document);
+    CHECK(Serialization::Protobuf::Decode(bytes).data==document);
+    auto runtime=LoadBytes(bytes.data(),bytes.size());
+    checkNative([&](const char* name){auto* object=lvgl_runtime_object(runtime.get(),0,Id(document,0,name));CHECK(object);return object;});
+}
 void Native() {
     Display display; const auto document = SquareLineImport::Load(Fixture("v15", "Dashboard.spj")).project;
     auto loaded = Serialization::Project::FromJSON(document);
@@ -451,12 +696,31 @@ void Native() {
     lv_obj_update_layout(lv_screen_active());
     CHECK(lv_obj_get_width(heading) == 260 && lv_obj_get_height(heading) == 25);
     CHECK(lv_color_to_u32(lv_obj_get_style_bg_color(slider, LV_PART_INDICATOR)) == lv_color_to_u32(lv_color_hex(0x0ab464)));
+    auto* card = loaded.objects.at(size_t(Id(document, 0, "Card")));
+    CHECK(lv_obj_get_style_bg_opa(card, LV_PART_MAIN) == 128 && lv_obj_get_style_border_width(card, LV_PART_MAIN) == 2);
+    CHECK(lv_obj_get_style_radius(card, LV_PART_MAIN) == 9 && lv_color_to_u32(lv_obj_get_style_bg_color(card, LV_PART_MAIN)) == lv_color_to_u32(lv_color_hex(0x284664)));
     const auto saved = Serialization::Project::ToJSON(loaded.objects, lv_screen_active(), loaded.variables, 320, 240, loaded.fonts, loaded.images, loaded.tries);
     CHECK(Named(saved.at("obj"), "Heading").at("text") == "Ready & connected — café");
     CHECK(Named(saved.at("obj"), "Volume").at("slider").at("value") == 37);
     std::vector<lv_obj_t*> roots;
     for (auto* object : loaded.objects) if (lv_obj_get_parent(object) == lv_screen_active()) roots.push_back(object);
     for (auto* object : roots) lv_obj_delete(object);
+    for(const auto* type : {"PANEL", "CONTAINER"}) {
+        const auto plain = SquareLineImport::Convert(PlainPanelSource(type), Options15()).project;
+        auto native = Serialization::Project::FromJSON(plain);
+        auto* panel = native.objects.at(size_t(Id(plain, 0, "Card")));
+        auto* label = native.objects.at(size_t(Id(plain, 0, "Heading")));
+        CHECK(lv_obj_get_style_bg_opa(panel, LV_PART_MAIN) == LV_OPA_TRANSP);
+        CHECK(lv_obj_get_style_border_width(panel, LV_PART_MAIN) == 0 && lv_obj_get_style_radius(panel, LV_PART_MAIN) == 0);
+        CHECK(lv_obj_get_style_shadow_width(panel, LV_PART_MAIN) == 0);
+        CHECK(lv_obj_get_style_pad_top(panel, LV_PART_MAIN) == 0 && lv_obj_get_style_pad_bottom(panel, LV_PART_MAIN) == 0);
+        CHECK(lv_obj_get_style_pad_left(panel, LV_PART_MAIN) == 0 && lv_obj_get_style_pad_right(panel, LV_PART_MAIN) == 0);
+        CHECK(lv_obj_get_style_pad_row(panel, LV_PART_MAIN) == 0 && lv_obj_get_style_pad_column(panel, LV_PART_MAIN) == 0);
+        CHECK(std::string(lv_label_get_text(label)) == MultilineLabel);
+        std::vector<lv_obj_t*> panelRoots;
+        for(auto* object : native.objects) if(lv_obj_get_parent(object) == lv_screen_active()) panelRoots.push_back(object);
+        for(auto* object : panelRoots) lv_obj_delete(object);
+    }
     const auto bytes = Serialization::Protobuf::Encode(Serialization::EntityKind::Project, "project", document);
     CHECK(Serialization::Protobuf::Decode(bytes).data == document);
     auto runtime = LoadBytes(bytes.data(), bytes.size());
@@ -472,9 +736,11 @@ void Native() {
     CHECK(lvgl_runtime_error(runtime.get()) == nullptr || std::string(lvgl_runtime_error(runtime.get())).empty());
 }
 
-void ExportDocument(const SquareLineImport::Result& result, const fs::path& output, bool fixtureAssertions, bool completeObjectCount = true) {
+void ExportDocument(const SquareLineImport::Result& result, const fs::path& output, bool fixtureAssertions, bool completeObjectCount = true, bool includeMicroPython = true) {
     CheckDocument(result, completeObjectCount); fs::create_directories(output); Display display;
     Write(output / "imported.json", result.project.dump(2));
+    Write(output / "warnings.json", json(result.warnings).dump(2));
+    CHECK(json::parse(Read(output / "warnings.json")) == json(result.warnings));
     const auto saved = json::parse(Read(output / "imported.json")); CHECK(saved == result.project);
     const auto bytes = Serialization::Protobuf::Encode(Serialization::EntityKind::Project, "project", saved);
     CHECK(Serialization::Protobuf::Decode(bytes).data == saved);
@@ -498,16 +764,21 @@ void ExportDocument(const SquareLineImport::Result& result, const fs::path& outp
 #endif
     CCodeGenerator c; CHECK(c.LoadProject(saved));
     if (!c.ExportProject((output / "c").u8string())) throw std::runtime_error(c.GetLastError());
-    MicroPythonCodeGenerator python; CHECK(python.LoadProject(saved));
-    if (!python.ExportProject((output / "micropython").u8string())) throw std::runtime_error(python.GetLastError());
-    CHECK(fs::file_size(output / "c/ui.c") > 0 && fs::file_size(output / "micropython/ui.py") > 0);
+    CHECK(fs::file_size(output / "c/ui.c") > 0);
     if (fixtureAssertions) {
         CHECK(Read(output / "c/ui.c").find("Ready & connected") != std::string::npos);
         CHECK(Read(output / "c/ui.c").find("lv_slider_set_range") != std::string::npos);
-        const auto pythonDocument = json::parse(Read(output / "micropython/ui.json"));
-        CHECK(pythonDocument.at("screens").size() == 3);
-        CHECK(Named(pythonDocument.at("screens")[0].at("obj"), "Heading").at("text") == "Ready & connected — café");
-        CHECK(Read(output / "micropython/ui.py").find("ui.json") != std::string::npos);
+    }
+    if (includeMicroPython) {
+        MicroPythonCodeGenerator python; CHECK(python.LoadProject(saved));
+        if (!python.ExportProject((output / "micropython").u8string())) throw std::runtime_error(python.GetLastError());
+        CHECK(fs::file_size(output / "micropython/ui.py") > 0);
+        if (fixtureAssertions) {
+            const auto pythonDocument = json::parse(Read(output / "micropython/ui.json"));
+            CHECK(pythonDocument.at("screens").size() == 3);
+            CHECK(Named(pythonDocument.at("screens")[0].at("obj"), "Heading").at("text") == "Ready & connected — café");
+            CHECK(Read(output / "micropython/ui.py").find("ui.json") != std::string::npos);
+        }
     }
     std::cout << result.objects << " editable objects in " << saved.at("screens").size() << " screens; " << result.warnings.size() << " review warnings\n";
 }
@@ -521,13 +792,15 @@ void Exports(const fs::path& output) {
 int main(int argc, char** argv) {
     try {
         CHECK(argc >= 2); lv_init(); const std::string test = argv[1];
-        if (test == "mapping") Mapping(); else if (test == "formats") Formats();
-        else if (test == "assets") Assets(); else if (test == "fonts") Fonts(); else if (test == "malformed") Malformed();
+        if (test == "mapping") Mapping(); else if (test == "formats") Formats(); else if (test == "stylestates") StyleStates();
+        else if (test == "assets") Assets(); else if (test == "fonts") Fonts();
+        else if (test == "fontassets") SquareLineFontAssetRegression(Root()); else if (test == "malformed") Malformed();
         else if (test == "limits") Limits(); else if (test == "paths") Paths();
         else if (test == "warnings") Warnings(); else if (test == "append") Append();
-        else if (test == "native") Native();
+        else if (test == "native") Native(); else if (test == "geometry") Geometry();
         else if (test == "exports" && argc == 3) Exports(fs::u8path(argv[2]));
         else if (test == "external" && argc == 4) ExportDocument(SquareLineImport::Load(fs::u8path(argv[2])), fs::u8path(argv[3]), false);
+        else if (test == "external-native" && argc == 4) ExportDocument(SquareLineImport::Load(fs::u8path(argv[2])), fs::u8path(argv[3]), false, true, false);
         else throw std::invalid_argument("Unknown SquareLine test case or arguments");
         lv_deinit(); std::cout << "SquareLine " << test << " checks passed\n"; return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

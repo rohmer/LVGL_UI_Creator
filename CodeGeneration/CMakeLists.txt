@@ -25,8 +25,9 @@ add_custom_command(OUTPUT "${micropython_source_header}"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/EmbedMicroPython.py"
         "${CMAKE_CURRENT_SOURCE_DIR}/MicroPython" "${micropython_source_header}"
     DEPENDS EmbedMicroPython.py ${micropython_resources} VERBATIM)
-add_library(UICreatorCodeGeneration STATIC CodeGeneratorBase.cpp CCodeGenerator.cpp MicroPythonCodeGenerator.cpp XmlCodeGenerator.cpp FigmaImporter.cpp SquareLineImporter.cpp ProjectAssets.cpp Targets/Target.cpp Targets/Pixels.cpp "${keyboard_source_header}" "${micropython_source_header}" "${advanced_controls_header}")
+add_library(UICreatorCodeGeneration STATIC CodeGeneratorBase.cpp CCodeGenerator.cpp MicroPythonCodeGenerator.cpp XmlCodeGenerator.cpp FigmaImporter.cpp SquareLineImporter.cpp SquareLineFontAssets.cpp ProjectAssets.cpp Targets/Target.cpp Targets/Pixels.cpp "${keyboard_source_header}" "${micropython_source_header}" "${advanced_controls_header}")
 target_link_libraries(UICreatorCodeGeneration PUBLIC LVSerial)
+target_link_libraries(UICreatorCodeGeneration PRIVATE UICreatorFontConversion)
 target_include_directories(UICreatorCodeGeneration BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/include")
 target_include_directories(UICreatorCodeGeneration PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 if(MSVC)

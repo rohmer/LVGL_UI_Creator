@@ -18,10 +18,24 @@ Choose **Load and review** again before importing. A failed or cancelled
 conversion leaves the current project unchanged. Closing the dialog or opening
 another project safely cancels/discards pending conversion work.
 
+Use the `.spj` or `.sll` file to start the import. `.slp` and `project.info` are
+companion settings files and do not contain the screen/widget tree.
+
 The importer reads SquareLine Studio 1.5/1.6 JSON project structures and embeds
 supported relative assets into the Creator document. Imported screens remain
 editable. Adding screens remaps imported identifiers and resource references,
 including event targets between screens, to preserve existing project content.
+Empty inherited style states in SquareLine 1.6.3 are accepted. Pixel, percentage,
+content and parent-axis flex sizes, together with tiled image alignment, retain
+their native LVGL meaning.
+
+Keep `assets/fonts/*.fcfg` and their original TTF/OTF files with the project.
+The importer resolves font aliases and converts those fonts to portable data
+using the configured size, character ranges, symbols and bit depth. This data
+travels with the Creator project and native C, Protobuf and XML exports; no
+manual font export is needed. Missing font sources produce a review warning and
+use the default font. Custom bitmap fonts in MicroPython require a compatible
+native font-binding extension; its exporter reports this requirement.
 The review identifies unsupported properties or actions; inspect those warnings
 and test the resulting project before exporting it to a device. Project code
 and scripts are never executed during import.
@@ -39,3 +53,6 @@ identify assumptions and unsupported features rather than silently discarding
 those differences. Custom callback code, animations, theme switching and
 unavailable fonts need review. Standard keyboard targets are retained as
 metadata where possible; native keyboard binding limitations are reported.
+Literal delayed screen-change actions retain their destination as immediate
+navigation and report the lost delay for review. Custom timing expressions and
+animation code are not executed.

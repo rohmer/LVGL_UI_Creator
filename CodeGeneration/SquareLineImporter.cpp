@@ -1,4 +1,5 @@
 #include "SquareLineImporter.h"
+#include "SquareLineFontAssets.h"
 #include <Serialization/Base64.h>
 #include <Serialization/ImageAsset.h>
 #include <Serialization/LVFont.h>
@@ -54,6 +55,19 @@ std::string Name(std::string value, const std::string& fallback) {
     for (auto& c : value) if (c == '\n' || c == '\r' || c == '\t') c = ' ';
     if (value.empty()) value = fallback;
     if (value.size() > 120) { size_t end = 120; while (end && (static_cast<unsigned char>(value[end]) & 0xc0) == 0x80) --end; value.resize(end); }
+    return value;
+}
+std::string WidgetText(const std::string& source) {
+    std::string value;value.reserve(source.size());
+    for(size_t i=0;i<source.size();++i) {
+        if(source[i]=='\\'&&i+1<source.size()) {
+            const auto next=source[i+1];
+            if(next=='n'||next=='r'||next=='t'||next=='\\') {
+                value.push_back(next=='n'?'\n':next=='r'?'\r':next=='t'?'\t':'\\');++i;continue;
+            }
+        }
+        value.push_back(source[i]);
+    }
     return value;
 }
 void ValidateJson(const json& value, const std::atomic_bool* cancel) {
@@ -220,7 +234,7 @@ void ValidateFont(const json& font) {
 struct Converter {
     const json& source; Options options; const std::atomic_bool* cancel; const std::filesystem::path* directory;
     Result result; std::set<std::string> warned, guids; std::map<std::string, Ref> refs;
-    std::map<std::string, const json*> nodes;
+    std::map<std::string, const json*> nodes, parents;
     std::map<std::string, json> fonts, images; size_t assetBytes = 0, pixels = 0, nodeCount = 0;
     std::vector<const json*> screens; std::vector<int> nextOid;
     std::map<std::pair<std::string, std::string>, std::string> variables;
@@ -253,7 +267,7 @@ struct Converter {
             "Scroll_one","Scroll_chain","Scroll_with_arrow","Ignore_layout","Overflow_visible","Flex_in_new_track","User_1","User_2","User_3","User_4"};
         static const std::set<std::string> widgets={"SCREEN/Temporary","CONTAINER/Edited","IMGBUTTON/Button_state","IMGBUTTON/Image_released","IMGBUTTON/Image_pressed",
             "IMGBUTTON/Image_disabled","IMGBUTTON/Image_checked_released","IMGBUTTON/Image_checked_pressed","IMGBUTTON/Image_checked_disabled","LABEL/Text","LABEL/Long_mode","LABEL/Recolor",
-            "IMAGE/Asset","IMAGE/Pivot","IMAGE/Rotation","IMAGE/Scale","ARC/Value","ARC/Range","ARC/Bg_angles","ARC/Rotation","ARC/Mode","SLIDER/Value","SLIDER/Value_left","SLIDER/Range","SLIDER/Mode",
+            "IMAGE/Asset","IMAGE/Pivot","IMAGE/Rotation","IMAGE/Scale","IMAGE/Inner_align","ARC/Value","ARC/Range","ARC/Bg_angles","ARC/Rotation","ARC/Mode","SLIDER/Value","SLIDER/Value_left","SLIDER/Range","SLIDER/Mode",
             "BAR/Value","BAR/Value_start","BAR/Range","BAR/Mode","CHECKBOX/Title","DROPDOWN/Options","DROPDOWN/Base_text","DROPDOWN/Show_selected","DROPDOWN/List_align",
             "ROLLER/Options","ROLLER/Selected","ROLLER/Mode","TEXTAREA/Text","TEXTAREA/Placeholder","TEXTAREA/Accepted_characters","TEXTAREA/Max_text_length","TEXTAREA/One_line_mode",
             "TEXTAREA/Password_mode","KEYBOARD/Mode","KEYBOARD/Target_textarea","SPINBOX/Value","SPINBOX/Range","SPINBOX/Digit_format","CALENDAR/Date","CHART/Chart_type",
@@ -267,7 +281,7 @@ struct Converter {
         }
         Props p(node);if(p.Bool("SCREEN/Temporary"))Warn("SquareLine temporary-screen lifecycle is unsupported; the screen is imported as a normal screen.");
     }
-    void ValidateNode(const json& node, size_t depth, size_t screen, bool nested) {
+    void ValidateNode(const json& node, size_t depth, size_t screen, bool nested, const json* parent = nullptr) {
         Cancel(cancel);
         if (!node.is_object() || depth > MaxDepth || ++nodeCount > MaxObjects) throw std::invalid_argument("SquareLine supports at most 50000 objects and 64 widget levels");
         const auto id = Text(node, "guid");
@@ -286,9 +300,10 @@ struct Converter {
         UnknownProperties(node);
         refs.emplace(id, Ref{screen, nextOid[screen]++, nested, type});
         nodes.emplace(id, &node);
+        parents.emplace(id, parent);
         const auto& children = Field(node, "children");
         if (!children.empty() && !children.is_array()) throw std::invalid_argument("SquareLine children must be an array");
-        if (children.is_array()) for (const auto& child : children) ValidateNode(child, depth + 1, screen, nested || type == "TABVIEW");
+        if (children.is_array()) for (const auto& child : children) ValidateNode(child, depth + 1, screen, nested || type == "TABVIEW", &node);
     }
     json Font(const std::string& name) {
         auto found = fonts.find(name); if (found != fonts.end()) return found->second;
@@ -363,14 +378,21 @@ struct Converter {
         json font;
         auto native = builtins.find(key);
         if (native != builtins.end()) font = Serialization::LVFont::ToJSON(*native->second);
-        else if (directory && Lower(std::filesystem::u8path(name).extension().u8string()) == ".json") {
-            const auto path = RelativeAsset(*directory, name);
-            std::error_code error;
-            if (std::filesystem::is_regular_file(path, error)) {
-                font = ReadJson(path, cancel);
-                if (font.contains("font")) font = font.at("font");
-                Serialization::ProjectFonts::Normalize(json::array({{{"id","test"},{"name","test"},{"font",font}}}));
-                ValidateFont(font);
+        else if (directory) {
+            if(Lower(std::filesystem::u8path(name).extension().u8string())==".json") {
+                const auto path = RelativeAsset(*directory, name);
+                std::error_code error;
+                if (std::filesystem::is_regular_file(path, error)) {
+                    font = ReadJson(path, cancel);
+                    if (font.contains("font")) font = font.at("font");
+                    Serialization::ProjectFonts::Normalize(json::array({{{"id","test"},{"name","test"},{"font",font}}}));
+                    ValidateFont(font);
+                }
+            } else {
+                auto asset=LoadFontAsset(*directory,key,cancel);
+                for(const auto& warning:asset.warnings)Warn(warning);
+                font=std::move(asset.font);
+                if(!font.empty())ValidateFont(font);
             }
         }
         if (font.empty()) {
@@ -497,7 +519,12 @@ struct Converter {
             for (const auto& state:states) {
                 if (Boolean(state,"disabled")) continue;
                 if (Text(state,"strtype")!="_style/StyleState") { Warn("Unsupported SquareLine style record was omitted."); continue; }
-                json values=json::object(); StyleValues(Field(state,"childs"),values);
+                // SquareLine omits childs for inherited states with no local
+                // overrides. They need no native style; explicit malformed
+                // values still go through the normal array validation.
+                const auto properties=state.find("childs");
+                if(properties==state.end())continue;
+                json values=json::object(); StyleValues(*properties,values);
                 records.push_back({{"selector",static_cast<uint32_t>(found->second)|State(Text(state,"strval","DEFAULT"))},{"values",std::move(values)}});
             }
         }
@@ -517,10 +544,35 @@ struct Converter {
             {"nativeStyles",Styles(node)},{"squareLine",{{"guid",id},{"type",type}}}};
         if(type=="TABPAGE"&&!p.Any("Size")){base["coords"].erase("width");base["coords"].erase("height");}
         auto& style=MainStyle(base);
+        const bool group=type=="PANEL"||type=="CONTAINER";
+        const bool simplified=Boolean(Field(Field(result.project,"squareLine"),"metadata"),"theme_simplified",true);
+        if(group&&simplified) {
+            // SquareLine groups are transparent layout containers unless
+            // authored styles say otherwise; the editor theme must not add
+            // opaque backgrounds, rounded borders or padding to them.
+            for(const auto* zero:{"bg_opa","border_width","radius","shadow_width","pad_top","pad_bottom","pad_left","pad_right","pad_row","pad_column"})
+                if(!style.contains(zero))style[zero]=0;
+        } else if(group)Warn("SquareLine non-simplified container theme defaults may differ; review the imported theme styling.");
         if(const auto* property=p.Any("Size")) {
             const auto flags=Integer(*property,"flags",17);
-            if(flags&2) style["width"]=static_cast<int>(LV_SIZE_CONTENT);
-            if(flags&32) style["height"]=static_cast<int>(LV_SIZE_CONTENT);
+            // Each axis occupies a nibble: pixels=1, percent=2, content=3,
+            // flex grow=6. Upper bits carry unrelated editor flags.
+            for(int axis=0;axis<2;++axis) {
+                const auto unit=(flags>>(axis*4))&15;const char* key=axis?"height":"width";
+                if(unit==2)style[key]=LV_PCT(size[axis]);
+                else if(unit==3)style[key]=static_cast<int>(LV_SIZE_CONTENT);
+                else if(unit==6) {
+                    if(size[axis]>255)throw std::invalid_argument("SquareLine flex grow must be between 0 and 255");
+                    const auto* parent=parents.at(id);const auto* layout=parent?Props(*parent).Any("Layout_type"):nullptr;
+                    if(layout&&Integer(*layout,"LayoutType")==1&&Integer(*layout,"Flow")==axis) {
+                        style[key]=0;style["flex_grow"]=size[axis];
+                    } else Warn("SquareLine flex grow on '"+Text(base,"name")+"' has no matching parent flex axis; using its authored size.");
+                } else if(unit!=0&&unit!=1)Warn("Unsupported SquareLine size unit on '"+Text(base,"name")+"'; using its authored size.");
+            }
+        }
+        if(const auto* property=p.Any("Position")) {
+            const auto flags=Integer(*property,"flags",17);
+            for(int axis=0;axis<2;++axis)if(((flags>>(axis*4))&15)==2)style[axis?"y":"x"]=LV_PCT(pos[axis]);
         }
         style["align"]=Enum(p.Universal("Align","TOP_LEFT"),{{"DEFAULT",LV_ALIGN_DEFAULT},{"TOP_LEFT",LV_ALIGN_TOP_LEFT},{"TOP_MID",LV_ALIGN_TOP_MID},
             {"TOP_RIGHT",LV_ALIGN_TOP_RIGHT},{"BOTTOM_LEFT",LV_ALIGN_BOTTOM_LEFT},{"BOTTOM_MID",LV_ALIGN_BOTTOM_MID},{"BOTTOM_RIGHT",LV_ALIGN_BOTTOM_RIGHT},
@@ -588,7 +640,8 @@ struct Converter {
                     if(found==refs.end()||found->second.type!="SCREEN"){Warn("SquareLine navigation references a missing screen and was omitted.");continue;}
                     int delay=0,speed=0;
                     try{delay=p.Number(prefix+"Delay");speed=p.Number(prefix+"Speed");}catch(const std::invalid_argument&){Warn("SquareLine navigation with expression-valued timing was omitted; imported expressions are never executed.");continue;}
-                    if(delay!=0){Warn("Delayed SquareLine navigation is unsupported and was omitted.");continue;}
+                    if(delay<0||speed<0){Warn("SquareLine navigation with negative timing was omitted.");continue;}
+                    if(delay!=0)Warn("Delayed SquareLine navigation was imported as immediate navigation; the original delay needs manual review.");
                     out["action"]="navigate";out["screen"]=found->second.screen;
                     if(p.String(prefix+"Fade_mode","NONE")!="NONE"||speed!=0)Warn("SquareLine per-event screen transitions use Creator's destination screen transition instead.");
                 } else if(kind=="MODIFY FLAG"&&p.String(prefix+"Flag")=="HIDDEN") {
@@ -601,7 +654,7 @@ struct Converter {
                     const auto target=p.String(prefix+"Target");auto found=refs.find(target);
                     if(found==refs.end()||found->second.type!="LABEL"){Warn("SquareLine text action references a missing label and was omitted.");continue;}
                     const auto name=BoundVariable(target,"/text",Initial(target,"LABEL/Text",json("")));if(name.empty())continue;
-                    out["action"]="set_variable";out["variable"]=name;out["value"]=p.String(prefix+"Value");
+                    out["action"]="set_variable";out["variable"]=name;out["value"]=WidgetText(p.String(prefix+"Value"));
                 } else if(kind=="SLIDER_PROPERTY"||kind=="BAR_PROPERTY"||kind=="ROLLER_PROPERTY"||kind=="DROPDOWN_PROPERTY"||kind=="INCREMENT ARC"||kind=="INCREMENT BAR"||kind=="INCREMENT SLIDER") {
                     const bool increment=kind.rfind("INCREMENT ",0)==0;const auto target=p.String(prefix+"Target");auto found=refs.find(target);
                     if(found==refs.end()){Warn("SquareLine value action references a missing widget and was omitted.");continue;}
@@ -623,15 +676,15 @@ struct Converter {
     }
     json Initial(const std::string& guid,const std::string& property,const json& fallback) {
         const auto found=nodes.find(guid);if(found==nodes.end())return fallback;
-        Props p(*found->second);return fallback.is_string()?json(p.String(property,fallback.get<std::string>())):json(p.Number(property,fallback.get<int>()));
+        Props p(*found->second);return fallback.is_string()?json(WidgetText(p.String(property,fallback.get<std::string>()))):json(p.Number(property,fallback.get<int>()));
     }
     json Object(const json& node,int parent) {
         Cancel(cancel);const auto id=Text(node,"guid");const auto type=Type(node);const auto& ref=refs.at(id);Props p(node);
         json object={{"oid",ref.oid},{"par",parent},{"base",Base(node)}};
         auto events=Events(node);if(!events.empty())object["base"]["events"]=std::move(events);
         if(type=="BUTTON")object["button"]={{"toggle",p.Flag("Checkable")}};
-        else if(type=="LABEL") {object["text"]=p.String("LABEL/Text");object["longmode"]=Enum(p.String("LABEL/Long_mode","WRAP"),{{"WRAP",1},{"DOT",2},{"SCROLL",3},{"SCROLL_CIRCULAR",4},{"CLIP",5}},1,"label long mode");if(p.Bool("LABEL/Recolor"))Warn("SquareLine label recolor markup is not supported in LVGL 9 and remains plain text.");}
-        else if(type=="CHECKBOX")object["cb"]={{"text",p.String("CHECKBOX/Title")},{"checked",p.Flag("Checked")},{"inact",p.Flag("Disabled")}};
+        else if(type=="LABEL") {object["text"]=WidgetText(p.String("LABEL/Text"));object["longmode"]=Enum(p.String("LABEL/Long_mode","WRAP"),{{"WRAP",1},{"DOT",2},{"SCROLL",3},{"SCROLL_CIRCULAR",4},{"CLIP",5}},1,"label long mode");if(p.Bool("LABEL/Recolor"))Warn("SquareLine label recolor markup is not supported in LVGL 9 and remains plain text.");}
+        else if(type=="CHECKBOX")object["cb"]={{"text",WidgetText(p.String("CHECKBOX/Title"))},{"checked",p.Flag("Checked")},{"inact",p.Flag("Disabled")}};
         else if(type=="ARC"||type=="SLIDER"||type=="BAR") {
             const auto range=p.Array(type+"/Range",2,{0,100});if(range[0]>=range[1])throw std::invalid_argument("SquareLine value range must be increasing");
             auto& widget=object[Lower(type)];widget={{"value",p.Number(type+"/Value",range[0])},{"mode",Enum(p.String(type+"/Mode","NORMAL"),type=="ARC"?std::map<std::string,int>{{"NORMAL",0},{"SYMMETRICAL",1},{"REVERSE",2}}:std::map<std::string,int>{{"NORMAL",0},{"SYMMETRICAL",1},{"RANGE",2}},0,"value mode")}};
@@ -641,14 +694,14 @@ struct Converter {
             if(type=="ARC"){const auto angles=p.Array("ARC/Bg_angles",2,{135,45});widget["angle"]={{"start",angles[0]},{"end",angles[1]}};widget["rotation"]=p.Number("ARC/Rotation");}
         } else if(type=="SWITCH")object["switch"]={{"checked",p.Flag("Checked")}};
         else if(type=="DROPDOWN"||type=="ROLLER") {
-            auto& widget=object[Lower(type)];widget={{"options",p.String(type+"/Options")},{"selected",p.Number(type+"/Selected")}};
-            if(type=="DROPDOWN"){widget["direction"]=Enum(p.String("DROPDOWN/List_align","BOTTOM"),{{"BOTTOM",8},{"TOP",4},{"LEFT",1},{"RIGHT",2}},8,"dropdown direction");const auto text=p.String("DROPDOWN/Base_text");if(!text.empty())widget["text"]=text;if(p.Find("DROPDOWN/Show_selected")&&!p.Bool("DROPDOWN/Show_selected",true))Warn("SquareLine dropdown Show_selected=false has no exact equivalent; static text is preserved when supplied.");}
+            auto& widget=object[Lower(type)];widget={{"options",WidgetText(p.String(type+"/Options"))},{"selected",p.Number(type+"/Selected")}};
+            if(type=="DROPDOWN"){widget["direction"]=Enum(p.String("DROPDOWN/List_align","BOTTOM"),{{"BOTTOM",8},{"TOP",4},{"LEFT",1},{"RIGHT",2}},8,"dropdown direction");const auto text=WidgetText(p.String("DROPDOWN/Base_text"));if(!text.empty())widget["text"]=text;if(p.Find("DROPDOWN/Show_selected")&&!p.Bool("DROPDOWN/Show_selected",true))Warn("SquareLine dropdown Show_selected=false has no exact equivalent; static text is preserved when supplied.");}
             else {widget["mode"]=Enum(p.String("ROLLER/Mode","NORMAL"),{{"NORMAL",0},{"INFINITE",1}},0,"roller mode");widget["visibleRows"]=3;}
         } else if(type=="TEXTAREA") {
             const auto maximum=p.Number("TEXTAREA/Max_text_length",0);if(maximum<0)throw std::invalid_argument("Negative SquareLine text length");
-            object["textarea"]={{"text",p.String("TEXTAREA/Text")},{"placeholder",p.String("TEXTAREA/Placeholder")},{"oneLine",p.Bool("TEXTAREA/One_line_mode")},
+            object["textarea"]={{"text",WidgetText(p.String("TEXTAREA/Text"))},{"placeholder",WidgetText(p.String("TEXTAREA/Placeholder"))},{"oneLine",p.Bool("TEXTAREA/One_line_mode")},
                 {"password",p.Bool("TEXTAREA/Password_mode")},{"maxLength",maximum==98989898?0:maximum}};
-            const auto accepted=p.String("TEXTAREA/Accepted_characters");if(!accepted.empty())object["textarea"]["accepted"]=accepted;
+            const auto accepted=WidgetText(p.String("TEXTAREA/Accepted_characters"));if(!accepted.empty())object["textarea"]["accepted"]=accepted;
         } else if(type=="KEYBOARD") {
             object["keyboard"]={{"mode",Enum(p.String("KEYBOARD/Mode","TEXT_LOWER"),{{"TEXT_LOWER",0},{"TEXT_UPPER",1},{"SPECIAL",2},{"NUMBER",3}},0,"keyboard mode")}};
             const auto target=p.String("KEYBOARD/Target_textarea","-");
@@ -673,6 +726,12 @@ struct Converter {
         else if(type=="IMAGE") {
             const auto asset=p.String("IMAGE/Asset");object["base"]["squareLine"]["asset"]=asset;auto image=Image(asset);
             object["img"]={{"rotation",p.Number("IMAGE/Rotation")},{"scaleX",p.Number("IMAGE/Scale",256)},{"scaleY",p.Number("IMAGE/Scale",256)},{"antialias",true}};
+            object["img"]["innerAlign"]=Enum(p.String("IMAGE/Inner_align","CENTER"),
+                {{"DEFAULT",LV_IMAGE_ALIGN_DEFAULT},{"TOP_LEFT",LV_IMAGE_ALIGN_TOP_LEFT},{"TOP_MID",LV_IMAGE_ALIGN_TOP_MID},{"TOP_RIGHT",LV_IMAGE_ALIGN_TOP_RIGHT},
+                 {"BOTTOM_LEFT",LV_IMAGE_ALIGN_BOTTOM_LEFT},{"BOTTOM_MID",LV_IMAGE_ALIGN_BOTTOM_MID},{"BOTTOM_RIGHT",LV_IMAGE_ALIGN_BOTTOM_RIGHT},
+                 {"LEFT_MID",LV_IMAGE_ALIGN_LEFT_MID},{"RIGHT_MID",LV_IMAGE_ALIGN_RIGHT_MID},{"CENTER",LV_IMAGE_ALIGN_CENTER},
+                 {"STRETCH",LV_IMAGE_ALIGN_STRETCH},{"TILE",LV_IMAGE_ALIGN_TILE},{"CONTAIN",LV_IMAGE_ALIGN_CONTAIN},{"COVER",LV_IMAGE_ALIGN_COVER}},
+                LV_IMAGE_ALIGN_CENTER,"image inner alignment");
             if(!image.is_null()){object["img"]["asset"]=image;object["base"]["imageId"]=image.at("projectImage");}
             const auto pivot=p.Array("IMAGE/Pivot",2);if(!pivot.empty())object["img"]["pivot"]={{"x",pivot[0]},{"y",pivot[1]}};
         } else if(type=="IMGBUTTON") {
@@ -709,7 +768,7 @@ struct Converter {
                 auto panel=Object(tab,-1);Props p(tab);json inner=json::array();
                 const auto& descendants=Field(tab,"children");if(descendants.is_array())for(const auto& child:descendants)Nodes(child,inner,-1);
                 if(panel["base"].contains("events")){Warn("Events attached directly to SquareLine tab pages are unsupported and were omitted.");panel["base"].erase("events");}
-                object["tabview"]["tabs"].push_back({{"id",panel["oid"]},{"name",p.String("TABPAGE/Title",p.String("TABPAGE/Name","Tab"))},{"base",panel["base"]},{"children",std::move(inner)}});
+                object["tabview"]["tabs"].push_back({{"id",panel["oid"]},{"name",WidgetText(p.String("TABPAGE/Title",p.String("TABPAGE/Name","Tab")))},{"base",panel["base"]},{"children",std::move(inner)}});
             }
             list.push_back(std::move(object));return;
         }
@@ -745,6 +804,7 @@ struct Converter {
             auto& screenStyle=MainStyle(screenObject["base"]);
             screenStyle["align"]=static_cast<int>(LV_ALIGN_TOP_LEFT);
             for(const auto* zero:{"pad_left","pad_right","pad_top","pad_bottom","border_width","radius","shadow_width"})if(!screenStyle.contains(zero))screenStyle[zero]=0;
+            if(Boolean(metadata,"theme_simplified",true))for(const auto* gap:{"pad_row","pad_column"})if(!screenStyle.contains(gap))screenStyle[gap]=0;
             json canvas={{"width",width},{"height",height},{"base",{{"nativeStyles",json::array({{{"selector",0},{"values",{{"pad_left",0},{"pad_right",0},{"pad_top",0},{"pad_bottom",0},{"border_width",0},{"bg_opa",255}}}}})},{"scroll",{{"enabled",false}}}}}};
             result.project["screens"].push_back({{"id",Text(node,"guid")},{"name",Name(Props(node).Universal("Name"),"Screen "+std::to_string(i+1))},{"canvas",std::move(canvas)},{"obj",std::move(objects)}});
         }
