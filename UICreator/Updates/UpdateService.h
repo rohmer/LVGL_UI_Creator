@@ -31,8 +31,9 @@ struct CheckResult {
 };
 Target CurrentTarget();
 std::string TargetLabel(Target target);
-// Numeric semantic versions (optional v prefix/build metadata), including
-// prerelease ordering. Malformed versions throw instead of triggering updates.
+// Three-part semantic versions or four-part numeric revisions, with optional
+// v prefix/build metadata and prerelease ordering. A missing revision is zero.
+// Malformed versions throw instead of triggering updates.
 bool IsNewerVersion(const std::string& candidate, const std::string& current);
 // Pure release validation and exact platform/architecture asset selection.
 CheckResult ParseLatest(const std::string& response, const std::string& currentVersion, Target target);

@@ -2,16 +2,17 @@
 
 Run commands from the repository root unless stated otherwise. These instructions
 cover the desktop editor, compiler, C and MicroPython exporters, Protobuf viewer, device SDK inputs,
-and the four separate release installers:
+and the supported release installer formats:
 
 | Target | Build argument | Installer |
 | --- | --- | --- |
-| Windows 64-bit | `x64` | `LVGL-UI-Creator-0.9.6-windows-x64-setup.exe` |
-| Windows 32-bit | `x86` (`x32` is a build alias) | `LVGL-UI-Creator-0.9.6-windows-x86-setup.exe` |
-| Linux x86_64 | `x86_64` | `LVGL-UI-Creator-0.9.6-Linux-x86_64.deb` |
-| Linux ARM64 / Raspberry Pi | `aarch64` | `LVGL-UI-Creator-0.9.6-Linux-arm64.deb` |
+| Windows 64-bit | `x64` | `LVGL-UI-Creator-0.9.6.1-windows-x64-setup.exe` |
+| Windows 32-bit | `x86` (`x32` is a build alias) | `LVGL-UI-Creator-0.9.6.1-windows-x86-setup.exe` |
+| Linux x86_64 | `x86_64` | `LVGL-UI-Creator-0.9.6.1-Linux-x86_64.deb` |
+| Linux ARM64 / Raspberry Pi | `aarch64` | `LVGL-UI-Creator-0.9.6.1-Linux-arm64.deb` |
 
-The Linux release also produces a `.tar.gz` for each architecture. ARM64 means
+Linux packaging can also produce a portable `.tar.gz` for each architecture;
+these archives are not installer-only release assets. ARM64 means
 64-bit Raspberry Pi OS/Linux, not ARMv7 or a 32-bit Raspberry Pi installation.
 
 Figma importing needs no additional compiler or development package. Online import
@@ -324,7 +325,7 @@ contains them and can supply a Linux-only build machine without a Windows build:
 
 ```sh
 mkdir -p build/sdk-inputs build/sdk-extracted
-dpkg-deb -x /path/to/LVGL-UI-Creator-0.9.6-Linux-x86_64.deb build/sdk-extracted
+dpkg-deb -x /path/to/LVGL-UI-Creator-0.9.6.1-Linux-x86_64.deb build/sdk-extracted
 find build/sdk-extracted/usr/lib/lvgl-ui-creator/sdk -type f \
   \( -name '*.zip' -o -name '*.tar.gz' -o -name '*.sha256' \) \
   -exec cp -t build/sdk-inputs -- {} +
@@ -424,7 +425,7 @@ Linux distributions or 32-bit Raspberry Pi installations are compatible.
 Install on the matching Linux architecture:
 
 ```sh
-sudo apt install ./LVGL-UI-Creator-0.9.6-Linux-x86_64.deb
+sudo apt install ./LVGL-UI-Creator-0.9.6.1-Linux-x86_64.deb
 # On 64-bit Raspberry Pi OS, use the Linux-arm64.deb instead.
 lvgl-ui-creator
 ```
@@ -473,21 +474,39 @@ For complete generation/build commands and hardware settings, use:
 - `Runtime/linux/README.md` — native Linux/Raspberry Pi runtime and board/display adapters.
 - `Runtime/windows/README.md` — Windows display library and viewer.
 
-## Collect the four releases
+## Collect installer-only releases
 
-Once both Windows installers and both Linux package pairs pass verification:
+Once the selected Windows and/or Linux installers pass verification:
 
 ```sh
-python3 Packaging/collect_release.py --windows-packages build/windows-installer/packages --linux-packages build/linux-desktop/packages --output build/releases/0.9.6
+python3 Packaging/collect_release.py --version 0.9.6.1 --windows-packages build/windows-installer/packages --linux-packages build/linux-desktop/packages --output build/releases/0.9.6.1 --metadata-output build/release-evidence/0.9.6.1
 ```
 
 In Windows PowerShell, use `python` instead of `python3` if that is the installed
 host interpreter command.
 
-The collector requires all four installers and two Linux archives, verifies the
-published checksums, copies them and writes `release.json`. It refuses to replace
-different existing release files; choose a new output directory for a changed
-release.
+For a release built and verified only for Windows x64:
+
+```sh
+python3 Packaging/collect_release.py --version 0.9.6.1 --windows-packages build/windows-installer/packages --windows-architectures x64 --output build/releases/0.9.6.1 --metadata-output build/release-evidence/0.9.6.1
+```
+
+Each supplied platform defaults to both of its supported architectures. Select
+available subsets explicitly with `--windows-architectures x64` or
+`--linux-architectures x86_64,arm64`; omitted platforms are not required. A
+selected installer must exist and pass its source `.sha256` check before any
+files are copied. The collector supports three- and four-component versions.
+
+Only the matching `*-setup.exe` and `.deb` files enter `--output`. Publish these
+installers as release assets. Portable archives, SDKs, source trees, unpacked
+payloads, checksums, manifests and logs stay outside this directory. Audit hashes
+and `release.json` go to `--metadata-output`, which defaults to a sibling
+`<output>-metadata` directory and cannot be placed inside the installer output.
+Existing unexpected files or different installers are preserved and cause a
+clear error; choose a new output directory rather than mixing release contents.
+
+The 0.9.6 updater accepts only three-component tags. Install 0.9.6.1 manually when
+upgrading from that version; 0.9.6.1 understands subsequent numeric revisions.
 
 ## Cross-build macOS with OSXCross
 

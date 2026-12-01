@@ -21,7 +21,7 @@ BrandingText "LVGL UI Creator"
 @CPACK_NSIS_INSTALLER_MUI_ICON_CODE@
 @CPACK_NSIS_INSTALLER_ICON_CODE@
 @CPACK_NSIS_MANIFEST_DPI_AWARE_CODE@
-VIProductVersion "@CPACK_PACKAGE_VERSION@.0"
+VIProductVersion "@CPACK_UICREATOR_FILE_VERSION@"
 VIAddVersionKey "ProductName" "LVGL UI Creator"
 VIAddVersionKey "FileDescription" "LVGL UI Creator x64 and x86 installer"
 VIAddVersionKey "FileVersion" "@CPACK_PACKAGE_VERSION@"

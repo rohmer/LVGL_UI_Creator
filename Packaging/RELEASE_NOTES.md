@@ -1,4 +1,21 @@
-# LVGL UI Creator 0.9.6
+# LVGL UI Creator 0.9.6.1
+
+## Trie filtering and installer-only release assets
+
+- Add a checked-by-default **Remove offensive words** option to language-model
+  generation. Save the choice with generation settings and use the selected
+  language's curated word/phrase list across every n-gram order.
+- Reset n-gram context around removals and include the list contents in cache
+  identity. Existing tries need regeneration to apply the setting.
+- Match the ESP-OS generation interfaces through the shared AdvancedKeyboard
+  dependency; bundled data retains its review and attribution notes.
+- Collect only built Windows setup EXEs and Linux DEB installers into release
+  distribution directories. Checksums and manifests remain in a separate evidence
+  directory; portable archives, SDK ZIPs, unpacked payloads and logs are excluded.
+- Support a release containing only explicitly selected, available architectures.
+  A release version does not imply that every platform has been built or tested.
+
+## Changes retained from 0.9.6
 
 ## SquareLine 1.6.3 compatibility fixes
 

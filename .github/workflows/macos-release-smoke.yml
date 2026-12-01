@@ -6,6 +6,10 @@ on:
       release_tag:
         description: Published release containing the Mac ZIP packages
         required: true
+        # Last release with published Mac archives; an installer-only patch
+        # release does not imply new Mac builds.
+        # Last release with published Mac archives; an installer-only patch
+        # release does not imply new Mac builds.
         default: '0.9.6'
       expected_source_commit:
         description: Full source commit recorded in both package manifests
