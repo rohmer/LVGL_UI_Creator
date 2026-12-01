@@ -37,6 +37,9 @@ inline nlohmann::json NormalizeAdvancedKeyboardSettings(const nlohmann::json& in
         if (input.contains(key) && !input.at(key).is_boolean()) throw std::invalid_argument(std::string(key) + " must be a boolean");
         result[key] = input.value(key, true);
     }
+    if (input.contains("spellcheck") && !input.at("spellcheck").is_boolean())
+        throw std::invalid_argument("spellcheck must be a boolean");
+    result["spellcheck"] = input.value("spellcheck", false);
     result["hideOnDefocus"] = false; // Upgrade earlier Creator records to explicit Enter/X dismissal.
     const auto language = text("language", "en-US");
     if (language != "en-US" && language != "es-ES" && language != "fr-FR" &&
@@ -55,7 +58,7 @@ inline nlohmann::json NormalizeAdvancedKeyboardSettings(const nlohmann::json& in
     const auto threshold = input.find("autocorrectThreshold");
     if (threshold != input.end() && (!threshold->is_number() || !std::isfinite(threshold->get<double>()) || threshold->get<double>() < 0 || threshold->get<double>() > 1))
         throw std::invalid_argument("autocorrectThreshold must be between zero and one");
-    result["autocorrectThreshold"] = input.value("autocorrectThreshold", 0.3);
+    result["autocorrectThreshold"] = input.value("autocorrectThreshold", 0.9);
     result["keyRadius"] = number("keyRadius", 6, 32767);
     result["keyBackground"] = 0xff000000u | (number("keyBackground", 0xffffffffu, UINT32_MAX) & 0xffffffu);
     result["keyForeground"] = 0xff000000u | (number("keyForeground", 0xff000000u, UINT32_MAX) & 0xffffffu);

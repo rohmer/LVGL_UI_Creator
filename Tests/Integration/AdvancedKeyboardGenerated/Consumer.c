@@ -15,6 +15,8 @@ int main(void) {
         CHECK(ui_init());CHECK(ui_init());
         lv_obj_t* keyboard=ui_get_object(0,7);CHECK(keyboard && lv_advanced_keyboard_is_instance(keyboard));
         CHECK(strcmp(lv_advanced_keyboard_get_language(keyboard),"fr-FR")==0);
+        CHECK(lv_advanced_keyboard_get_spellcheck(keyboard));
+        CHECK(lv_advanced_keyboard_get_autocorrect_threshold(keyboard)==0.9);
         lv_obj_t* keys=lv_advanced_keyboard_get_keyboard(keyboard);CHECK(keys);
         CHECK(strcmp(lv_label_get_text(lv_obj_get_child(lv_obj_get_child(keys,0),0)),"a")==0);
         CHECK(strcmp(lv_label_get_text(lv_obj_get_child(lv_obj_get_child(keys,1),0)),"z")==0);

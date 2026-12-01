@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cmath>
 
 namespace keyboard = espos::keyboard;
 #define CHECK(value) do { if (!(value)) { std::fprintf(stderr, "Native adapter line %d: %s\n", __LINE__, #value); return false; } } while (false)
@@ -152,6 +153,19 @@ bool Exercise()
     auto* owned = keyboard::typing_view_editor(outer);
     CHECK(core && owned && keyboard::typing_view_keyboard(outer));
     CHECK(lv_advanced_keyboard_get_autocorrect(core));
+    CHECK(std::abs(lv_advanced_keyboard_get_autocorrect_threshold(core) - 0.9) < 0.000001);
+    CHECK(!keyboard::typing_view_spellcheck(outer));
+    auto* spellcheck = lv_obj_get_child(lv_obj_get_child(outer, 1), 3);
+    CHECK(lv_obj_has_class(spellcheck, &lv_checkbox_class));
+    CHECK(!std::strcmp(lv_checkbox_get_text(spellcheck), "Highlight misspelled words"));
+    lv_obj_add_state(spellcheck, LV_STATE_CHECKED);
+    lv_obj_send_event(spellcheck, LV_EVENT_VALUE_CHANGED, nullptr);
+    CHECK(keyboard::typing_view_spellcheck(outer) && lv_advanced_keyboard_get_spellcheck(core));
+    CHECK(keyboard::set_typing_view_spellcheck(outer, false));
+    CHECK(!lv_obj_has_state(spellcheck, LV_STATE_CHECKED));
+    CHECK(keyboard::set_typing_view_spellcheck(outer, true));
+    CHECK(lv_obj_has_state(spellcheck, LV_STATE_CHECKED));
+    CHECK(!keyboard::set_typing_view_spellcheck(nullptr, true));
     CHECK(keyboard::bundled::Selected(core) == keyboard::bundled::Find("en-US", 16));
     CHECK(keyboard::set_typing_view_orientation(outer, LV_DISPLAY_ROTATION_90));
     CHECK(lv_display_get_rotation(lv_obj_get_display(outer)) == LV_DISPLAY_ROTATION_90);

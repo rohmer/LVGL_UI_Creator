@@ -27,6 +27,17 @@ firmware and a None option. Arabic and Urdu enable RTL by default; the checkbox
 can override this. Enter commits and dismisses the keyboard; X dismisses it.
 Selecting a bound textarea reopens the keyboard and keeps that field visible.
 
+The **Highlight misspelled words** checkbox marks words absent from the selected
+trie with a red squiggly underline. It is off by default, requires a prediction
+trie and is suppressed for password and numeric fields. Tap a misspelled word,
+place the cursor within it, then tap a suggestion to replace the whole word.
+This works in externally bound fields as well as the demo editor.
+
+Autocorrect defaults to **90%** confidence. A qualifying top correction appears
+in bold; pressing Space accepts it. Configure a different threshold through
+`lv_advanced_keyboard_set_autocorrect_threshold(keyboard, 0.90)`. The spellcheck
+checkbox is independent of whether automatic correction is enabled.
+
 Every target independently supports unrestricted **Alpha Numeric** (default),
 **Upper case**, **Lower case** and **Numeric** input. Configure fields with
 `lv_advanced_keyboard_set_textarea_input_mode(field, mode)` and the constants
@@ -71,11 +82,67 @@ The keyboard requires LVGL logical bidi (`CONFIG_LV_USE_BIDI=y`) and disabled
 Existing sdkconfig values override appended defaults. See
 `third_party/AdvancedKeyboard/src/KeyboardScriptFonts.md` for font licensing and script limits.
 
+## LVGL draw-buffer placement
+
+`lvgl.draw_buffers_in_psram: false` (the default) allocates LVGL's partial draw
+buffers in internal RAM. Set it to `true` to require PSRAM for both buffers when
+double buffering is selected. Allocation uses Grasp with 64-byte alignment;
+neither choice falls back to the other memory region. Startup returns
+`ESP_ERR_NO_MEM` and logs the requested count, size and region if allocation
+fails. PSRAM must be present and initialized in the board's ESP-IDF settings.
+
+The CrowPanel S3, CrowPanel P4 and QEMU ports copy these draw buffers
+synchronously with the CPU into a separate framebuffer before releasing them
+to LVGL. They do not request DMA capability for CPU staging data. Panel
+framebuffers, S3 internal DMA bounce buffers, rotation scratch and the QEMU
+mapped framebuffer have independent placement requirements.
+PSRAM draw buffers save internal RAM, but compete for PSRAM bandwidth with the
+S3 RGB scanout. Espressif describes this tradeoff in its
+[RGB bounce-buffer documentation](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/api-reference/peripherals/lcd/rgb_lcd.html#bounce-buffer-with-single-psram-frame-buffer).
+The P4 port keeps the DPI driver's synchronous CPU copy; enabling DMA2D would
+require completion and cache handling as described in the
+[ESP-IDF MIPI DSI guide](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32p4/api-reference/peripherals/lcd/dsi_lcd.html).
+
+P4 hardware scanout uses the ESP-OS [caller-buffer DPI API](../docs/p4-framebuffer.md).
+Grasp owns its DMA-capable PSRAM framebuffer; the scoped driver borrows it until
+successful panel deletion. Failed teardown retains the panel, DSI bus, command
+interface and power resources for a later retry. The port preserves the
+EK79007 controller initialization and panel timings. It supports one active
+display and requires the audited ESP-IDF 6.1.1 ABI.
+
+The CrowPanel Advance 7 S3's full 800×480 RGB565 framebuffer (768,000 bytes) is
+owned by Grasp in required DMA-accessible PSRAM, independently of the partial
+draw-buffer setting. It is zeroed before ESP-IDF borrows it through the public
+`esp_lcd_rgb_panel_config_t::user_fbs` interface. The 64-byte aligned Grasp
+request retains DMA capability, and the SDK heap allocator strengthens its
+alignment for cache/MSPI requirements. ESP-IDF continues to own the internal
+DMA bounce buffers, descriptors and scanout hardware. Startup failures and
+normal shutdown delete the SDK panel before freeing the framebuffer. If panel
+deletion fails, the allocation remains pinned and a clear error is logged so
+live hardware cannot access freed memory. Allocation requests appear in Grasp's
+advanced diagnostics when enabled. See the SDK's
+[custom framebuffer ownership contract](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/api-reference/peripherals/lcd/rgb_lcd.html#user-custom-frame-buffer).
+
+Custom board callbacks own buffer setup. Include
+`espos_keyboard/detail/DisplayDrawBuffer.h`, add `grasp` to that component's
+dependencies, and allocate each CPU staging buffer with
+`grasp::allocate(espos::keyboard::detail::cpu_draw_buffer_request(bytes))`.
+The helper reads generated `ESPOS_LVGL_DRAW_BUFFERS_IN_PSRAM`, defaulting to 0
+for older configurations. Check every allocation and return `ESP_ERR_NO_MEM`
+with a useful log rather than silently switching regions. A custom flush that
+reads pixels directly by DMA must retain that peripheral's DMA capability,
+alignment, cache synchronization and completion requirements. If it cannot
+read PSRAM directly, copy into a separate internal DMA transfer buffer;
+release the LVGL buffer only when the flush has finished consuming it. See
+[LVGL's display setup contract](https://docs.lvgl.io/9.3/details/main-modules/display/setup.html).
+
+Native placement/failure tests are in `tests/display_buffers`.
+
 ## Project-wide keyboard from UI Creator
 
 In LVGL UI Creator, select **Project** above **Screens**, then enable
 **Advanced Keyboard** in the Properties panel. Language, prediction trie,
-autocorrect, right-to-left display and appearance are configured once for the
+spellcheck, autocorrect confidence, right-to-left display and appearance are configured once for the
 whole project. Individual text fields retain their input-mode restrictions.
 
 The editor does not add a visible keyboard to the design or widget palette.
@@ -108,6 +175,8 @@ lv_advanced_keyboard_bind_textarea(keyboard, second_field);
 lv_advanced_keyboard_set_language(keyboard, "zh-CN");
 espos::keyboard::bundled::Apply(keyboard, "zh-CN", 16);
 lv_advanced_keyboard_set_autocorrect(keyboard, true);
+lv_advanced_keyboard_set_autocorrect_threshold(keyboard, 0.90);
+lv_advanced_keyboard_set_spellcheck(keyboard, true);
 ```
 
 Run these calls on the LVGL thread. Textareas and custom lookup contexts are
@@ -115,11 +184,38 @@ borrowed. Explicit custom predictors remain caller-owned; destroy them after
 detaching. `bundled::Apply` owns its predictor until replaced, cleared or the
 keyboard is deleted. Mandarin Pinyin composition works independently of the trie.
 
+## On-device Wi-Fi setup
+
+Full builds with Wi-Fi and LVGL use the same display task for boot progress and
+Wi-Fi provisioning. If a saved network cannot connect, the setup screen lists
+available networks with signal strength and security. Select a network, enter
+its password with the shared Advanced Keyboard, and select **Connect**. **Other
+network** supports hidden SSIDs; **Scan again** refreshes the bounded network
+list. Passwords are masked, with an explicit **Show** toggle, and keyboard
+prediction/autocorrect are disabled for network names and passwords.
+
+The network backend performs scans, association and credential storage away from
+the LVGL task. Only a successful connection saves credentials. Errors remain on
+screen for retry; success removes the setup overlay and lets startup continue
+to the authored UI or default application without restarting. The boot overlay
+stays below setup, including the keyboard's Unicode variant popup. UI allocation
+failures latch `wifi_setup_status()` so startup fails visibly instead of waiting
+for an invisible form. Headless builds retain the browser setup portal; QEMU's
+Wi-Fi-disabled build does not create this screen.
+
+`espos_keyboard/WifiSetup.h` defines the bounded, copied snapshot and prompt
+backend callbacks. Backend/context storage has process lifetime. Configure it
+from the serialized networking lifecycle; only the display task calls
+`poll_wifi_setup()` and `close_wifi_setup()`.
+
+Actual LVGL and shared-keyboard tests/bitmap previews are documented in
+`tests/startup/ui/wifi_screen/README.md`.
+
 ## Legacy board API
 
 `#include "espos_keyboard/TypingView.h"` remains source compatible for consumers
 of the `Keyboard` component. Existing factories create an owned textarea plus
-language, trie-size, RTL and optional orientation controls. Access the portable
+language, trie-size, RTL, spellcheck and optional orientation controls. Access the portable
 C facade with `typing_view_advanced_keyboard(view)` to bind more textareas or use
 other advanced settings; `set_typing_view_editor(view, field)` switches targets.
 The raw layout-level `create_en_us_keyboard` API is still available.

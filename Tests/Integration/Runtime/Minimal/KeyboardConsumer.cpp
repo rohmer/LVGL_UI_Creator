@@ -46,6 +46,8 @@ int main()
             Require(lvgl_runtime_load_memory(input.data,input.size,nullptr,&runtime,error,sizeof error),error);
             auto* keyboard=lvgl_runtime_object(runtime,0,7);
             Require(keyboard && lv_advanced_keyboard_is_instance(keyboard),"Runtime did not create the native typing view");
+            Require(lv_advanced_keyboard_get_spellcheck(keyboard) && lv_advanced_keyboard_get_autocorrect_threshold(keyboard)==0.9,
+                    "Minimal Protobuf runtime lost spelling/confidence settings");
             auto* textarea=lvgl_runtime_object(runtime,0,8);
             Require(textarea && lv_obj_get_class(textarea)==&lv_textarea_class,"External textarea missing");
             Require(lv_advanced_keyboard_bound_textarea_count(keyboard)==1,"External textarea was not registered");
@@ -75,6 +77,8 @@ int main()
             const auto saved=Serialization::ObjectSerializer::SerializeObject(keyboard);
             Require(saved.contains("advancedKeyboard") && !saved["advancedKeyboard"].contains("text") &&
                     saved["advancedKeyboard"]["targetOid"]==8,"External textarea association serialization changed");
+            Require(saved["advancedKeyboard"]["spellcheck"]==true && saved["advancedKeyboard"]["autocorrectThreshold"]==0.9,
+                    "Minimal serializer lost spelling/confidence settings");
             auto* root=lvgl_runtime_screen(runtime,0);Require(root,"Loaded screen missing");
             lv_obj_update_layout(root);const auto previousFlushes=flushes;
             lv_obj_invalidate(root);lv_tick_inc(160);lv_timer_handler();lv_refr_now(display);

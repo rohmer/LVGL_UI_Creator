@@ -35,7 +35,7 @@ public:
     // The widget owns its predictor/scratch and retains the shared model bytes.
     // Empty trieId removes its predictor; builtin-en-us resolves without a blob.
     static void Attach(lv_obj_t* widget, const std::string& trieId,
-        bool autocorrect = true, double threshold = 0.3);
+        bool autocorrect = true, double threshold = 0.9);
     // Used by Protobuf encoding to store catalog data as native BINARY values.
     static nlohmann::json ToWire(const nlohmann::json& tries);
     // Device exports retain only models referenced by their screen records.

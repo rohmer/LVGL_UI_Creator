@@ -16,7 +16,7 @@ screen layout and are restored when the keyboard closes.
 The keyboard stays open when focus moves elsewhere. Press **Enter** to commit
 the current word and close it, or tap **X** to dismiss it. Enter sends the field
 a ready event without inserting a newline. Clicking a text field again reopens
-the keyboard. Password fields suppress suggestions and autocorrect.
+the keyboard. Password fields suppress suggestions, spelling marks and autocorrect.
 
 Select a text area or Custom Text box and set **Input mode** in its properties:
 **Alpha Numeric** is the unrestricted default, **Upper case** and **Lower case**
@@ -53,8 +53,16 @@ Select **Project** above the screens to configure Advanced Keyboard:
   prediction and autocorrect vocabulary. Loaded models and
   their indices are embedded and shared in the project, so designs travel
   between Windows, ESP32, Raspberry Pi/Linux and Arduino without file paths.
-- **Autocorrect:** enable correction at word boundaries. Its threshold ranges
-  from 0 to 1; the default is 0.3. Raise it to require more confidence.
+- **Highlight misspelled words:** underline words missing from the selected trie
+  with a red squiggle. This is off by default. Click a word to place the cursor
+  inside it, then tap a suggestion to replace that whole word. Password and
+  numeric fields do not show spelling marks. Spelling uses the selected trie;
+  choosing **None** leaves it inactive.
+- **Autocorrect:** enable correction at word boundaries. **Autocorrect confidence
+  (%)** defaults to **90%**. The best correction is bold when it qualifies;
+  pressing Space accepts that word. Lower-confidence suggestions remain available
+  for explicit selection. Saved/API confidence values remain in the range 0–1,
+  and existing projects retain explicitly configured thresholds.
 - **Key colors/radius:** customize the key appearance. Geometry and font
   controls for the target field remain in its usual inspector.
 - **Keyboard height:** leave this blank for an automatic height based on the

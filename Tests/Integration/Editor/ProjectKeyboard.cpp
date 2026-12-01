@@ -13,9 +13,9 @@
 
 namespace {
 namespace Input = EditorInputTest;
-lv_obj_t* Checkbox(lv_obj_t* root) {
-    if(lv_obj_has_class(root,&lv_checkbox_class) && std::string(lv_checkbox_get_text(root))=="Enable Advanced Keyboard")return root;
-    for(uint32_t i=0;i<lv_obj_get_child_count(root);++i)if(auto* found=Checkbox(lv_obj_get_child(root,i)))return found;
+lv_obj_t* Checkbox(lv_obj_t* root,const char* caption="Enable Advanced Keyboard") {
+    if(lv_obj_has_class(root,&lv_checkbox_class) && std::string(lv_checkbox_get_text(root))==caption)return root;
+    for(uint32_t i=0;i<lv_obj_get_child_count(root);++i)if(auto* found=Checkbox(lv_obj_get_child(root,i),caption))return found;
     return nullptr;
 }
 lv_obj_t* Keyboard(lv_obj_t* root) {
@@ -75,6 +75,14 @@ void CheckProjectKeyboardEditor(UI& editor,SdlSimulator& simulator) {
     Input::Require(editor.ProjectDocument()["advancedKeyboard"]["enabled"]==true && !Keyboard(canvas),"Enabling project keyboard added an authoring widget or lost configuration");
     Input::Require(editor.Undo() && !editor.ProjectDocument().value("advancedKeyboard",json::object()).value("enabled",false),"Project keyboard enable is not undoable");
     Input::Require(properties->ShowingProjectProperties() && editor.Redo() && properties->ShowingProjectProperties(),"Undo/redo lost project property selection");
+    auto* spelling=Checkbox(properties->ObjectPropWin()->GetWindow(),"Highlight misspelled words");
+    Input::Require(spelling && !lv_obj_has_state(spelling,LV_STATE_CHECKED),"Project spelling checkbox is missing or enabled by default");
+    auto* defaultThreshold=Input::FindField(properties->ObjectPropWin()->GetWindow(),"Autocorrect confidence (%)");
+    Input::Require(defaultThreshold && std::stod(lv_textarea_get_text(defaultThreshold))==90,"Default confidence is not displayed as 90 percent");
+    lv_obj_set_state(spelling,LV_STATE_CHECKED,true);lv_obj_send_event(spelling,LV_EVENT_VALUE_CHANGED,nullptr);Input::Drain(simulator);
+    Input::Require(editor.ProjectDocument()["advancedKeyboard"]["spellcheck"]==true,"Spelling checkbox did not save its option");
+    Input::Require(editor.Undo() && !editor.ProjectDocument()["advancedKeyboard"]["spellcheck"].get<bool>(),"Spelling option was not undoable");
+    Input::Require(editor.Redo() && editor.ProjectDocument()["advancedKeyboard"]["spellcheck"].get<bool>(),"Redo lost the spelling option");
     auto* language=Input::FindField(properties->ObjectPropWin()->GetWindow(),"Language",&lv_dropdown_class);
     Input::Require(language,"Project language selector missing");
     uint32_t french=0;for(size_t i=0;i<lv_advanced_keyboard_language_count();++i)if(std::string(lv_advanced_keyboard_language_id(i))=="fr-FR")french=uint32_t(i);
@@ -87,10 +95,13 @@ void CheckProjectKeyboardEditor(UI& editor,SdlSimulator& simulator) {
     {std::ofstream file(path,std::ios::binary);file.write(reinterpret_cast<const char*>(bytes.data()),std::streamsize(bytes.size()));}
     try {ProjectKeyboardProperties::LoadTrie(properties,path);}catch(...){std::filesystem::remove(path);throw;}
     std::filesystem::remove(path);Input::Drain(simulator);
-    auto* threshold=Input::FindField(properties->ObjectPropWin()->GetWindow(),"Autocorrect threshold (0-1)");
+    auto* threshold=Input::FindField(properties->ObjectPropWin()->GetWindow(),"Autocorrect confidence (%)");
     Input::Require(threshold,"Project autocorrect threshold field missing");
-    Input::Replace(threshold,"0.7",simulator);
+    Input::Replace(threshold,"70",simulator);
     Input::Require(editor.ProjectDocument()["advancedKeyboard"]["autocorrectThreshold"]==0.7,"Physical typing did not update project keyboard options");
+    lv_textarea_set_text(threshold,"101");lv_obj_send_event(threshold,LV_EVENT_VALUE_CHANGED,nullptr);Input::Drain(simulator);
+    Input::Require(editor.ProjectDocument()["advancedKeyboard"]["autocorrectThreshold"]==0.7,"Out-of-range percentage changed saved confidence");
+    Input::Replace(threshold,"70",simulator);
     configured=editor.ProjectDocument();const auto settings=configured.at("advancedKeyboard");
     Input::Require(settings["trieSizeKiB"]==0 && !settings.at("trieId").get<std::string>().empty(),"Project custom trie was not saved");
     toggle(false);Input::Require(editor.ProjectDocument()["advancedKeyboard"]["trieId"]==settings["trieId"],"Disabling discarded selected trie");
@@ -106,6 +117,7 @@ void CheckProjectKeyboardEditor(UI& editor,SdlSimulator& simulator) {
         auto* entry=lvgl_runtime_object(runtime,screen,0);auto* numeric=lvgl_runtime_object(runtime,screen,1);
         Input::Require(keyboard && entry && numeric && lv_obj_is_hidden(keyboard),"Project keyboard was missing or opened before editing");
         Input::Require(std::string(lv_advanced_keyboard_get_language(keyboard))=="fr-FR" && lv_advanced_keyboard_get_predictor(keyboard),"Global language/trie was not applied on every screen");
+        Input::Require(lv_advanced_keyboard_get_spellcheck(keyboard) && lv_advanced_keyboard_get_autocorrect_threshold(keyboard)==0.7,"F6 lost project spelling/confidence settings");
         Pointer(editor,simulator,entry);
         Input::Require(!lv_obj_is_hidden(keyboard) && lv_advanced_keyboard_get_textarea(keyboard)==entry,"Clicking text field did not show the project keyboard");
         Key(keyboard,"a");Input::Require(std::string(lv_textarea_get_text(entry))=="a","Project virtual key did not enter text");
@@ -125,5 +137,5 @@ void CheckProjectKeyboardEditor(UI& editor,SdlSimulator& simulator) {
     Input::Require(roundtrip.at("advancedKeyboard")==editor.ProjectDocument().at("advancedKeyboard"),"Protobuf lost global keyboard options");
     editor.ApplyDocument(roundtrip);editor.MenuAction("project-settings");Input::Drain(simulator);
     Input::Require(properties->ShowingProjectProperties() && editor.ProjectDocument()["advancedKeyboard"]["enabled"]==true,"Reload lost project keyboard configuration");
-    std::cout<<"Project keyboard: palette removal, global options, trie import, undo/redo, two-screen F6, initial hiding, numeric switching, dismissal/reopen and persistence passed\n";
+    std::cout<<"Project keyboard: palette removal, global options, spelling checkbox, percentage confidence, trie import, undo/redo, two-screen F6, initial hiding, numeric switching, dismissal/reopen and persistence passed\n";
 }

@@ -332,7 +332,7 @@ def _project_keyboard_settings(value: dict) -> dict:
     if not isinstance(value, dict):
         raise ValueError("Project keyboard settings must be an object")
     result = copy.deepcopy(value)
-    for key in ("enabled", "autoFocus", "hideOnDefocus", "autocorrect", "rightToLeft"):
+    for key in ("enabled", "autoFocus", "hideOnDefocus", "autocorrect", "spellcheck", "rightToLeft"):
         if key in value and type(value[key]) is not bool:
             raise ValueError("Project keyboard " + key + " must be a boolean")
     target = value.get("targetOid", -1)
@@ -344,6 +344,7 @@ def _project_keyboard_settings(value: dict) -> dict:
     identity = trie_assets.selected_trie(value)
     result.update(enabled=value.get("enabled", False), targetOid=-1, autoFocus=True,
                   hideOnDefocus=False, autocorrect=value.get("autocorrect", True),
+                  spellcheck=value.get("spellcheck", False),
                   language=language, trieId=identity,
                   rightToLeft=value.get("rightToLeft", language in ("ar-SA", "ur-PK")))
     for key, default, maximum in (("trieSizeKiB", 0, 256), ("keyRadius", 6, 32767),
@@ -355,7 +356,7 @@ def _project_keyboard_settings(value: dict) -> dict:
         result[key] = (0xff000000 | (number & 0xffffff)) if key in ("keyBackground", "keyForeground") else number
     if result["trieSizeKiB"] not in (0, 16, 256):
         raise ValueError("trieSizeKiB must be 0, 16 or 256")
-    threshold = value.get("autocorrectThreshold", 0.3)
+    threshold = value.get("autocorrectThreshold", 0.9)
     if type(threshold) not in (int, float) or not math.isfinite(threshold) or not 0 <= threshold <= 1:
         raise ValueError("autocorrectThreshold must be between zero and one")
     result["autocorrectThreshold"] = threshold

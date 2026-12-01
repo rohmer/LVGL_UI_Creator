@@ -112,7 +112,7 @@ public:
             const auto settings=Serialization::AdvancedKeyboard::ToJSON(root).at("advancedKeyboard");
             Serialization::ProjectTries::Scope scope(catalog);
             Serialization::ProjectTries::Attach(root,settings.value("trieId",std::string("builtin-en-us")),
-                settings.value("autocorrect",true),settings.value("autocorrectThreshold",0.3));
+                settings.value("autocorrect",true),settings.value("autocorrectThreshold",0.9));
         }
         for(uint32_t i=0;i<lv_obj_get_child_count(root);++i)Rebind(lv_obj_get_child(root,i));
     }

@@ -569,6 +569,96 @@ void TestScriptPredictions(const std::filesystem::path& directory)
     lv_advanced_keyboard_set_predictor(keyboard,nullptr);lv_advanced_keyboard_predictor_destroy(predictor);lv_screen_load(previous);lv_obj_delete(screen);
     std::cout<<"Real Arabic, Indic, Urdu, Cyrillic, Indonesian trie prefixes and unspaced Mandarin trigram prediction passed\n";
 }
+
+struct SpellingDrawAudit { unsigned redLines = 0, labels = 0; };
+void AuditSpellingDraw(lv_event_t* event)
+{
+    auto& audit = *static_cast<SpellingDrawAudit*>(lv_event_get_user_data(event));
+    auto* task = static_cast<lv_draw_task_t*>(lv_event_get_param(event));
+    if (auto* line = lv_draw_task_get_line_dsc(task))
+        if (lv_color_eq(line->color, lv_color_hex(0xe53935))) ++audit.redLines;
+    if (lv_draw_task_get_label_dsc(task)) ++audit.labels;
+}
+void TestSpellingAndWordReplacement()
+{
+    auto* previous = lv_screen_active(); auto* screen = RevealScreen();
+    auto* display = lv_obj_get_display(screen);
+    auto* field = lv_textarea_create(screen); lv_obj_set_pos(field, 12, 12); lv_obj_set_size(field, 290, 82);
+    auto* second = lv_textarea_create(screen); lv_obj_set_pos(second, 325, 12); lv_obj_set_size(second, 290, 82);
+    auto* keyboard = RevealKeyboard(screen); auto* bar = lv_obj_get_child(keyboard, 0);
+    Check(!lv_advanced_keyboard_get_spellcheck(keyboard) && lv_advanced_keyboard_get_autocorrect_threshold(keyboard) == 0.9,
+        "New keyboards must default to optional spellcheck and 90 percent autocorrect");
+    Check(lv_advanced_keyboard_set_textarea(keyboard, field) && lv_advanced_keyboard_bind_textarea(keyboard, second), "Cannot bind spelling fields");
+    auto* label = lv_textarea_get_label(field); auto* otherLabel = lv_textarea_get_label(second);
+    SpellingDrawAudit firstAudit, otherAudit;
+    lv_obj_set_send_draw_task_events(label, true); lv_obj_set_send_draw_task_events(otherLabel, true);
+    lv_obj_add_event_cb(label, AuditSpellingDraw, LV_EVENT_DRAW_TASK_ADDED, &firstAudit);
+    lv_obj_add_event_cb(otherLabel, AuditSpellingDraw, LV_EVENT_DRAW_TASK_ADDED, &otherAudit);
+    const auto redraw = [&]() {
+        firstAudit = {}; otherAudit = {}; lv_obj_invalidate(screen); lv_refr_now(display);
+    };
+    lv_textarea_set_text(field, "the qzxx"); lv_textarea_set_text(second, "the");
+    const auto authored = FieldStyles(field);
+    lv_advanced_keyboard_set_spellcheck(keyboard, true); redraw();
+    Check(firstAudit.redLines && !otherAudit.redLines, "Spelling decoration did not distinguish whole dictionary words from unknown words");
+    Check(std::string(lv_textarea_get_text(field)) == "the qzxx" && FieldStyles(field) == authored, "Spelling decoration modified text or authored styles");
+    lv_advanced_keyboard_close(keyboard); redraw();
+    Check(firstAudit.redLines, "Closing the keyboard removed a bound field's spelling marks");
+    Check(lv_advanced_keyboard_set_textarea(keyboard, second), "Cannot switch spelling targets"); redraw();
+    Check(firstAudit.redLines && !otherAudit.redLines, "Switching targets lost another bound field's spelling marks");
+    lv_advanced_keyboard_set_spellcheck(keyboard, false); redraw();
+    Check(!firstAudit.redLines, "Disabling spellcheck retained red drawing callbacks");
+    lv_advanced_keyboard_set_spellcheck(keyboard, true);
+    Check(lv_advanced_keyboard_set_textarea(keyboard, field), "Cannot restore spelling target");
+    lv_textarea_set_text(field, "the the"); redraw(); Check(!firstAudit.redLines, "An edited known word retained stale spelling marks");
+    lv_textarea_set_text(field, "qzxx qzxx qzxx qzxx qzxx qzxx qzxx qzxx qzxx qzxx qzxx qzxx qzxx qzxx qzxx qzxx qzxx");
+    lv_obj_set_width(field, 150); lv_textarea_set_cursor_pos(field, LV_TEXTAREA_CURSOR_LAST); redraw();
+    Check(firstAudit.redLines, "A scrolled wrapped text field lost visible spelling marks");
+    Check(lv_advanced_keyboard_set_language(keyboard, "ar-SA"), "Cannot select RTL spelling fixture");
+    lv_textarea_set_text(field, u8"the qzxé سلام qzxx the"); redraw();
+    Check(firstAudit.redLines, "Mixed RTL and UTF-8 text lost spelling decoration");
+    Check(lv_advanced_keyboard_set_language(keyboard, "en-US"), "Cannot restore English spelling fixture");
+    lv_obj_set_width(field, 290); lv_textarea_set_text(field, "qzxx");
+    lv_advanced_keyboard_set_password(keyboard, true); redraw(); Check(!firstAudit.redLines, "Password field exposed spelling decoration");
+    lv_advanced_keyboard_set_password(keyboard, false);
+    lv_advanced_keyboard_set_textarea_input_mode(field, LV_ADVANCED_KEYBOARD_INPUT_NUMERIC); redraw();
+    Check(!firstAudit.redLines, "Numeric field showed spelling decoration");
+    lv_advanced_keyboard_set_textarea_input_mode(field, LV_ADVANCED_KEYBOARD_INPUT_ALPHANUMERIC);
+
+    lv_advanced_keyboard_set_autocorrect(keyboard, true);
+    auto* preferredLabel = lv_obj_get_child(lv_obj_get_child(bar, 0), 0);
+    SpellingDrawAudit preferredAudit; lv_obj_set_send_draw_task_events(preferredLabel, true);
+    lv_obj_add_event_cb(preferredLabel, AuditSpellingDraw, LV_EVENT_DRAW_TASK_ADDED, &preferredAudit);
+    lv_textarea_set_text(field, "teh"); lv_textarea_set_cursor_pos(field, LV_TEXTAREA_CURSOR_LAST); Advance(80);
+    Check(Button(bar, "the"), "A qualifying correction was not shown in the suggestion list");
+    preferredAudit = {}; lv_obj_invalidate(preferredLabel); lv_refr_now(display);
+    const auto boldTasks = preferredAudit.labels;
+    lv_advanced_keyboard_set_autocorrect(keyboard, false); Advance(80);
+    preferredAudit = {}; lv_obj_invalidate(preferredLabel); lv_refr_now(display);
+    Check(boldTasks > preferredAudit.labels, "A qualifying correction was not visibly emboldened, or emphasis remained after disabling autocorrect");
+    lv_advanced_keyboard_set_autocorrect(keyboard, true); lv_textarea_set_text(field, "teh");
+    lv_textarea_set_cursor_pos(field, LV_TEXTAREA_CURSOR_LAST); Advance(80); Tap(lv_advanced_keyboard_get_keyboard(keyboard), "space");
+    Text(keyboard, "the ");
+    lv_advanced_keyboard_set_autocorrect_threshold(keyboard, 1); lv_textarea_set_text(field, "teh");
+    Tap(lv_advanced_keyboard_get_keyboard(keyboard), "space"); Text(keyboard, "teh ");
+    lv_advanced_keyboard_set_autocorrect_threshold(keyboard, 0.9);
+    for (const auto& sample : std::vector<std::pair<std::string, std::string>>{{"teh,  tail", "the,  tail"}, {u8"é teh café", u8"é the café"}}) {
+        lv_textarea_set_text(field, sample.first.c_str());
+        lv_textarea_set_cursor_pos(field, sample.first.front() == 't' ? 1 : 4); Advance(80);
+        Check(Button(bar, "the"), "Putting the caret inside a misspelled word did not offer whole-word corrections");
+        Tap(bar, "the"); Text(keyboard, sample.second);
+    }
+    lv_textarea_set_text(field, "x teh end"); lv_textarea_set_cursor_pos(field, 2);
+    uint32_t right = LV_KEY_RIGHT; lv_obj_send_event(field, LV_EVENT_KEY, &right); Advance(80); Tap(bar, "the");
+    Text(keyboard, "x the end");
+    lv_textarea_set_accepted_chars(field, ""); lv_textarea_set_text(field, "teh tail");
+    lv_textarea_set_cursor_pos(field, 1); Advance(80); Tap(bar, "the"); Text(keyboard, "the tail");
+    lv_advanced_keyboard_set_predictor(keyboard, nullptr); redraw();
+    Check(!firstAudit.redLines, "Removing the model retained spelling marks");
+    lv_obj_delete(keyboard); redraw(); Check(!firstAudit.redLines, "Deleting the keyboard left a field draw callback");
+    lv_screen_load(previous); lv_obj_delete(screen);
+    std::cout << "Optional cached squiggles, wrapping/scrolling/RTL, whole-word caret replacement, bold confidence and space acceptance passed\n";
+}
 }
 
 namespace {
@@ -897,12 +987,14 @@ static void TestProjectKeyboard(const std::filesystem::path& directory)
 {
     const auto defaults=ProjectKeyboard::Normalize(json::object());
     Check(!defaults.at("enabled").get<bool>(),"Project keyboard was enabled by default");
-    for(const auto& invalid:std::vector<json>{{{"enabled",1}},{{"height",0}},{{"height",-1}},{{"height",32768}},{{"language","unknown"}}}) {
+    Check(!defaults.at("spellcheck").get<bool>() && defaults.at("autocorrectThreshold")==0.9,"Project spelling/confidence defaults are incorrect");
+    Check(ProjectKeyboard::Normalize({{"spellcheck",true},{"autocorrectThreshold",0.3}}).at("autocorrectThreshold")==0.3,"Explicit legacy confidence was replaced by the new default");
+    for(const auto& invalid:std::vector<json>{{{"enabled",1}},{{"spellcheck",1}},{{"spellcheck","true"}},{{"height",0}},{{"height",-1}},{{"height",32768}},{{"language","unknown"}}}) {
         bool rejected=false;try {ProjectKeyboard::Normalize(invalid);}catch(const std::exception&){rejected=true;}
         Check(rejected,"Invalid project keyboard settings were accepted");
     }
     Check(!ProjectKeyboard::Normalize({{"height",nullptr}}).contains("height"),"Automatic keyboard height did not normalize");
-    json source={{"advancedKeyboard",{{"enabled",true},{"trieId",""}}},{"canvas",{{"width",320},{"height",240}}},
+    json source={{"advancedKeyboard",{{"enabled",true},{"trieId",""},{"spellcheck",true}}},{"canvas",{{"width",320},{"height",240}}},
         {"variables",json::array()},{"obj",json::array({
             {{"oid",0},{"par",-1},{"base",{{"coords",{{"x",10},{"y",10},{"width",140},{"height",40}}}}},{"textarea",{{"text",""},{"oneLine",true},{"inputMode","uppercase"}}}},
             {{"oid",4},{"par",-1},{"base",{{"coords",{{"x",170},{"y",10},{"width",140},{"height",40}}}}},{"textarea",{{"text",""},{"oneLine",true},{"inputMode","numeric"}}}}
@@ -916,6 +1008,7 @@ static void TestProjectKeyboard(const std::filesystem::path& directory)
     const auto keyboardId=device["obj"].back().at("oid").get<int>();
     Check(keyboardId!=0 && keyboardId!=4 && ProjectKeyboard::Managed(device["obj"].back()),"Managed keyboard marker or unique ID missing");
     Check(device["obj"].back()["base"]["coords"]["height"]==144,"Default screen keyboard obscures the entire small screen");
+    Check(device["obj"].back()["advancedKeyboard"]["spellcheck"]==true && device["obj"].back()["advancedKeyboard"]["autocorrectThreshold"]==0.9,"Materialization lost spelling/confidence options");
     auto repeated=device;ProjectKeyboard::Materialize(repeated);Check(repeated==device,"Screen keyboard materialization is not idempotent");
     auto legacy=original;legacy["obj"].push_back({{"oid",7},{"par",-1},{"base",{{"nativeStyles",json::array()}}},{"advancedKeyboard",{{"language","de-DE"},{"trieId",""}}}});
     auto upgraded=legacy;ProjectKeyboard::Materialize(upgraded);
@@ -932,6 +1025,7 @@ static void TestProjectKeyboard(const std::filesystem::path& directory)
     Check(lvgl_runtime_load_memory_ex(bytes.data(),bytes.size(),nullptr,LVGL_RUNTIME_LAZY_SCREENS|LVGL_RUNTIME_UNLOAD_INACTIVE,&runtime,error,sizeof error),error);
     auto* keyboard=lvgl_runtime_object(runtime,0,keyboardId);auto* upper=lvgl_runtime_object(runtime,0,0);auto* numeric=lvgl_runtime_object(runtime,0,4);
     Check(keyboard && lv_obj_is_hidden(keyboard) && !lv_advanced_keyboard_get_textarea(keyboard),"Default runtime focus opened the screen keyboard before editing");
+    Check(lv_advanced_keyboard_get_spellcheck(keyboard) && lv_advanced_keyboard_get_autocorrect_threshold(keyboard)==0.9,"Protobuf runtime lost spelling/confidence options");
     lv_obj_send_event(upper,LV_EVENT_CLICKED,nullptr);Advance(40);
     Check(!lv_obj_is_hidden(keyboard) && lv_advanced_keyboard_get_textarea(keyboard)==upper,"Editing did not open the screen keyboard");
     auto* keys=lv_advanced_keyboard_get_keyboard(keyboard);
@@ -946,6 +1040,7 @@ static void TestProjectKeyboard(const std::filesystem::path& directory)
     Check(lvgl_runtime_show_screen(runtime,1),lvgl_runtime_error(runtime));
     auto* nextKeyboard=lvgl_runtime_object(runtime,1,keyboardId);
     Check(nextKeyboard && lv_obj_is_hidden(nextKeyboard),"Project keyboard was not created hidden on the next screen");
+    Check(lv_advanced_keyboard_get_spellcheck(nextKeyboard) && lv_advanced_keyboard_get_autocorrect_threshold(nextKeyboard)==0.9,"Lazy screen lost spelling/confidence options");
     auto* nextField=lvgl_runtime_object(runtime,1,0);lv_obj_send_event(nextField,LV_EVENT_CLICKED,nullptr);
     Check(lv_advanced_keyboard_get_textarea(nextKeyboard)==nextField && !lv_obj_is_hidden(nextKeyboard),"Project keyboard did not bind the next screen's own field");
     Check(lvgl_runtime_show_screen(runtime,0),lvgl_runtime_error(runtime));
@@ -956,9 +1051,11 @@ static void TestProjectKeyboard(const std::filesystem::path& directory)
     const auto output=directory/"screen-keyboard";Check(generator.ExportProject(output.u8string()),generator.GetLastError());
     std::ifstream generated(output/"ui.c");const std::string code((std::istreambuf_iterator<char>(generated)),{});
     Check(code.find("lv_advanced_keyboard_bind_textarea")!=std::string::npos && code.find("lv_advanced_keyboard_close")!=std::string::npos,"C screen export omitted binding or initial hiding");
+    Check(code.find("lv_advanced_keyboard_set_spellcheck")!=std::string::npos && code.find("lv_advanced_keyboard_set_autocorrect_threshold")!=std::string::npos,"C screen export omitted spelling/confidence options");
     XmlCodeGenerator xml;Check(xml.LoadProject(original) && xml.ExportProject((output/"screen.xml").u8string()),xml.GetLastError());
     std::ifstream xmlFile(output/"screen.xml");const std::string xmlText((std::istreambuf_iterator<char>(xmlFile)),{});
     Check(ProjectKeyboard::Managed(Xml::Decode(xmlText).data["obj"].back()),"XML export omitted its managed keyboard");
+    Check(Xml::Decode(xmlText).data["obj"].back()["advancedKeyboard"]["spellcheck"]==true && Xml::Decode(xmlText).data["obj"].back()["advancedKeyboard"]["autocorrectThreshold"]==0.9,"XML export lost spelling/confidence options");
     MicroPythonCodeGenerator python;json summary;
     Check(python.LoadProject(original) && !python.Preflight(summary) && python.GetLastError().find("Advanced Keyboard")!=std::string::npos,"MicroPython silently omitted an unsupported enabled keyboard");
     auto disabled=original;disabled["advancedKeyboard"]={{"enabled",false},{"trieId","missing-unused-model"}};
@@ -1236,7 +1333,7 @@ int main(int argc, char** argv)
         lv_obj_set_size(object, 600, 240); lv_obj_update_layout(object);
         VariableData variable;
         lv_textarea_set_max_length(editor, 64); lv_textarea_set_placeholder_text(editor, "Type a message"); lv_textarea_set_text(editor, "Hello");
-        AdvancedKeyboard::Apply(object, {{"keyRadius", 6}, {"autocorrect", true}, {"language", "fr-FR"}});
+        AdvancedKeyboard::Apply(object, {{"keyRadius", 6}, {"autocorrect", true}, {"autocorrectThreshold", 0.9}, {"spellcheck", true}, {"language", "fr-FR"}});
         variable.name = "message"; variable.type = VariableType::String; variable.defaultValue = "Hello";
         variable.history = 4; variable.objectId = 8; variable.property = "/textarea/text";
         auto document = Project::ToJSON({object, editor}, previous, json::array({LVVariable::ToJSON(variable)}), 640, 480);
@@ -1316,6 +1413,7 @@ int main(int argc, char** argv)
         TestLongPressVariants();
         TestScriptKeyboards(directory);
         TestScriptPredictions(directory);
+        TestSpellingAndWordReplacement();
         TestProjectKeyboard(directory);
         lv_obj_delete(object); lv_obj_delete(editor); lv_indev_delete(pointer); pointer = nullptr;
         lv_display_delete(display); lv_deinit();

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "repository": "https://github.com/rohmer/AdvancedKeyboard.git",
-  "revision": "980d6056a47610facd6dcd609b5512a578ae93ad",
+  "revision": "1a56ae0a6aef0bb5c4ffb96255ca7a7319e6a847",
   "paths": {
     "creator": "3rdParty/AdvancedKeyboard",
     "espos": "third_party/AdvancedKeyboard"

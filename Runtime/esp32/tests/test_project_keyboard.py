@@ -27,6 +27,22 @@ def model():
 
 
 class ProjectKeyboardTests(unittest.TestCase):
+    def test_spelling_and_confidence_defaults_and_roundtrip(self):
+        defaults = profile._project_keyboard_settings({})
+        self.assertFalse(defaults["spellcheck"])
+        self.assertEqual(defaults["autocorrectThreshold"], 0.9)
+        document = project()
+        document["advancedKeyboard"] = {"enabled": True, "spellcheck": True,
+                                         "autocorrectThreshold": 0.3}
+        original = copy.deepcopy(document)
+        optimized = profile.optimize_document(document)
+        settings = optimized["obj"][-1]["advancedKeyboard"]
+        self.assertTrue(settings["spellcheck"])
+        self.assertEqual(settings["autocorrectThreshold"], 0.3)
+        self.assertEqual(document, original)
+        self.assertEqual(profile.decode_project(profile.encode_project(optimized)), optimized)
+        self.assertEqual(profile.optimize_document(optimized), optimized)
+
     def test_disabled_default_excludes_service_language_and_missing_model(self):
         for settings in ({}, {"enabled": False, "language": "ar-SA", "trieId": "not-deployed"}):
             document = project()
@@ -139,7 +155,8 @@ class ProjectKeyboardTests(unittest.TestCase):
                 self.assertEqual(bundled.read_bytes(), (profile.repository_root() / "LVSerial/Serialization" / name).read_bytes())
 
     def test_project_option_validation_and_automatic_dimensions(self):
-        invalid = ({"enabled": 1}, {"enabled": True, "height": 0}, {"height": True},
+        invalid = ({"enabled": 1}, {"spellcheck": 1}, {"spellcheck": "true"}, {"spellcheck": None},
+                   {"enabled": True, "height": 0}, {"height": True},
                    {"language": "xx-XX"}, {"rightToLeft": 1}, {"autocorrectThreshold": float("nan")})
         for settings in invalid:
             with self.subTest(settings=settings), self.assertRaises(ValueError):

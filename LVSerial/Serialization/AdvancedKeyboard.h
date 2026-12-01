@@ -67,6 +67,7 @@ public:
             throw std::invalid_argument("Could not select Advanced Keyboard language");
         lv_advanced_keyboard_set_right_to_left(object, next.at("rightToLeft").get<bool>());
         lv_advanced_keyboard_set_autocorrect(object, next.at("autocorrect").get<bool>());
+        lv_advanced_keyboard_set_spellcheck(object, next.at("spellcheck").get<bool>());
         lv_advanced_keyboard_set_autocorrect_threshold(object, next.at("autocorrectThreshold").get<double>());
         if (changed("keyBackground")) lv_advanced_keyboard_set_key_background(object, lv_color_hex(next.at("keyBackground").get<uint32_t>()));
         if (changed("keyForeground")) lv_advanced_keyboard_set_key_foreground(object, lv_color_hex(next.at("keyForeground").get<uint32_t>()));
@@ -174,6 +175,7 @@ private:
         settings["rightToLeft"] = lv_advanced_keyboard_get_right_to_left(object);
         settings["hideOnDefocus"] = false;
         settings["autocorrect"] = lv_advanced_keyboard_get_autocorrect(object);
+        settings["spellcheck"] = lv_advanced_keyboard_get_spellcheck(object);
         settings["autocorrectThreshold"] = lv_advanced_keyboard_get_autocorrect_threshold(object);
         settings["keyBackground"] = 0xff000000u | lv_color_to_int(lv_advanced_keyboard_get_key_background(object));
         settings["keyForeground"] = 0xff000000u | lv_color_to_int(lv_advanced_keyboard_get_key_foreground(object));

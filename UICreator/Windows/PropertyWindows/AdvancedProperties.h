@@ -17,6 +17,7 @@
 #include <Serialization/AdvancedKeyboard.h>
 #include <Serialization/AdvancedControls.h>
 #include <set>
+#include <cmath>
 #include <sstream>
 #include <iomanip>
 #ifdef _WIN32
@@ -78,6 +79,8 @@ class AdvancedProperties
         if (key == "inputMode") return "Input mode";
         if (key == "numeric") return "Number stepper";
         if (key == "rightToLeft") return "Right-to-left display";
+        if (key == "spellcheck") return "Highlight misspelled words";
+        if (key == "autocorrectThreshold") return "Autocorrect confidence (%)";
         if (key == "hlDates") return "Highlighted dates";
         if (key == "dayN") return "Day names";
         if (key == "monthN") return "Month names";
@@ -197,6 +200,13 @@ class AdvancedProperties
                     {
                         value = json::parse(text);
                         if (!value.is_number()) throw std::invalid_argument("Enter a number");
+                        if (binding->path == "/advancedKeyboard/autocorrectThreshold")
+                        {
+                            const auto percent = value.get<double>();
+                            if (!std::isfinite(percent) || percent < 0 || percent > 100)
+                                throw std::invalid_argument("Enter a confidence from 0 to 100 percent");
+                            value = percent / 100.0;
+                        }
                     }
                 }
                 if (binding->kind == Kind::Flag)
@@ -404,6 +414,12 @@ class AdvancedProperties
                     std::ostringstream stream;
                     stream << '#' << std::hex << std::setfill('0') << std::setw(6) << (value.get<uint32_t>() & 0xffffff);
                     text = stream.str();
+                }
+                else if (path == "/advancedKeyboard/autocorrectThreshold")
+                {
+                    std::ostringstream display;
+                    display << std::setprecision(12) << value.get<double>() * 100.0;
+                    text = display.str();
                 }
                 else text = value.dump();
                 const bool multiline = kind == Kind::Numbers || path == "/cal/yearList" ||

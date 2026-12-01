@@ -117,7 +117,7 @@ def main():
         bad['screens'][0]['obj'][2]['par'] = 9999
         cases.append((bad, 'parent'))
         bad = copy.deepcopy(project)
-        bad['screens'][0]['obj'].append({'oid': 9, 'par': -1, 'base': {}, 'advancedKeyboard': {}})
+        bad['screens'][0]['obj'].append({'oid': 9, 'par': -1, 'base': {}, 'advancedKeyboard': {'spellcheck': True, 'autocorrectThreshold': 0.9}})
         cases.append((bad, 'Advanced Keyboard'))
         bad = copy.deepcopy(project)
         bad['screens'][0]['obj'][0]['base']['flags'] = {'event_trickle': True}

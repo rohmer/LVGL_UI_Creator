@@ -476,6 +476,7 @@ std::string Generator::object(const json& r,const std::string& parent,const std:
         prop(settings,"keyRadius","lv_advanced_keyboard_set_key_radius",o);
         prop(settings,"hideOnDefocus","lv_advanced_keyboard_set_hide_on_defocus",o);
         prop(settings,"autocorrect","lv_advanced_keyboard_set_autocorrect",o);
+        prop(settings,"spellcheck","lv_advanced_keyboard_set_spellcheck",o);
         prop(settings,"autocorrectThreshold","lv_advanced_keyboard_set_autocorrect_threshold",o);
         for(const auto* tone:{"Background","Foreground"})
             call(std::string("lv_advanced_keyboard_set_key_")+(std::string(tone)=="Background"?"background":"foreground"),o,

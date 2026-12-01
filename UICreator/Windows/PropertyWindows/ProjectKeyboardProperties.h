@@ -5,6 +5,7 @@
 #include "../../Utils/EditorEdit.h"
 #include "../../Utils/EditorStyle.h"
 #include <charconv>
+#include <cmath>
 #include <cstdio>
 #include <iomanip>
 #include <memory>
@@ -24,7 +25,7 @@
 // a text field is edited. There is deliberately no keyboard proxy in Design.
 class ProjectKeyboardProperties
 {
-    enum class Kind { Enabled, Language, Size, Trie, Boolean, Number, Color, Height, Load };
+    enum class Kind { Enabled, Language, Size, Trie, Boolean, Number, Percent, Color, Height, Load };
     struct Context { PropertyWindow* window; lv_obj_t* status = nullptr; };
     struct Binding {
         std::shared_ptr<Context> context;
@@ -105,7 +106,7 @@ class ProjectKeyboardProperties
                 path = PickTrie();
                 if(path.empty() || !Current(*context))return;
             }
-            const bool text = binding->kind == Kind::Number || binding->kind == Kind::Color || binding->kind == Kind::Height;
+            const bool text = binding->kind == Kind::Number || binding->kind == Kind::Percent || binding->kind == Kind::Color || binding->kind == Kind::Height;
             EditorEdit::Scope edit(control, text);
             const bool imports = binding->kind == Kind::Language || binding->kind == Kind::Size || binding->kind == Kind::Load;
             const auto before = imports ? context->window->Tries().ToJSON() : json{};
@@ -141,6 +142,12 @@ class ProjectKeyboardProperties
                     else {
                         auto number = json::parse(value);
                         if(!number.is_number())throw std::invalid_argument("Enter a number");
+                        if(binding->kind == Kind::Percent) {
+                            const auto percent = number.get<double>();
+                            if(!std::isfinite(percent) || percent < 0 || percent > 100)
+                                throw std::invalid_argument("Enter a confidence from 0 to 100 percent");
+                            number = percent / 100.0;
+                        }
                         patch = {{binding->key, std::move(number)}};
                     }
                 }
@@ -196,6 +203,11 @@ class ProjectKeyboardProperties
         lv_textarea_set_one_line(input, true);
         lv_obj_set_size(input, LV_PCT(100), 36);
         std::string text = value.is_null() ? "" : value.dump();
+        if(kind == Kind::Percent) {
+            std::ostringstream display;
+            display << std::setprecision(12) << value.get<double>() * 100.0;
+            text = display.str();
+        }
         if(kind == Kind::Color) {
             char color[8];std::snprintf(color, sizeof color, "#%06x", value.get<uint32_t>() & 0xffffffu);
             text = color;
@@ -292,7 +304,10 @@ public:
             if(!BundledTries::Find(language, 16) && !BundledTries::Find(language, 256))
                 Label(content, "No bundled model is available for this language. Load a custom trie for suggestions.");
             Boolean(context, content, "Autocorrect", "autocorrect", settings.at("autocorrect").get<bool>());
-            Number(context, content, "Autocorrect threshold (0-1)", "autocorrectThreshold", settings.at("autocorrectThreshold"));
+            Boolean(context, content, "Highlight misspelled words", "spellcheck", settings.at("spellcheck").get<bool>());
+            Label(content, "Underline words missing from the selected trie in red. Select a misspelled word, then tap a suggestion to replace it. Password and numeric fields are excluded.");
+            Number(context, content, "Autocorrect confidence (%)", "autocorrectThreshold", settings.at("autocorrectThreshold"), Kind::Percent);
+            Label(content, "Default: 90%. A qualifying correction appears in bold; Space accepts it. Lower-confidence suggestions are applied only when you select them.");
             Boolean(context, content, "Right-to-left display", "rightToLeft", settings.at("rightToLeft").get<bool>());
             Number(context, content, "Key background", "keyBackground", settings.at("keyBackground"), Kind::Color);
             Number(context, content, "Key foreground", "keyForeground", settings.at("keyForeground"), Kind::Color);

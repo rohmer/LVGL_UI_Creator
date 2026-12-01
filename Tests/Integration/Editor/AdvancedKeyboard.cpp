@@ -138,7 +138,11 @@ void CheckAdvancedKeyboardEditor(UI& editor,SdlSimulator& simulator) {
     Require(editor.Redo(),"Trie size change was not redoable");keyboard=lv_obj_get_child(surface,1);entry=lv_obj_get_child(surface,0);
     Require(editor.ProjectDocument()["obj"][1]["advancedKeyboard"]["trieSizeKiB"]==256 &&
         editor.ProjectDocument()["obj"][1]["advancedKeyboard"]["trieId"]==frenchLargeId,"Redo did not restore the larger model and size together");
-    properties()->SetSelectedObject(keyboard);Edit(Field(properties(),"Autocorrect Threshold"),"0.7");
+    properties()->SetSelectedObject(keyboard);Edit(Field(properties(),"Autocorrect confidence (%)"),"70");
+    auto* spelling=Checkbox(properties()->ObjectPropWin()->GetWindow(),"Highlight misspelled words");
+    Require(spelling,"Legacy spelling checkbox missing");
+    lv_obj_set_state(spelling,LV_STATE_CHECKED,true);lv_obj_send_event(spelling,LV_EVENT_VALUE_CHANGED,nullptr);
+    Require(lv_advanced_keyboard_get_spellcheck(keyboard),"Legacy spelling checkbox did not update the live keyboard");
     const uint8_t trie[]={'N','G','T','R',3,0,0,0,4,0,0,0,0,0,0,0,0,2,0,2,'a',1,1,'a',1,1};
     auto path=std::filesystem::temp_directory_path()/("creator-trie-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".ngtr");
     {std::ofstream file(path,std::ios::binary);file.write(reinterpret_cast<const char*>(trie),sizeof trie);}
@@ -148,7 +152,7 @@ void CheckAdvancedKeyboardEditor(UI& editor,SdlSimulator& simulator) {
     const auto imported=editor.ProjectDocument();Require(imported["tries"].size()==beforeCustomCount+1,"Trie import did not content-deduplicate");
     const auto& settings=imported["obj"][1]["advancedKeyboard"];
     const auto customId=settings.at("trieId");
-    Require(settings["autocorrectThreshold"]==0.7 && settings["trieSizeKiB"]==0,"Selected custom trie/settings were not saved");
+    Require(settings["autocorrectThreshold"]==0.7 && settings["spellcheck"]==true && settings["trieSizeKiB"]==0,"Selected custom trie/settings were not saved");
     selectLanguage("de-DE");
     Require(std::string(lv_advanced_keyboard_get_language(keyboard))=="de-DE" && lv_advanced_keyboard_get_predictor(keyboard) &&
         editor.ProjectDocument()["obj"][1]["advancedKeyboard"]["trieId"]==customId && editor.ProjectDocument()["obj"][1]["advancedKeyboard"]["trieSizeKiB"]==0,
@@ -184,7 +188,7 @@ void CheckAdvancedKeyboardEditor(UI& editor,SdlSimulator& simulator) {
         "Deleting the target did not clear the keyboard association");
     Require(editor.Undo(),"Target deletion was not undoable");keyboard=lv_obj_get_child(surface,1);entry=lv_obj_get_child(surface,0);
     properties()->SetSelectedObject(keyboard);
-    const auto valid=editor.ProjectDocument();Edit(Field(properties(),"Autocorrect Threshold"),"1.5");Require(editor.ProjectDocument()==valid,"Invalid threshold changed the project");
+    const auto valid=editor.ProjectDocument();Edit(Field(properties(),"Autocorrect confidence (%)"),"150");Require(editor.ProjectDocument()==valid,"Invalid threshold changed the project");
     editor.MenuAction("export-c");editor.MenuAction("export-preflight");bool ready=false;
     auto inspect=[&](auto&& self,lv_obj_t* object)->void {if(lv_obj_get_class(object)==&lv_label_class && std::string(lv_label_get_text(object)).find("Ready for LVGL 9.6")==0)ready=true;for(uint32_t i=0;i<lv_obj_get_child_count(object);++i)self(self,lv_obj_get_child(object,i));};
     inspect(inspect,lv_layer_top());Require(ready,"Trie/target C export preflight failed");editor.MenuAction("cancel-file");

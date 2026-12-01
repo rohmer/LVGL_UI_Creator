@@ -24,7 +24,8 @@
         "hideOnDefocus": true,
         "trieId": "",
         "autocorrect": true,
-        "autocorrectThreshold": 0.3,
+        "spellcheck": true,
+        "autocorrectThreshold": 0.9,
         "keyBackground": 15659769,
         "keyForeground": 1976657,
         "keyRadius": 6
