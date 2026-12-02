@@ -51,9 +51,9 @@ inline nlohmann::json NormalizeAdvancedKeyboardSettings(const nlohmann::json& in
     if (input.contains("rightToLeft") && !input.at("rightToLeft").is_boolean()) throw std::invalid_argument("rightToLeft must be a boolean");
     result["rightToLeft"] = input.value("rightToLeft", language == "ar-SA" || language == "ur-PK");
     result["trieId"] = text("trieId", language == "en-US" ? "builtin-en-us" : "");
-    const auto trieSize = number("trieSizeKiB", 0, 256);
-    if (trieSize != 0 && trieSize != 16 && trieSize != 256)
-        throw std::invalid_argument("trieSizeKiB must be 0, 16 or 256");
+    const auto trieSize = number("trieSizeKiB", 0, 4096);
+    if (trieSize != 0 && trieSize != 16 && trieSize != 64 && trieSize != 256 && trieSize != 4096)
+        throw std::invalid_argument("trieSizeKiB must be 0, 16, 64, 256 or 4096");
     result["trieSizeKiB"] = trieSize;
     const auto threshold = input.find("autocorrectThreshold");
     if (threshold != input.end() && (!threshold->is_number() || !std::isfinite(threshold->get<double>()) || threshold->get<double>() < 0 || threshold->get<double>() > 1))

@@ -69,6 +69,8 @@ add_custom_target(UICreatorLanguageModelAssets
         "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/language-models/bundled/catalog.json"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${ADVKBD_SOURCE_ROOT}/models/bundled/README.md"
         "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/language-models/bundled/README.md"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${ADVKBD_SOURCE_ROOT}/models/bundled/training-provenance.json"
+        "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/language-models/bundled/training-provenance.json"
     VERBATIM)
 if(TARGET UICreatorProjectCreationTests)
     target_sources(UICreatorProjectCreationTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/KeyboardModels/BundledTries.cpp")
