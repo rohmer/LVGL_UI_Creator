@@ -123,7 +123,7 @@ def main(argv: list[str] | None = None) -> None:
                         help="Matching x86 Workbench setup, with adjacent checksum/producer manifest")
     parser.add_argument("--metadata-output", type=Path,
                         help="Checksum/manifest directory outside --output (default: sibling <output>-metadata)")
-    parser.add_argument("--version", default="0.9.6.2")
+    parser.add_argument("--version", default="0.9.6.3")
     args = parser.parse_args(argv)
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:\.\d+)?", args.version):
         parser.error("Version must contain three or four numeric components")

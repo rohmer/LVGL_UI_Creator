@@ -6,7 +6,7 @@ on:
       release_tag:
         description: Published release containing Mac installers (legacy ZIPs also supported)
         required: true
-        default: '0.9.6.2'
+        default: '0.9.6.3'
       expected_source_commit:
         description: Full source commit recorded in both package manifests
         required: true

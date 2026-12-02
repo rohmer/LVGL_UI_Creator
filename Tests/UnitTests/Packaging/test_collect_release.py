@@ -93,7 +93,7 @@ class CollectorTests(unittest.TestCase):
         return path
 
     def run_collector(self, *extra):
-        arguments = ["--output", str(self.output), "--metadata-output", str(self.metadata),
+        arguments = ["--version", "0.9.6.2", "--output", str(self.output), "--metadata-output", str(self.metadata),
                      "--corpus-workbench-installer", str(self.corpus),
                      "--corpus-workbench-installer-x86", str(self.corpus_x86), *map(str, extra)]
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
@@ -257,7 +257,7 @@ class CollectorTests(unittest.TestCase):
     def test_product_display_and_windows_resources_share_release_version(self):
         cmake = (ROOT / "CMakeLists.txt").read_text()
         version = re.search(r"project\(LVGL_UI_Creator VERSION ([0-9.]+)", cmake).group(1)
-        self.assertEqual(version, "0.9.6.2")
+        self.assertEqual(version, "0.9.6.3")
         self.assertIn('Version = "' + version + '"', (ROOT / "UICreator/Utils/ProductInfo.h").read_text())
         for name in ("UICreator.rc", "UICreatorViewer.rc"):
             resource = (ROOT / "Packaging" / name).read_text()
