@@ -4137,7 +4137,7 @@
     },
     {
         "name": "Raspberry Pi - Linux",
-        "maintainer": "LVGL UI Creator",
+        "maintainer": "PanelForge Studio",
         "uicreatorTemplate": "raspberry-pi-linux",
         "hostOperatingsystem": [
             "Windows",
@@ -4169,7 +4169,7 @@
     },
     {
         "name": "Raspberry Pi Pico 1",
-        "maintainer": "LVGL UI Creator",
+        "maintainer": "PanelForge Studio",
         "uicreatorTemplate": "raspberry-pi-pico",
         "hostOperatingsystem": [
             "Windows",
@@ -4201,7 +4201,7 @@
     },
     {
         "name": "Raspberry Pi Pico 2",
-        "maintainer": "LVGL UI Creator",
+        "maintainer": "PanelForge Studio",
         "uicreatorTemplate": "raspberry-pi-pico2",
         "hostOperatingsystem": [
             "Windows",

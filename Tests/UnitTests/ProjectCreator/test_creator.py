@@ -313,16 +313,18 @@ class CreatorTests(unittest.TestCase):
             online.catalog(True)
         self.assertFalse((self.root / 'refresh/catalog.json').exists())
 
-    def test_raspberry_pi_linux_entry_matches_bundled_catalog_and_filters(self):
-        canonical = creator.raspberry_pi_linux.manifest()
+    def test_raspberry_pi_entries_match_bundled_catalog_and_filters(self):
+        linux = creator.raspberry_pi_linux.manifest()
         catalog = json.loads((ROOT / 'UICreator/ProjectCreator/catalog.json').read_text(encoding='utf-8'))
-        builtins = [item for item in catalog if item.get('uicreatorTemplate') == creator.raspberry_pi_linux.TEMPLATE_ID]
-        self.assertEqual(builtins, [canonical])
-        self.assertEqual(canonical['hardware']['chipVendor'], 'Raspberry Pi')
-        self.assertTrue({'Windows', 'Linux', 'MacOS'} <= set(canonical['hostOperatingsystem']))
-        self.assertTrue({'CMake', 'Linux', 'SDL3'} <= set(canonical['environment']))
-        self.assertEqual(canonical['lvglVersion'], '9.6.0')
-        creator.validate_manifest(canonical)
+        for canonical in [linux, *creator.raspberry_pi_pico.manifests()]:
+            with self.subTest(template=canonical['uicreatorTemplate']):
+                builtins = [item for item in catalog if item.get('uicreatorTemplate') == canonical['uicreatorTemplate']]
+                self.assertEqual(builtins, [canonical])
+                self.assertEqual(canonical['hardware']['chipVendor'], 'Raspberry Pi')
+                self.assertTrue({'Windows', 'Linux', 'MacOS'} <= set(canonical['hostOperatingsystem']))
+                self.assertEqual(canonical['lvglVersion'], '9.6.0')
+                creator.validate_manifest(canonical)
+        self.assertTrue({'CMake', 'Linux', 'SDL3'} <= set(linux['environment']))
 
     def test_raspberry_pi_linux_survives_cached_and_refreshed_catalogs(self):
         official = manifest()
