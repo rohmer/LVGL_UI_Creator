@@ -311,6 +311,12 @@ class Suite:
                 {'oid': 30, 'par': -1, 'base': {}, 'textBox': {}}), 'Text box')
             add('layer-view', lambda d: d['screens'][0]['obj'].append(
                 {'oid': 30, 'par': -1, 'base': {}, 'layerView': {}}), 'Layer view')
+            add('native-inline-callback', lambda d: d['screens'][0]['obj'][0]['base'].update(events=[
+                {'event': 'clicked', 'action': 'code', 'handler': 'on_native_click',
+                 'language': 'cpp', 'code': '(void)event;', 'enabled': True}]), 'Native C/C++ event callbacks')
+            add('native-external-callback', lambda d: d['screens'][0]['obj'][0]['base'].update(events=[
+                {'event': 'clicked', 'action': 'code', 'handler': 'on_external_click',
+                 'language': 'c', 'code': ''}]), 'Native C/C++ event callbacks')
             custom_font = {'lineHeight': 9, 'baseLine': 1, 'dsc': {'bitmap': 'AA==', 'bpp': 1,
                 'bitmapFmt': 0, 'GlyphDsc': [{'bitmapIdx': 0, 'adv_w': 0, 'box_w': 0, 'box_h': 0}], 'cmaps': []}}
             add('custom-font', lambda d: d['screens'][0]['obj'][1]['base'].update(
@@ -351,6 +357,20 @@ class Suite:
             base = json.loads((accepted / 'ui.json').read_text(encoding='utf-8'))['screens'][0]['obj'][1]['base']
             assert 'event_trickle' not in base.get('flags', {})
             assert base['nativeStyles'][0]['values'] == {'bg_color': 0x123456}
+        # Disabled native bindings remain authoring data but must not require
+        # a native compiler or hide neighboring portable built-in actions.
+        disabled = copy.deepcopy(authored)
+        builtin = {'event': 'clicked', 'action': 'hide', 'targetOid': -1}
+        disabled['screens'][0]['obj'][0]['base']['events'] = [
+            {'event': 'clicked', 'action': 'code', 'handler': 'on_disabled_cpp',
+             'language': 'cpp', 'code': 'This disabled native source is intentionally invalid C++.',
+             'enabled': False}, builtin]
+        for use_compiler in (False, True):
+            name = 'disabled-native-' + str(use_compiler)
+            accepted = self.export(disabled, name, compiler=use_compiler)
+            exported = json.loads((accepted / 'ui.json').read_text(encoding='utf-8'))
+            assert exported['screens'][0]['obj'][0]['base']['events'] == [builtin]
+            assert json.loads((self.work / (name + '.json')).read_text(encoding='utf-8')) == disabled
 
 
 def main():

@@ -52,9 +52,8 @@ public:
                 if (value.is_array()) { for (const auto& child : value) self(self,child); return; }
                 if (!value.is_object()) return;
                 if (value.contains("base") && value.contains("advancedKeyboard")) {
-                    const auto& keyboard = value.at("advancedKeyboard");
-                    const auto language = keyboard.value("language", std::string("en-US"));
-                    used.insert(keyboard.value("trieId",language == "en-US" ? std::string("builtin-en-us") : std::string{}));
+                    for (const auto& profile : AdvancedKeyboardLanguageProfiles(value.at("advancedKeyboard")))
+                        used.insert(profile.at("trieId").get<std::string>());
                 }
                 for (const auto& item : value.items())
                     if (item.key()!="tries" && item.key()!="components" && item.key()!="componentLibrary" && item.key()!="design") self(self,item.value());
@@ -91,6 +90,7 @@ private:
             throw std::invalid_argument("Invalid screen dimensions for keyboard");
         const int height = (std::min)(settings.value("height", DefaultHeight(screenHeight)), screenHeight);
         auto properties = settings;
+        properties["languages"] = AdvancedKeyboardLanguageProfiles(settings);
         properties.erase("enabled"); properties.erase("height"); properties["screenManaged"] = true;
         auto base = previous.value("base", json::object());
         base["name"] = "Screen Advanced Keyboard"; base["hidden"] = false;

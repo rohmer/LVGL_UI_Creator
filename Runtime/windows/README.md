@@ -65,6 +65,36 @@ Or configure the SDK root as a project to build `LVGLProtobufExample` from the
 included `examples/example.c`. The example accepts one Protobuf filename and
 handles Unicode command-line paths on Windows.
 
+## Native widget event handlers
+
+The Creator Events editor stores native handler names and optional C/C++ source
+with widget events. The display library dispatches those names to compiled host
+code; it does not interpret stored source. Register a resolver before or after
+loading, and retain its context until cleared:
+
+```c
+#include <string.h>
+
+static bool on_event(lvgl_pb_window_t *window, const char *handler,
+                     size_t screen, int32_t object_id, void *event, void *context)
+{
+    if (strcmp(handler, "app_button_clicked") != 0) return false;
+    /* Perform application work or update variables with window APIs. */
+    return true;
+}
+
+/* Callback registration survives project reloads. */
+lvgl_pb_window_set_event_callback(window, on_event, NULL);
+```
+
+Callbacks run synchronously on the UI thread. `event` is a borrowed LVGL9.6
+event pointer for applications using matching native headers. Defer closing or
+reloading the owning window until after the callback returns. Returning false
+reports the unresolved name through `lvgl_pb_window_error`. Clear with a null
+callback when its application context expires. Generated C/C++ projects instead
+compile their authored bodies in `ui_events.c`/`ui_events.cpp` or link external
+functions declared by `ui_events.h`.
+
 ## Viewer and editor Debug
 
 When included, `bin/UICreatorViewer.exe` runs independently of the editor:

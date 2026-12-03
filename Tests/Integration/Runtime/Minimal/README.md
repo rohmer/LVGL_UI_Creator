@@ -23,8 +23,11 @@ cleanup and confirms a chart project remains rejected by that minimal build.
 `VerifyKeyboard.cmake` generates the `keyboard.json` profile and selects
 `LVGL_PB_ADVANCED_KEYBOARD_TEST=ON`. It links the native ESPOS widget and trie
 engine with only button/label/textarea enabled. The consumer checks real model
-suggestions, independent textarea focus, Protobuf settings, rendering, two-way
-text variable bindings, root events, feature rejection and complete lifetimes.
+suggestions, a built-in English and distinct custom French model, the language
+selector, repeated switching without changing target/cursor/text, independent
+textarea focus, Protobuf settings, rendering, two-way text variable bindings,
+root events, feature rejection and complete lifetimes.
 Pass `PROJECT_FILE` pointing to `keyboard-no-prediction.json` for the seven-source
-widget profile with all three prediction source files and default model omitted.
+widget profile with all prediction source files and default model omitted; both
+configured layouts still switch and preserve their external target.
 The LVGL keyboard, button matrix, dropdown and flex sources remain omitted.

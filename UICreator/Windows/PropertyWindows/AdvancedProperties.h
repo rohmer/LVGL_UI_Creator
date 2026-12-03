@@ -709,7 +709,7 @@ public:
         }
         for(const auto& model:BundledTries::Models())if(model.language==languageId) {
             sizes->choices.push_back({model.sizeKiB,{}});
-            sizeNames+='\n';sizeNames+=std::to_string(model.sizeKiB)+" KiB"+(model.sizeKiB==16?" (small)":" (large)");
+            sizeNames+='\n';sizeNames+=TrieLibrary::SizeLabel(model.sizeKiB);
             if(tier==model.sizeKiB && !trieId.empty())sizes->selected=static_cast<uint32_t>(sizes->choices.size()-1);
         }
         if(tier && !trieId.empty() && sizes->selected==0) {
@@ -777,7 +777,7 @@ public:
         std::string modelStatus;
         if(trieId.empty()) {
             modelStatus="Suggestions are off. Choose a bundled size or load a custom trie.";
-            if(!BundledTries::Find(languageId,16) && !BundledTries::Find(languageId,256))modelStatus+=" No bundled model is available for this language yet.";
+            if(!TrieLibrary::SmallestBundle(languageId))modelStatus+=" No bundled model is available for this language yet.";
         } else if(trieId=="builtin-en-us")modelStatus="Using the built-in English dictionary. Choose a corpus size to embed its model in this project.";
         else {
             auto decodedSize=[](const json& record,const char* name)->size_t {
@@ -879,7 +879,7 @@ public:
         {
             if (section.key() == "base" || !section.value().is_object()) continue;
             for (const auto& field : section.value().items()) {
-                if(section.key()=="advancedKeyboard" && (field.key()=="language" || field.key()=="rightToLeft" || field.key()=="trieId" || field.key()=="trieSizeKiB" || field.key()=="targetOid" || field.key()=="hideOnDefocus"))continue;
+                if(section.key()=="advancedKeyboard" && (field.key()=="language" || field.key()=="rightToLeft" || field.key()=="trieId" || field.key()=="trieSizeKiB" || field.key()=="targetOid" || field.key()=="hideOnDefocus" || field.key()=="multiLanguage" || field.key()=="languages"))continue;
                 const auto path = "/" + section.key() + "/" + field.key();
                 if (section.key() == "datePicker" && field.key() == "format") Field(window, content, path, "Date format", field.value());
                 else if (section.key() == "radioGroup" && field.key() == "selected") Field(window, content, path, "Selected option", field.value());

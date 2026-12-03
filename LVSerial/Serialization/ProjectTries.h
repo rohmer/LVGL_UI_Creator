@@ -36,6 +36,11 @@ public:
     // Empty trieId removes its predictor; builtin-en-us resolves without a blob.
     static void Attach(lv_obj_t* widget, const std::string& trieId,
         bool autocorrect = true, double threshold = 0.9);
+    // Retains every configured language's immutable model bytes while the
+    // canonical widget owns only its active prediction workspace. A runtime
+    // language choice survives unrelated setting edits/rebinding by default.
+    static void ConfigureLanguages(lv_obj_t* widget, const nlohmann::json& settings,
+        bool resetLanguage = false);
     // Used by Protobuf encoding to store catalog data as native BINARY values.
     static nlohmann::json ToWire(const nlohmann::json& tries);
     // Device exports retain only models referenced by their screen records.

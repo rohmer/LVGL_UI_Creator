@@ -40,7 +40,7 @@
     {
       "source": "Integrations/ESPOS/templates/Keyboard/README.md",
       "target": "Keyboard/README.md",
-      "sha256": "1a749452cd0483e3c9bcc63669a380756aaacd07eafd35a890a43da722ec8022"
+      "sha256": "cbd5ab7fe84f1cabfb6a9d4e6a19159ece579b23a25d51d393abc02a7a71e301"
     },
     {
       "source": "Integrations/ESPOS/templates/Keyboard/TypingViewEsp.cpp",
@@ -90,7 +90,7 @@
     {
       "source": "advanced-keyboard.lock.json",
       "target": "advanced-keyboard.lock.json",
-      "sha256": "ab28ae1db49934e43b07cca01bcc9b29008fe87f4624448e76b4059eae5f8c54"
+      "sha256": "af1c861568899928e792a83d5c73a2c2d16782ec742db26a99e212ac79840f2a"
     }
   ]
 }

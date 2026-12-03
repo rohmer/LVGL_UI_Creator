@@ -15,6 +15,7 @@
 #include "PropertyWindows/CommonProperties.h"
 #include "../Fonts/BuiltinFonts.h"
 #include "../Fonts/FontConverterWindow.h"
+#include <Serialization/InteractionActions.h>
 
 lv_theme_t* PropertyWindow::activeTheme;
 std::vector<lv_theme_t*> PropertyWindow::themes;
@@ -156,6 +157,7 @@ void PropertyWindow::createPropertyWin()
     createGlobalProps();
 #if LVGL_VERSION_MAJOR >= 9
     createObjProps();
+    createEventProps();
     BaseProperties::CreateBaseObjProps(this);
 #else
     BaseProperties::CreateBaseObjProps(this);
@@ -196,6 +198,7 @@ void PropertyWindow::SetSelectedObject(lv_obj_t* object, bool synchronizeTree, b
         if(object != simWindow->GetDrawSurface())selectedObjects.push_back(object);
     }
     selectedObject = object;
+    RefreshEventSummary();
     if(onSelectionChanged)onSelectionChanged();
     objProps->SetVisible(true);
     if (synchronizeTree) treeView->ShowSelection(selectedObjects, object);
@@ -331,6 +334,39 @@ void PropertyWindow::createObjProps()
     objProps->UpdateHeight(0);
 #endif
     cwm->AddWindow(objProps);
+}
+
+void PropertyWindow::createEventProps()
+{
+#if LVGL_VERSION_MAJOR >= 9
+    eventsProps=new CollapsableWindow(propertyWin,"Events",false,10,0,375,0);
+    auto* content=lv_cont_create(eventsProps->GetWindow(),nullptr);
+    lv_obj_set_size(content,LV_PCT(100),LV_SIZE_CONTENT);lv_obj_set_flex_flow(content,LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(content,8,0);lv_obj_set_style_bg_opa(content,LV_OPA_TRANSP,0);
+    eventsSummary=EditorStyle::Help(content,"Select a widget to configure its events.");
+    eventsButton=lv_button_create(content);lv_obj_set_size(eventsButton,LV_PCT(100),36);EditorStyle::Button(eventsButton);
+    auto* label=lv_label_create(eventsButton);lv_label_set_text(label,"Edit events and code...");lv_obj_center(label);
+    lv_obj_add_event_cb(eventsButton,[](lv_event_t* event){auto* properties=static_cast<PropertyWindow*>(lv_event_get_user_data(event));if(properties->editWidgetEvents)properties->editWidgetEvents();},LV_EVENT_CLICKED,this);
+    eventsProps->AddObjectToWindow(content);eventsProps->UpdateHeight(LV_SIZE_CONTENT);cwm->AddWindow(eventsProps);
+    RefreshEventSummary();
+#endif
+}
+
+void PropertyWindow::RefreshEventSummary()
+{
+#if LVGL_VERSION_MAJOR >= 9
+    if(!eventsSummary||!eventsButton)return;
+    const bool authored=selectedObject&&selectedObject!=simWindow->GetDrawSurface()&&lv_obj_is_valid(selectedObject);
+    lv_obj_set_state(eventsButton,LV_STATE_DISABLED,!authored||!editWidgetEvents);
+    if(!authored){lv_label_set_text(eventsSummary,"Select a widget to add click, value, focus and other event handlers.");return;}
+    try {
+        const auto record=Serialization::ObjectSerializer::SerializeObject(selectedObject);
+        const auto events=Serialization::InteractionActions::Normalize(record.value("base",json::object()).value("events",json::array()));
+        size_t code=0;for(const auto& event:events)if(event.value("action",std::string{})=="code")++code;
+        if(events.empty())lv_label_set_text(eventsSummary,"No event bindings. Connect this widget to your application code or add an action.");
+        else lv_label_set_text_fmt(eventsSummary,"%zu event binding%s | %zu code handler%s",events.size(),events.size()==1?"":"s",code,code==1?"":"s");
+    } catch(const std::exception& error){lv_label_set_text(eventsSummary,error.what());}
+#endif
 }
 
 void PropertyWindow::createGlobalProps()

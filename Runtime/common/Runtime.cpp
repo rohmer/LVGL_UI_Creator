@@ -200,6 +200,10 @@ struct lvgl_runtime : Serialization::AssetProvider
     size_t input_bytes = 0, navigation_target = SIZE_MAX;
     uint64_t load_us = 0, last_screen_load_us = 0, screen_loads = 0, screen_unloads = 0;
     bool lazy = false, unload_inactive = false, initialized = false;
+    bool loading = true, destroying = false, destroy_pending = false, destroy_scheduled = false;
+    unsigned construction_depth = 0, callback_depth = 0;
+    lvgl_runtime_event_callback_t event_callback = nullptr;
+    void* event_user_data = nullptr;
     std::string error;
     bool updating = false;
     const void *Resolve(const json &asset) override;
@@ -223,6 +227,39 @@ struct lvgl_runtime : Serialization::AssetProvider
 };
 namespace
 {
+void DeferredDestroy(void* data);
+bool ScheduleDestroy(lvgl_runtime* runtime)
+{
+    if(runtime->destroy_scheduled)return true;
+#if LVGL_VERSION_MAJOR >= 9
+    runtime->destroy_scheduled=lv_async_call(DeferredDestroy,runtime)==LV_RESULT_OK;
+#else
+    runtime->destroy_scheduled=lv_async_call(DeferredDestroy,runtime)==LV_RES_OK;
+#endif
+    if(!runtime->destroy_scheduled) {
+        try {runtime->error="Cannot schedule runtime destruction; retry after the event callback";}catch(...){}
+    }
+    return runtime->destroy_scheduled;
+}
+void DeferredDestroy(void* data)
+{
+    auto* runtime=static_cast<lvgl_runtime*>(data);runtime->destroy_scheduled=false;
+    // A host may pump LVGL reentrantly inside its callback. Requeue only when
+    // the outermost callback unwinds, rather than creating zero-period async
+    // timers repeatedly in the same still-active timer-handler pass.
+    if(runtime->callback_depth)return;
+    delete runtime;
+}
+struct ConstructionScope {
+    lvgl_runtime& runtime;
+    explicit ConstructionScope(lvgl_runtime& value):runtime(value){++runtime.construction_depth;}
+    ~ConstructionScope(){--runtime.construction_depth;}
+};
+struct CallbackScope {
+    lvgl_runtime& runtime;
+    explicit CallbackScope(lvgl_runtime& value):runtime(value){++runtime.callback_depth;}
+    ~CallbackScope(){--runtime.callback_depth;if(!runtime.callback_depth&&runtime.destroy_pending&&!runtime.destroy_scheduled)ScheduleDestroy(&runtime);}
+};
 struct VariableBindingState
 {
     Variable* variable = nullptr;
@@ -698,7 +735,7 @@ void InstallInteractions(lvgl_runtime& runtime,size_t screen)
 {
     auto& state=*runtime.screens.at(screen);
     Serialization::InteractionActions::Hooks hooks;
-    hooks.enabled=[owner=&runtime]{return !owner->updating;};
+    hooks.enabled=[owner=&runtime]{return !owner->updating&&!owner->loading&&!owner->construction_depth&&!owner->destroying&&!owner->destroy_pending;};
     hooks.object=[owner=&runtime](size_t si,int oid)->lv_obj_t* {
         if(!lvgl_runtime_ensure_screen(owner,si))return nullptr;
         return lvgl_runtime_object(owner,si,oid);
@@ -720,6 +757,14 @@ void InstallInteractions(lvgl_runtime& runtime,size_t screen)
         throw std::invalid_argument("Action references a missing variable: "+name);
     };
     hooks.error=[owner=&runtime](const std::string& message){owner->error=message;};
+    hooks.callback=[owner=&runtime](const std::string& handler,lv_event_t* event,size_t screen,int oid) {
+        owner->error.clear();
+        const auto callback=owner->event_callback;
+        if(!callback)return false;
+        void* data=owner->event_user_data;
+        CallbackScope call(*owner);
+        return callback(owner,handler.c_str(),screen,oid,event,data);
+    };
     state.interactions=std::make_unique<Serialization::InteractionActions::Context>(std::move(hooks));
     for(const auto& widget:state.definition.at("obj")) {
         const int oid=widget.at("oid");auto found=state.objects.find(oid);
@@ -759,6 +804,7 @@ void EnsureScreen(lvgl_runtime& runtime,size_t screen)
     auto& state=*runtime.screens[screen];if(state.object)return;
     if(state.loaded_once&&!state.managed_unload)throw std::invalid_argument("This runtime screen was deleted externally");
     const uint64_t started=Microseconds();
+    ConstructionScope construction(runtime);
     DisplayScope displayScope(runtime.display);GroupScope groupScope(runtime.input_group);
     CancelLegacyScreenTransition(runtime.display);
     auto* previous=lv_screen_active();
@@ -906,7 +952,7 @@ void UnloadScreen(lvgl_runtime& runtime,size_t screen)
     }
     state.definition["obj"]=std::move(records);
     state.definition["canvas"]=Serialization::Screen::ToJSON(state.object,state.width,state.height);
-    state.managed_unload=true;lv_obj_delete(state.object);state.interactions.reset();state.objects.clear();state.focus.clear();state.pending_unload=false;
+    state.managed_unload=true;state.interactions.reset();lv_obj_delete(state.object);state.objects.clear();state.focus.clear();state.pending_unload=false;
     for(auto& animation:runtime.animations)if(!animation->object&&animation->timer){lv_timer_delete(animation->timer);animation->timer=nullptr;}
     runtime.animations.erase(std::remove_if(runtime.animations.begin(),runtime.animations.end(),[](const std::unique_ptr<Animation>& item){return !item->object;}),runtime.animations.end());
     ++runtime.screen_unloads;
@@ -1071,6 +1117,10 @@ const void *lvgl_runtime::Resolve(const json &asset)
 }
 lvgl_runtime::~lvgl_runtime()
 {
+    destroying=true;initialized=false;
+    event_callback=nullptr;event_user_data=nullptr;
+    if(destroy_scheduled){lv_async_call_cancel(DeferredDestroy,this);destroy_scheduled=false;}
+    for(auto& screen:screens)screen->interactions.reset();
     if(unload_timer)lv_timer_delete(unload_timer);
     for (auto &a : animations)
         if (a->timer)
@@ -1204,8 +1254,12 @@ extern "C"
                 runtime->screens.push_back(std::make_unique<Screen>());auto& state=*runtime->screens.back();
                 int next=0;for(auto& widget:screen["obj"]) {
                     widget["oid"]=widget.value("oid",next++);
-                    const auto events=widget.value("base",json::object()).value("events",json::array());
-                    Serialization::InteractionActions::Normalize(events);
+                    auto events=Serialization::InteractionActions::Normalize(widget.value("base",json::object()).value("events",json::array()));
+                    // Native callback resolution needs only the handler name.
+                    // Function bodies remain in editable projects and codecs,
+                    // but private runtime/lazy snapshots should not retain them.
+                    for(auto& action:events)if(action.at("action")=="code")action.erase("code");
+                    if(!events.empty())widget["base"]["events"]=std::move(events);
                 }
                 auto canvas=screen.value("canvas",screen.value("screen",json::object()));
                 const auto dimensions=Serialization::Screen::Normalize(canvas);
@@ -1248,6 +1302,7 @@ extern "C"
             if(!options||options->load_initial_screen){lv_screen_load(runtime->screens[initial]->object);ActivateFocus(*runtime,initial);}
             else {if(runtime->previous)lv_screen_load(runtime->previous);ActivateFocus(*runtime,SIZE_MAX);}
             runtime->load_us=Microseconds()-started;
+            runtime->loading=false;
             *output = runtime.release();
             Error(error, error_size, "");
             return true;
@@ -1316,7 +1371,17 @@ extern "C"
     }
     void lvgl_runtime_destroy(lvgl_runtime_t *runtime)
     {
+        if(!runtime||runtime->destroying)return;
+        if(runtime->callback_depth){runtime->destroy_pending=true;ScheduleDestroy(runtime);return;}
+        if(runtime->destroy_scheduled){lv_async_call_cancel(DeferredDestroy,runtime);runtime->destroy_scheduled=false;}
         delete runtime;
+    }
+    bool lvgl_runtime_set_event_callback(lvgl_runtime_t* runtime,lvgl_runtime_event_callback_t callback,void* user_data)
+    {
+        if(!runtime||runtime->destroying||runtime->destroy_pending)return false;
+        runtime->event_callback=callback;runtime->event_user_data=callback?user_data:nullptr;
+        runtime->error.clear();
+        return true;
     }
     const char *lvgl_runtime_backend(void)
     {

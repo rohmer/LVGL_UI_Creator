@@ -67,6 +67,17 @@ the input mapping must remain alive. Predictor inference uses a per-keyboard
 workspace and shared immutable trie bytes. External text fields keep their
 own content and configuration when focus switches the Advanced Keyboard.
 
+Authored widget event code resolves to compiled application handlers. For the
+SDL backend, register `lvgl_pb_window_set_event_callback`; the board equivalent
+is `lvgl_pb_board_set_event_callback`. Both accept registration before loading,
+retain it across reloads, and pass the handler name, saved screen/object IDs and
+a borrowed native event. Return false for an unresolved name, reported by the
+normal error getter. Keep callback context alive and defer owner reload or
+destruction until after the callback returns. Applications owning their LVGL
+display can use `lvgl_runtime_set_event_callback` directly. Protobuf/XML input
+stores authoring data; native source bodies execute in compiled exports or host
+implementations, and are not interpreted by the display library.
+
 An example GNU/Linux ARM64 cross-toolchain is supplied:
 
 ```sh

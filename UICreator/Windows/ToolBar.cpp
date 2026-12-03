@@ -394,7 +394,8 @@ void ToolBar::removeVarCallback(lv_obj_t* obj, EditorEventCode event)
     if (toolbar->selectedVariable < 0) return;
     toolbar->CommitVariableTargets();
     const auto name = toolbar->variables[toolbar->selectedVariable]["var"].value("name", std::string{});
-    if (toolbar->variableRenamed) toolbar->variableRenamed(name, "");
+    try {if (toolbar->variableRenamed) toolbar->variableRenamed(name, "");}
+    catch(const std::exception& error){toolbar->VariableMessage(error.what(),true);return;}
     toolbar->variables.erase(toolbar->variables.begin() + toolbar->selectedVariable);
     toolbar->TrackVariableTargets();
     toolbar->SelectVariable(toolbar->variables.empty() ? -1 : 0);
@@ -465,8 +466,8 @@ void ToolBar::updateVariable(lv_obj_t* obj, EditorEventCode event)
         Serialization::LVVariable::NormalizeList(all);
         const auto oldName = record.value("name", std::string{});
         const auto newName = candidate.value("name", std::string{});
-        record = std::move(candidate);
         if (oldName != newName && toolbar->variableRenamed) toolbar->variableRenamed(oldName, newName);
+        record = std::move(candidate);
         lv_obj_set_style_border_color(obj, lv_color_hex(EditorStyle::Border), 0);
         if (type != previousType) {
             toolbar->loadingVariable = true;

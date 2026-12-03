@@ -22,7 +22,13 @@
         "targetOid": 8,
         "autoFocus": true,
         "hideOnDefocus": true,
+        "language": "en-US",
         "trieId": "",
+        "multiLanguage": true,
+        "languages": [
+          {"language": "en-US", "trieId": ""},
+          {"language": "fr-FR", "trieId": ""}
+        ],
         "autocorrect": true,
         "spellcheck": true,
         "autocorrectThreshold": 0.9,

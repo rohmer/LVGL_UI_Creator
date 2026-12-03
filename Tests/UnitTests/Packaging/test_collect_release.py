@@ -48,7 +48,7 @@ class CollectorTests(unittest.TestCase):
     def checksum(path):
         Path(str(path) + ".sha256").write_text(hashlib.sha256(path.read_bytes()).hexdigest() + "  " + path.name + "\n", encoding="ascii")
 
-    def corpus_installer(self, version="0.9.6.2", architecture="x64"):
+    def corpus_installer(self, version="1.0.0", architecture="x64"):
         path = self.work / "corpus" / f"CorpusWorkbench-{version}-windows-{architecture}-setup.exe"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(self.windows_fixture(path.name))
@@ -58,7 +58,7 @@ class CollectorTests(unittest.TestCase):
             runtimeIdentifier="win-" + architecture, sourceRevision="a" * 40, sourceDirty=False)))
         return path
 
-    def installer(self, platform, architecture, version="0.9.6.2"):
+    def installer(self, platform, architecture, version="1.0.0"):
         folder = self.windows if platform == "Windows" else self.linux
         name = (f"LVGL-UI-Creator-{version}-windows-{architecture}-setup.exe" if platform == "Windows" else
                 f"LVGL-UI-Creator-{version}-Linux-{architecture}.deb")
@@ -79,11 +79,11 @@ class CollectorTests(unittest.TestCase):
         return path
 
     def macos_installer(self, architecture="arm64"):
-        path = self.macos / architecture / f"LVGL-UI-Creator-0.9.6.2-macOS-{architecture}.pkg"
+        path = self.macos / architecture / f"LVGL-UI-Creator-1.0.0-macOS-{architecture}.pkg"
         path.parent.mkdir(parents=True)
         path.write_bytes(b"xar!" + path.name.encode("ascii"))
         self.checksum(path)
-        report = dict(schema=1, status="passed", release="0.9.6.2", architecture=architecture,
+        report = dict(schema=1, status="passed", release="1.0.0", architecture=architecture,
                       sourceCommit="b" * 40, generator="CPack productbuild", file=path.name,
                       bytes=path.stat().st_size, sha256=collector.sha256(path), checks=[dict(exitCode=0)],
                       installer=dict(payloadVerified=True, installed=True, sourceCommit="b" * 40,
@@ -107,7 +107,7 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual({item.name for item in self.output.iterdir()}, {source.name, self.corpus.name})
         self.assertEqual((self.output / source.name).read_bytes(), source.read_bytes())
         manifest = json.loads((self.metadata / "release.json").read_text())
-        self.assertEqual(manifest["version"], "0.9.6.2")
+        self.assertEqual(manifest["version"], "1.0.0")
         self.assertEqual(manifest["defaultWindowsArchitecture"], "x64")
         self.assertEqual([entry["file"] for entry in manifest["packages"]], [source.name, self.corpus.name])
         self.assertEqual({item.name for item in self.metadata.iterdir()}, {"release.json", source.name + ".sha256", source.name + ".manifest.json", self.corpus.name + ".sha256", self.corpus.name + ".manifest.json"})
@@ -257,11 +257,11 @@ class CollectorTests(unittest.TestCase):
     def test_product_display_and_windows_resources_share_release_version(self):
         cmake = (ROOT / "CMakeLists.txt").read_text()
         version = re.search(r"project\(LVGL_UI_Creator VERSION ([0-9.]+)", cmake).group(1)
-        self.assertEqual(version, "0.9.6.2")
+        self.assertEqual(version, "1.0.0")
         self.assertIn('Version = "' + version + '"', (ROOT / "UICreator/Utils/ProductInfo.h").read_text())
         for name in ("UICreator.rc", "UICreatorViewer.rc"):
             resource = (ROOT / "Packaging" / name).read_text()
-            self.assertIn("FILEVERSION " + version.replace(".", ","), resource)
+            self.assertIn("FILEVERSION " + ",".join((version.split(".") + ["0"] * 4)[:4]), resource)
             self.assertIn('VALUE "ProductVersion", "' + version + '\\0"', resource)
 
     def test_corpus_installer_is_mandatory_and_must_match_release_version(self):

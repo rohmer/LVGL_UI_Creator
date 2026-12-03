@@ -18,7 +18,41 @@
         ]}, "button": {}},
         {"oid": 9, "par": -1, "base": {"coords": {"x": 10, "y": 70, "width": 140, "height": 48}}, "textarea": {"text": ""}},
         {"oid": 10, "par": -1, "base": {"coords": {"x": 170, "y": 70, "width": 100, "height": 48}}, "text": "Before"},
-        {"oid": 11, "par": -1, "base": {"coords": {"x": 10, "y": 130, "width": 140, "height": 48}, "events": [{"event": "ready", "action": "navigate", "screen": 1}]}, "button": {}}
+        {"oid": 11, "par": -1, "base": {"coords": {"x": 10, "y": 130, "width": 140, "height": 48}, "events": [{"event": "ready", "action": "navigate", "screen": 1}]}, "button": {}},
+        {"oid": 30, "par": -1, "base": {"events": [
+          {"event": "pressed", "action": "code", "handler": "on_shared_pressed", "language": "cpp"},
+          {"event": "clicked", "action": "code", "handler": "on_inline_c", "code": "ui_set_v_caption(\"Native C\");", "language": "c"},
+          {"event": "long_pressed", "action": "code", "handler": "on_inline_cpp", "code": "ui_set_v_count(ui_variables.v_count + static_cast<int64_t>(7));", "language": "cpp"},
+          {"event": "ready", "action": "code", "handler": "on_disabled_native", "code": "This disabled callback deliberately is not valid C++.", "language": "cpp", "enabled": false}
+        ]}, "button": {}},
+        {"oid": 31, "par": -1, "base": {"events": [
+          {"event": "pressed", "action": "code", "handler": "on_shared_pressed"}
+        ]}, "button": {}},
+        {"oid": 32, "par": -1, "base": {"events": [
+          {"event": "value_changed", "action": "code", "handler": "on_inline_cpp", "code": "ui_set_v_count(ui_variables.v_count + static_cast<int64_t>(7));", "language": "cpp"}
+        ]}, "slider": {"min": 0, "max": 10, "value": 0}},
+        {"oid": 33, "par": -1, "base": {"events": [
+          {"event": "clicked", "action": "code", "handler": "on_delete_source", "code": "lv_obj_delete((lv_obj_t *)lv_event_get_current_target(event));"},
+          {"event": "clicked", "action": "set_variable", "variable": "caption", "value": "Unreachable after deletion"},
+          {"event": "delete", "action": "code", "handler": "on_live_delete", "language": "cpp"},
+          {"event": "delete", "action": "code", "handler": "on_deleted_caption", "code": "ui_set_v_caption(\"Deleted live source\");"}
+        ]}, "button": {}},
+        {"oid": 34, "par": -1, "base": {"events": [
+          {"event": "clicked", "action": "code", "handler": "on_rebuild_ui", "code": "ui_deinit();\nif (!ui_init()) return;"},
+          {"event": "clicked", "action": "set_variable", "variable": "caption", "value": "Unreachable after rebuilding"}
+        ]}, "button": {}},
+        {"oid": 35, "par": -1, "base": {"events": [
+          {"event": "child_created", "action": "code", "handler": "on_child_created", "language": "cpp"}
+        ]}},
+        {"oid": 36, "par": -1, "base": {"events": [
+          {"event": "ready", "action": "code", "handler": "on_custom_ready", "language": "cpp"},
+          {"event": "ready", "action": "hide", "targetOid": -1},
+          {"event": "value_changed", "action": "code", "handler": "on_custom_changed", "language": "cpp"}
+        ]}, "textBox": {"numeric": false, "text": "custom", "showButtons": false}},
+        {"oid": 37, "par": -1, "base": {"events": [
+          {"event": "ready", "action": "code", "handler": "on_delete_custom_entry", "code": "lv_obj_delete((lv_obj_t *)lv_event_get_current_target(event));"},
+          {"event": "ready", "action": "set_variable", "variable": "caption", "value": "Unreachable after entry deletion"}
+        ]}, "textBox": {"numeric": false, "text": "disposable", "showButtons": false}}
       ]
     },
     {

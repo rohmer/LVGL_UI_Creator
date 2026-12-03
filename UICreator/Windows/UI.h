@@ -60,6 +60,7 @@ public:
     ToolBar* GetToolBar() const { return toolBar; }
     lvgl_runtime_t* RunRuntime() const { return runPreview.Runtime(); }
     lv_obj_t* RunImage() const { return runPreview.Image(); }
+    std::vector<std::string> RunEventTrace() const { return runPreview.EventTrace(); }
     bool HandleShortcut(int key, bool control, bool shift = false, bool alt = false);
     void MenuAction(const std::string& action);
     bool Dirty() const;

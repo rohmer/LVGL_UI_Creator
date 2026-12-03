@@ -1,7 +1,7 @@
 # Advanced Keyboard
 
 Select **Project** above the screen list, then check **Enable Advanced Keyboard**
-in **Properties → Object**. Configure its language, trie and appearance in the
+in **Properties → Object**. Configure its default language, trie and appearance in the
 same section. These settings apply to every screen in the project. Disabling
 the keyboard keeps those choices for the next time it is enabled.
 
@@ -25,19 +25,30 @@ convert letters and lock the keyboard's letter case, and **Numeric** accepts
 decimal and delete; Enter and X remain available to close it. Pasted text and
 physical keyboard input follow the same restrictions. The keyboard switches
 mode automatically when you select a different text field. Existing character
-and length limits still apply.
+and length limits still apply. Numeric mode hides the language key; selecting
+a text field restores it when multiple languages are enabled.
 
 Select **Project** above the screens to configure Advanced Keyboard:
 
 - The keyboard automatically follows the focused text area/Text box on each
   screen. No widget needs to be added or individually linked.
-- **Language:** choose English (US), Spanish, French, German, Italian,
+- **Support multiple languages:** enable this option, then check each language
+  users should be able to select. Each enabled language has its own **Trie size**,
+  **Prediction trie**, **Load trie...** button and right-to-left setting. Select
+  **Default language** to choose which profile opens first. The keyboard shows
+  a square **language (globe)** key beside the space bar when at least two languages are enabled; tapping it lists
+  only those languages. A selection switches both the keys and prediction trie,
+  keeps the current text box, text and cursor, and can be repeated any number of
+  times. A single enabled language has no language key. Disabling this option
+  keeps the profile choices in the editable project but exports only the default
+  profile. Runtime selections do not rewrite the saved default.
+- **Language / Default language:** choose English (US), Spanish, French, German, Italian,
   Portuguese, Mandarin Chinese (Pinyin), Arabic, Hindi, Bengali, Indonesian,
   Urdu, Russian or Greek. The keys use that language's layout and letters.
   This setting is saved per keyboard and preserved in C exports.
-- **Trie size:** select a 16 KiB or 256 KiB corpus model for the chosen language.
-  The bundled library contains both sizes for English, Spanish, French, German,
-  Greek, Arabic, Hindi and Mandarin Chinese. A newly enabled project starts with
+- **Trie size:** select an available 16 KiB, 64 KiB, 256 KiB or 4 MiB corpus model
+  for the chosen language. The bundled catalog includes English, Spanish, French,
+  German, Portuguese, Greek, Arabic, Hindi and Mandarin Chinese. A newly enabled project starts with
   the built-in English dictionary; choose a size to embed a corpus model.
   Changing language keeps the selected size where available. The inspector
   reports actual model and index sizes; size labels describe the corpus tier,
@@ -68,21 +79,28 @@ Select **Project** above the screens to configure Advanced Keyboard:
 - **Keyboard height:** leave this blank for an automatic height based on the
   screen, or enter a height in pixels. The runtime keeps it within the screen.
 
-The sixteen corpus files supplied from `D:\Corpus` are included as editor
-resources. Selecting a language and size imports that model and generates its
+The bundled corpus models are included as editor resources. Selecting a
+language and size imports that model and generates its
 index once; both are embedded and deduplicated in the project. Saving, moving
 or creating a firmware project does not require the original corpus folder.
-Created Protobuf projects and generated C include only referenced models;
+Created Protobuf projects and generated C include only models referenced by
+the default profile or the enabled language list;
 the editable project's model library keeps the imported choices.
 
 The other keyboard languages currently have no supplied corpus model. Their
 inspector says so and offers **Load trie…**. Changing to one of these languages
 clears a previously selected corpus bundle rather than using another language's
-vocabulary. Changing the layout preserves an explicitly loaded custom trie.
+vocabulary. In single-language mode, changing the layout preserves an explicitly
+loaded custom trie. Adding another enabled language starts with its matching
+bundled dictionary when available, rather than inheriting a different language's
+custom vocabulary.
 See [the bundled model catalog](KeyboardModels/README.md) for original filename
 aliases, byte counts and checksums.
 The key labels use the bundled language font. The target field keeps its own
 font; choose one containing the language's glyphs to display accented text.
+The screen's **Screen Memory** estimate includes the largest enabled keyboard
+layout and the unique fonts needed by every enabled language. It excludes
+prediction models and engine workspace, as described in the estimate's tooltip.
 
 Mandarin uses Pinyin composition and paged Chinese character candidates.
 Type a syllable, choose a candidate, or use Space to accept the first visible
@@ -132,7 +150,10 @@ owned assets after the input buffer is released. Each keyboard owns its
 inference workspace. Inference performs no heap allocations.
 
 Native applications can attach fields using `lv_advanced_keyboard_bind_textarea`
-and select models using `lv_advanced_keyboard_set_predictor`. The predictor API
+and select models using `lv_advanced_keyboard_set_predictor`. Use
+`lv_advanced_keyboard_set_language_profiles` to configure a selectable language
+list with borrowed immutable model/index arrays. The keyboard copies the small
+profile descriptors and keeps a predictor only for the active language. The predictor API
 supports borrowed NGTR/NGIX ranges and a bundled English factory. Keep borrowed
 bytes alive while attached and make LVGL calls on the UI thread. Source
 provenance, the model notes and font license accompany the implementation.

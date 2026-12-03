@@ -46,6 +46,8 @@ public:
     std::function<void(const json&)> applyProjectKeyboardSettings;
     void SetSelection(const std::vector<lv_obj_t*>& objects);
     std::function<void()> onSelectionChanged;
+    std::function<void()> editWidgetEvents;
+    void RefreshEventSummary();
     const std::vector<lv_obj_t*>& SelectedObjects() const { return selectedObjects; }
     std::vector<lv_obj_t*> SelectionRoots() const;
     void AddStyle(json styleJson);
@@ -171,6 +173,8 @@ private:
     bool globalExpanded;
     CollapsableWindow *globalProps, *baseObjProps, *treeWin, *objProps;
     CollapsableWindow* commonProps = nullptr;
+    CollapsableWindow* eventsProps = nullptr;
+    lv_obj_t *eventsSummary = nullptr, *eventsButton = nullptr;
     CollapsableWindowManager* cwm;
     TreeView* treeView;
     static lv_theme_t* activeTheme;
@@ -189,6 +193,7 @@ private:
     void createPropertyWin();
     void createGlobalProps();
     void createObjProps();
+    void createEventProps();
     void createTreeView();
     void updateCommonProperties();
     void initStyles();

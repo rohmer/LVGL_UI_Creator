@@ -3,6 +3,7 @@
 #include "ProjectAssets.h"
 #include "CRuntime.h"
 #include "../LVSerial/Serialization/InteractionActions.h"
+#include "../LVSerial/Serialization/InteractionEvents.h"
 #include "../LVSerial/Serialization/ProjectDesign.h"
 #include "Targets/Target.h"
 #include <Targets/CompatSource.h>
@@ -96,6 +97,8 @@ struct Generator {
     std::map<std::pair<size_t,int>,json> variableWidgetRecords;
     struct ActionVariable { std::string field; Serialization::VariableData definition; };
     std::map<std::string, ActionVariable> actionVariables;
+    struct NativeHandler { std::string code, language; };
+    std::map<std::string, NativeHandler> nativeHandlers;
     json manifest={{"lvglVersion","9.6.0"},{"screens",json::array()},{"objects",json::array()},{"variables",json::array()},{"images",json::array()}};
     size_t serial=0,screenCount=0;
     bool usesAdvancedKeyboard=false;
@@ -467,8 +470,11 @@ std::string Generator::object(const json& r,const std::string& parent,const std:
         usesAdvancedKeyboard=true;
         requirements.insert("BUTTON");requirements.insert("LABEL");requirements.insert("TEXTAREA");
         const auto settings=Serialization::AdvancedKeyboard::Normalize(d);
-        const auto keyboardLanguage=settings.at("language").get<std::string>();keyboardLanguages.insert(keyboardLanguage);
-        if(settings.at("rightToLeft").get<bool>() || keyboardLanguage=="ar-SA" || keyboardLanguage=="ur-PK")requirements.insert("BIDI");
+        const auto languageProfiles=Serialization::AdvancedKeyboardLanguageProfiles(settings);
+        for(const auto& profile:languageProfiles) {
+            const auto language=profile.at("language").get<std::string>();keyboardLanguages.insert(language);
+            if(profile.at("rightToLeft").get<bool>() || language=="ar-SA" || language=="ur-PK")requirements.insert("BIDI");
+        }
         line("if (!"+o+") { ui_deinit(); return false; }");
         base(o,section(r,"base"));
         line("if (!lv_advanced_keyboard_set_language("+o+", "+quote(settings.at("language").get<std::string>())+")) { ui_deinit(); return false; }");
@@ -481,17 +487,39 @@ std::string Generator::object(const json& r,const std::string& parent,const std:
         for(const auto* tone:{"Background","Foreground"})
             call(std::string("lv_advanced_keyboard_set_key_")+(std::string(tone)=="Background"?"background":"foreground"),o,
                 "lv_color_hex("+std::to_string(settings.at(std::string("key")+tone).get<uint32_t>())+")");
-        const auto trieId=settings.value("trieId",std::string("builtin-en-us"));
-        if(trieId.empty())call("lv_advanced_keyboard_set_predictor",o,"NULL");
+        if(settings.at("multiLanguage").get<bool>()) {
+            const auto profiles=unique("keyboard_languages");
+            globals<<"static const lv_advanced_keyboard_language_profile_t "<<profiles<<"[] = {\n";
+            for(const auto& profile:languageProfiles) {
+                const auto id=profile.at("trieId").get<std::string>();
+                const auto found=trieAssets.find(id);
+                if(!id.empty())usesPrediction=true;
+                if(!id.empty() && id!="builtin-en-us" && found==trieAssets.end())throw std::runtime_error("Unknown prediction trie: "+id);
+                globals<<"    {"<<quote(profile.at("language").get<std::string>())<<", ";
+                if(found!=trieAssets.end()) {
+                    const auto& trie=found->second;
+                    globals<<trie.data<<", "<<trie.dataSize<<", "<<trie.index<<", "<<trie.indexSize;
+                }
+                else globals<<"NULL, 0, NULL, 0";
+                globals<<", "<<(id=="builtin-en-us"?"true":"false")<<", "<<(profile.at("rightToLeft").get<bool>()?"true":"false")<<"},\n";
+            }
+            globals<<"};\n";
+            line("if (!lv_advanced_keyboard_set_language_profiles("+o+", "+profiles+", "+std::to_string(languageProfiles.size())+", "+
+                quote(settings.at("language").get<std::string>())+")) { ui_deinit(); return false; }");
+        }
         else {
-            usesPrediction=true;
-            if(trieId!="builtin-en-us") {
-                const auto found=trieAssets.find(trieId);if(found==trieAssets.end())throw std::runtime_error("Unknown prediction trie: "+trieId);
-                const auto predictor=unique("predictor");globals<<"static lv_advanced_keyboard_predictor_t *"<<predictor<<";\n";
-                const auto& trie=found->second;
-                line(predictor+" = lv_advanced_keyboard_predictor_create_borrowed("+trie.data+", "+std::to_string(trie.dataSize)+", "+trie.index+", "+std::to_string(trie.indexSize)+");");
-                line("if (!"+predictor+") { ui_deinit(); return false; }");call("lv_advanced_keyboard_set_predictor",o,predictor);
-                keyboardFree<<"    lv_advanced_keyboard_predictor_destroy("<<predictor<<"); "<<predictor<<"=NULL;\n";
+            const auto trieId=settings.at("trieId").get<std::string>();
+            if(trieId.empty())call("lv_advanced_keyboard_set_predictor",o,"NULL");
+            else {
+                usesPrediction=true;
+                if(trieId!="builtin-en-us") {
+                    const auto found=trieAssets.find(trieId);if(found==trieAssets.end())throw std::runtime_error("Unknown prediction trie: "+trieId);
+                    const auto predictor=unique("predictor");globals<<"static lv_advanced_keyboard_predictor_t *"<<predictor<<";\n";
+                    const auto& trie=found->second;
+                    line(predictor+" = lv_advanced_keyboard_predictor_create_borrowed("+trie.data+", "+std::to_string(trie.dataSize)+", "+trie.index+", "+std::to_string(trie.indexSize)+");");
+                    line("if (!"+predictor+") { ui_deinit(); return false; }");call("lv_advanced_keyboard_set_predictor",o,predictor);
+                    keyboardFree<<"    lv_advanced_keyboard_predictor_destroy("<<predictor<<"); "<<predictor<<"=NULL;\n";
+                }
             }
         }
         keyboards.push_back({o,authoringScreen,settings});
@@ -787,6 +815,7 @@ void Generator::custom(const std::string& o,const std::string& t,const json& d) 
         call("lv_obj_set_flex_grow",entry,"1");call("lv_obj_set_height",entry,"36");
         call("lv_obj_set_disabled",entry,d.value("readOnly",false)?"true":"false");
         line(state+".root = "+o+"; "+state+".entry = "+entry+";");line("ui_track_object("+o+", &"+state+".root);");
+        line("ui_track_object("+entry+", &"+state+".entry);");
         line(state+".minimum = "+std::to_string(minimum)+"; "+state+".maximum = "+std::to_string(maximum)+"; "+state+".step = "+std::to_string(step)+";");
         line(state+".value = "+std::to_string(value)+"; "+state+".numeric = "+(d.value("numeric",true)?"true":"false")+"; "+state+".read_only = "+(d.value("readOnly",false)?"true":"false")+";");
         line("ui_textbox_read_value(&"+state+");");
@@ -1208,11 +1237,43 @@ void Generator::interactions(const json& project) {
     };
     for(size_t si=0;si<documents.size();++si) {int next=0;for(const auto& record:documents[si].value("obj",json::array())) {
         const int oid=record.value("oid",next++);
-        const auto actions=Serialization::InteractionActions::Normalize(record.value("base",json::object()).value("events",json::array()));
+        const auto authored=Serialization::InteractionActions::Normalize(record.value("base",json::object()).value("events",json::array()));
+        if(authored.empty())continue;
+        manifest["interactions"].push_back({{"screen",si},{"oid",oid},{"actions",authored}});
+        auto actions=json::array();std::set<std::string> eventNames;
+        for(const auto& action:authored)if(action.value("enabled",true)) {
+            const auto name=action.at("event").get<std::string>();
+            if(!Serialization::InteractionEvents::Supports(name,std::stoi(target.substr(0,1)),std::stoi(target.substr(2))))
+                throw std::runtime_error("Event '"+name+"' is not available for LVGL "+target);
+            eventNames.insert(name);actions.push_back(action);
+            if(action.at("action")!="code")continue;
+            const auto handler=action.at("handler").get<std::string>();
+            if(handler=="main" || handler.rfind("ui_",0)==0 || handler.rfind("lv_",0)==0)
+                throw std::runtime_error("Callback name '"+handler+"' is reserved; use an application callback name such as on_button_clicked");
+            const NativeHandler implementation{action.value("code",std::string{}),action.value("language",std::string("c"))};
+            auto found=nativeHandlers.find(handler);
+            if(found==nativeHandlers.end())nativeHandlers.emplace(handler,implementation);
+            else if(!implementation.code.empty()) {
+                if(!found->second.code.empty() && (found->second.code!=implementation.code || found->second.language!=implementation.language))
+                    throw std::runtime_error("Callback '"+handler+"' has conflicting implementations; define it once or use a different name");
+                found->second=implementation;
+            }
+        }
         if(actions.empty())continue;
         if(!any){globals<<"static bool ui_executing_actions;\nstatic const char *ui_action_error;\n";header<<"const char *ui_last_action_error(void);\n";actionCode<<"const char *ui_last_action_error(void) { return ui_action_error ? ui_action_error : \"\"; }\n";any=true;}
         const auto source=handles.at({si,oid});const auto callback=unique("action");
-        actionCode<<"static void "<<callback<<"(lv_event_t *event) {\n    lv_event_code_t code=lv_event_get_code(event);\n    if (ui_syncing_vars || ui_executing_actions || lv_event_get_target(event)!=lv_event_get_current_target(event)) return;\n    if (code!=LV_EVENT_CLICKED && code!=LV_EVENT_VALUE_CHANGED && code!=LV_EVENT_READY) return;\n    ui_executing_actions=true; ui_action_error=NULL;\n    do {\n";
+        std::string childEvents;
+        for(const auto& event:eventNames)if(event=="child_changed"||event=="child_created"||event=="child_deleted") {
+            if(!childEvents.empty())childEvents+=" || ";
+            childEvents+="code=="+std::string(Serialization::InteractionEvents::Constant(event));
+        }
+        actionCode<<"static void "<<callback<<"(lv_event_t *event) {\n    lv_event_code_t code=lv_event_get_code(event);\n    bool previous_executing=ui_executing_actions;\n";
+        actionCode<<"    lv_obj_t *source="<<source<<";\n    uint32_t generation=ui_event_generation;\n";
+        actionCode<<"    if (!ui_ready || ui_syncing_vars || (ui_executing_actions && code!=LV_EVENT_DELETE) ||\n        (lv_event_get_target(event)!=lv_event_get_current_target(event)";
+        if(!childEvents.empty())actionCode<<" && !("<<childEvents<<")";
+        actionCode<<")) return;\n";
+        actionCode<<"    if (ui_initializing || ui_deinitializing) return;\n";
+        actionCode<<"    ui_executing_actions=true; ui_action_error=NULL;\n    do {\n";
         for(const auto& a:actions) {
             const auto event=a.at("event").get<std::string>(),action=a.at("action").get<std::string>();
             std::string condition="true";
@@ -1226,8 +1287,12 @@ void Generator::interactions(const json& project) {
                     else condition="("+current+" "+(op=="eq"?"==":op=="ne"?"!=":op=="gt"?">":"<")+" "+(value.is_boolean()?std::string(value.get<bool>()?"true":"false"):number(value))+")";
                 }
             }
-            actionCode<<"        if (code=="<<(event=="clicked"?"LV_EVENT_CLICKED":event=="value_changed"?"LV_EVENT_VALUE_CHANGED":"LV_EVENT_READY")<<" && "<<condition<<") {\n";
-            if(action=="navigate") {
+            actionCode<<"        if (code=="<<Serialization::InteractionEvents::Constant(event)<<" && "<<condition<<") {\n";
+            if(action=="code") {
+                actionCode<<"            "<<a.at("handler").get<std::string>()<<"(event);\n";
+                if(Serialization::InteractionEvents::UsesTextEntry(record,event))
+                    actionCode<<"            if (!"<<source<<"_custom.entry) break;\n";
+            } else if(action=="navigate") {
                 const auto screen=a.at("screen").get<size_t>();if(screen>=screenCount)throw std::runtime_error("Action references a missing screen");
                 actionCode<<"            if (!ui_show_screen("<<screen<<")) {ui_action_error=\"Screen unavailable\";break;}\n";
             } else if(action=="set_variable"||action=="increment_variable") {
@@ -1252,12 +1317,18 @@ void Generator::interactions(const json& project) {
                     actionCode<<"            if (!ui_interaction_validate("<<target<<", lv_textarea_get_text("<<entry<<"), "<<(a.value("required",true)?"true":"false")<<", "<<(a.contains("min")?"true":"false")<<", "<<(a.contains("min")?number(a.at("min")):"0")<<", "<<(a.contains("max")?"true":"false")<<", "<<(a.contains("max")?number(a.at("max")):"0")<<")) {ui_action_error=\"Please enter a valid value\";break;}\n";
                 }
             }
-            actionCode<<"        }\n";
+            actionCode<<"        }\n        if (!ui_ready || ui_event_generation!=generation ||\n            (code!=LV_EVENT_DELETE && "<<source<<"!=source)) break;\n";
         }
-        actionCode<<"    } while (false);\n    ui_executing_actions=false;\n}\n";
-        actionInit<<"    lv_obj_add_event_cb("<<source<<", "<<callback<<", LV_EVENT_ALL, NULL);\n";
-        manifest["interactions"].push_back({{"screen",si},{"oid",oid},{"actions",actions}});
+        actionCode<<"    } while (false);\n    ui_executing_actions=previous_executing;\n}\n";
+        if(eventNames.count("draw_task_added"))actionInit<<"    "<<(target=="9.6"?"lv_obj_set_send_draw_task_events("+source+", true)":"lv_obj_add_flag("+source+", LV_OBJ_FLAG_SEND_DRAW_TASK_EVENTS)")<<";\n";
+        if(eventNames.count("hit_test"))actionInit<<"    "<<(target=="9.6"?"lv_obj_set_adv_hittest("+source+", true)":"lv_obj_add_flag("+source+", LV_OBJ_FLAG_ADV_HITTEST)")<<";\n";
+        for(const auto& event:eventNames) {
+            actionInit<<"    lv_obj_add_event_cb("<<source<<", "<<callback<<", "<<Serialization::InteractionEvents::Constant(event)<<", NULL);\n";
+            if(Serialization::InteractionEvents::UsesTextEntry(record,event))
+                actionInit<<"    lv_obj_add_event_cb("<<source<<"_custom.entry, "<<callback<<", "<<Serialization::InteractionEvents::Constant(event)<<", NULL);\n";
+        }
     }}
+    if(any)globals<<"static bool ui_initializing, ui_deinitializing;\nstatic uint32_t ui_event_generation;\n";
     if(any)actionInit<<"    ui_executing_actions=false; ui_action_error=NULL;\n";
 }
 
@@ -1279,7 +1350,9 @@ std::map<std::string,std::string> Generator::files(const json& input) {
     std::set<std::string> requiredTries;
     auto collectTries=[&](const auto& self,const json& value)->void {
         if(value.is_object()) {
-            if(value.contains("advancedKeyboard"))requiredTries.insert(Serialization::AdvancedKeyboard::Normalize(value.at("advancedKeyboard")).at("trieId").get<std::string>());
+            if(value.contains("advancedKeyboard"))
+                for(const auto& profile:Serialization::AdvancedKeyboardLanguageProfiles(value.at("advancedKeyboard")))
+                    requiredTries.insert(profile.at("trieId").get<std::string>());
             for(const auto& field:value.items())if(field.key()!="tries")self(self,field.value());
         } else if(value.is_array())for(const auto& child:value)self(self,child);
     };
@@ -1325,6 +1398,7 @@ std::map<std::string,std::string> Generator::files(const json& input) {
     }
     std::string h="#pragma once\n#include <lvgl.h>\n#include <stdbool.h>\n#include <stdint.h>\n#include <stddef.h>\n#ifdef __cplusplus\nextern \"C\" {\n#endif\nbool ui_init(void);\nvoid ui_deinit(void);\nsize_t ui_screen_count(void);\nlv_obj_t *ui_get_screen(size_t index);\nlv_obj_t *ui_get_object(size_t screen, int32_t object_id);\nbool ui_show_screen(size_t index);\n"+header.str()+"#ifdef __cplusplus\n}\n#endif\n";
     std::ostringstream c;c<<"/* Generated by LVGL UI Creator. LVGL and your display/input drivers must be initialized first. */\n#include \"ui.h\"\n#include \"ui_assets.h\"\n#include \"ui_requirements.h\"\n#include <math.h>\n#include <float.h>\n";
+    if(!nativeHandlers.empty())c<<"#include \"ui_events.h\"\n";
     if(usesAdvancedKeyboard)c<<"#include \"advanced_keyboard/include/lv_advanced_keyboard.h\"\n#include \"advanced_keyboard/include/lv_advanced_keyboard_prediction.h\"\n";
     else if(usesInputModes)c<<"#include \"advanced_keyboard/include/lv_textarea_input_mode.h\"\n";
     if(!advancedControls.empty())c<<"#include \"ui_advanced_controls.h\"\n";
@@ -1410,20 +1484,95 @@ static void ui_cancel_legacy_screen_transition(lv_obj_t *screen)
         }
         c<<"    default: return NULL;\n    }\n}\n";
     }
-    c<<"void ui_deinit(void) {\n    size_t i; lv_obj_t *active=lv_screen_active();\n";
+    c<<"void ui_deinit(void) {\n    size_t i; lv_obj_t *active;\n";
+    if(!actionInit.str().empty())c<<"    if (ui_deinitializing) return;\n    ui_deinitializing=true;\n    ui_initializing=false;\n    ui_ready=false;\n";
+    if(!actionInit.str().empty())c<<"    ++ui_event_generation;\n";
+    c<<"    active=lv_screen_active();\n";
     if(usesTransitions)c<<"    ui_cancel_legacy_screen_transition(active);\n";
     if(usesTransitions)c<<"    /* Cancel a pending first-screen transition even before it becomes active. */\n    if (active && active==ui_previous_screen) {\n        lv_obj_t *guard=lv_obj_create(NULL);\n        if (guard) {lv_screen_load(guard);lv_screen_load(ui_previous_screen);lv_obj_delete(guard);}\n    }\n";
     c<<"    for (i=0;i<"<<screenCount<<";++i) if (ui_screens[i] && active == ui_screens[i]) { if (!ui_previous_screen) ui_previous_screen=lv_obj_create(NULL); lv_screen_load(ui_previous_screen); break; }\n    for (i=0;i<"<<screenCount<<";++i) if (ui_screens[i]) lv_obj_delete(ui_screens[i]);\n";
     if(!focusOwners.empty())c<<"    ui_focus_free();\n";
-    c<<keyboardFree.str()<<variableFree.str()<<scaleStyleFree.str()<<"    if (ui_previous_screen) {\n        lv_obj_remove_event_cb_with_user_data(ui_previous_screen, ui_forget_object, &ui_previous_screen);\n    }\n    ui_previous_screen=NULL;\n    ui_ready=false;\n    ui_syncing_vars=false;\n}\n";
-    c<<"bool ui_init(void) {\n    if (ui_ready) return true;\n    if (!lv_display_get_default()) return false;\n    ui_previous_screen=lv_screen_active(); if (ui_previous_screen) ui_track_object(ui_previous_screen, &ui_previous_screen);\n    ui_ready=true;\n";
+    c<<keyboardFree.str()<<variableFree.str()<<scaleStyleFree.str()<<"    if (ui_previous_screen) {\n        lv_obj_remove_event_cb_with_user_data(ui_previous_screen, ui_forget_object, &ui_previous_screen);\n    }\n    ui_previous_screen=NULL;\n    ui_ready=false;\n    ui_syncing_vars=false;\n";
+    if(!actionInit.str().empty())c<<"    ui_deinitializing=false;\n";
+    c<<"}\n";
+    c<<"bool ui_init(void) {\n    if (ui_ready) return true;\n    if (!lv_display_get_default()) return false;\n";
+    if(!actionInit.str().empty())c<<"    if (ui_deinitializing || ui_initializing) return false;\n    ui_initializing=true;\n";
+    if(!actionInit.str().empty())c<<"    ++ui_event_generation;\n";
+    c<<"    ui_previous_screen=lv_screen_active(); if (ui_previous_screen) ui_track_object(ui_previous_screen, &ui_previous_screen);\n    ui_ready=true;\n";
     if(!focusOwners.empty())c<<"    ui_focus_group=lv_group_get_default();\n";
     c<<body.str()<<variableInit.str()<<actionInit.str();
     if(!focusOwners.empty())c<<"    if (!ui_focus_init()) {ui_deinit();return false;}\n";
-    c<<"    return ui_show_screen("<<project.value("activeScreen",0u)<<");\n}\n";
+    if(!actionInit.str().empty())c<<"    { bool shown=ui_show_screen("<<project.value("activeScreen",0u)<<"); ui_initializing=false; return shown; }\n}\n";
+    else c<<"    return ui_show_screen("<<project.value("activeScreen",0u)<<");\n}\n";
     const std::string cmake="cmake_minimum_required(VERSION 3.24)\nproject(GeneratedUI LANGUAGES C)\nadd_library(generated_ui STATIC ui.c ui_assets.c)\nset_target_properties(generated_ui PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES)\ntarget_include_directories(generated_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})\nif(TARGET lvgl::lvgl)\n target_link_libraries(generated_ui PUBLIC lvgl::lvgl)\nelseif(TARGET lvgl)\n target_link_libraries(generated_ui PUBLIC lvgl)\nelse()\n message(FATAL_ERROR \"Add your LVGL target before adding this directory\")\nendif()\n";
     const std::string readme="# Generated LVGL project\n\nThese C11 sources target LVGL 9.6.x. No editor, C++, JSON, Protobuf, SDL, filesystem or image decoder is required on the device. PNG/JPEG/GIF assets are decoded during export to ARGB8888 arrays; GIF frames advance using LVGL timers. Fonts and widget maps are compiled into the assets. Canvas buffers are writable RAM. Budget flash for uncompressed images and RAM for screens, canvases and variable histories.\n\nAdd LVGL to your firmware build, configure the options listed in ui_requirements.h, then add_subdirectory(path/to/generated_ui) and link generated_ui. Your firmware supplies LVGL, the display/input drivers and periodic tick/timer handling. After initializing them:\n\n```c\n#include \"ui.h\"\nif (!ui_init()) { /* initialization failed */ }\n/* ui_init loads the initial screen. */\n```\n\nUse ui_get_screen(index), ui_show_screen(index), and ui_get_object(screen_index, saved_object_id). manifest.json maps original names and IDs to generated symbols. Variables are exposed in ui_variables; update them through ui_set_v_NAME to maintain bindings and history. String pointers are borrowed and expire on the next update or ui_deinit. History getters return oldest first; a configured history of zero grows until memory is exhausted. Setters report allocation failures. Interactive bindings update variables on VALUE_CHANGED. All calls must run on the LVGL thread.\n\nui_init is idempotent. ui_deinit releases generated screens, animation timers and variable storage, restoring the previous screen when available. Call it before deleting the display or deinitializing LVGL. Application-specific actions and hardware behavior should be attached by firmware after ui_init; editor-only drag settings are not exported. Re-export overwrites generated files, so keep application logic outside this directory.\n\nCLI: UICreatorCodeGen project.json output_directory (also accepts project.pb). The editor exports through File > Export C project. External image paths resolve relative to the saved project; embedded assets are preferred. Optional multi-screen project records use a screens array of {name,canvas,obj} plus activeScreen and shared variables (binding screen defaults to 0).\n";
     std::map<std::string,std::string> output={{"ui.h",h},{"ui.c",c.str()},{"ui_assets.h","#pragma once\n#include <lvgl.h>\n"+assetHeader.str()},{"ui_assets.c","#include \"ui_assets.h\"\n"+assets.str()},{"ui_requirements.h",requirementsFile.str()},{"CMakeLists.txt",cmake},{"README.md",readme},{"manifest.json",manifest.dump(2)+"\n"}};
+    if(!nativeHandlers.empty()) {
+        std::ostringstream declarations, implementationsC, implementationsCpp;
+        declarations<<"/* Authored event callbacks. Native application implementations may be C or C++. */\n#pragma once\n#include \"ui.h\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n";
+        const std::string introduction="/* Generated from the project's Events editor. Re-export replaces this file.\n * Edit the saved project, or leave its code body empty and implement the declared\n * callback in application-owned source outside the generated directory. */\n#include \"ui_events.h\"\n\n";
+        implementationsC<<introduction;implementationsCpp<<introduction;
+        bool hasC=false,hasCpp=false;
+        manifest["eventHandlers"]=json::array();
+        for(const auto& entry:nativeHandlers) {
+            const auto& name=entry.first;const auto& implementation=entry.second;
+            declarations<<"void "<<name<<"(lv_event_t *event);\n";
+            manifest["eventHandlers"].push_back({{"handler",name},{"implementation",implementation.code.empty()?"external":"inline"},{"language",implementation.language}});
+            if(implementation.code.empty())continue;
+            auto& code=implementation.language=="cpp"?implementationsCpp:implementationsC;
+            if(implementation.language=="cpp")hasCpp=true;else hasC=true;
+            code<<"void "<<name<<"(lv_event_t *event)\n{\n    (void)event;\n"<<implementation.code<<"\n}\n\n";
+        }
+        declarations<<"#ifdef __cplusplus\n}\n#endif\n";
+        output["ui_events.h"]=declarations.str();
+        if(hasC){output["ui_events.c"]=implementationsC.str();output["CMakeLists.txt"]+="\ntarget_sources(generated_ui PRIVATE ui_events.c)\n";}
+        if(hasCpp) {
+            output["ui_events.cpp"]=implementationsCpp.str();
+            output["CMakeLists.txt"]+="\nenable_language(CXX)\ntarget_sources(generated_ui PRIVATE ui_events.cpp)\ntarget_compile_features(generated_ui PRIVATE cxx_std_17)\nset_target_properties(generated_ui PROPERTIES CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)\n";
+            const auto note=output["README.md"].find("No editor, C++, JSON");
+            if(note!=std::string::npos)output["README.md"].replace(note,std::string("No editor, C++, JSON").size(),"Authored C++ event handlers require C++17. No editor, JSON");
+        }
+        if(hasC||hasCpp)output["CMakeLists.txt"]+="if(MSVC)\n target_compile_options(generated_ui PRIVATE /utf-8)\nendif()\n";
+        output["manifest.json"]=manifest.dump(2)+"\n";
+        output["README.md"]+=R"EVENTS(
+
+## Widget event code
+
+`ui_events.h` declares the enabled native callbacks authored in the Events
+editor. Each callback receives the original `lv_event_t *event`; use
+`lv_event_get_current_target(event)` for its owning widget, `lv_event_get_target`
+for the original event target, and the public `ui_get_object`/variable APIs to
+work with other widgets. Child-created/changed/deleted events may have a child
+as their original target. Other handlers ignore bubbled child events.
+
+A custom Text box routes pointer, focus, key, Insert and Ready events through
+its native textarea, so those callbacks receive the actual input event. Built-in
+actions targeting "This widget" still act on the authored outer Text box;
+Value changed is emitted once by that outer control. Use `ui_get_object` when
+native code needs the authored container rather than its input textarea.
+
+Nonempty C bodies are generated in `ui_events.c`; C++ bodies are generated in
+`ui_events.cpp` and require C++17. The generated CMake target includes the files
+automatically. Compile them too when using another build system. Shared handler
+names have one implementation. Conflicting authored implementations fail export.
+Native callback code must not throw across the LVGL event boundary.
+
+An empty code body means that the application supplies the function. Include
+`ui_events.h` in that C or C++ source and link it with `generated_ui`. Its
+`extern "C"` declarations keep the callback interface compatible with generated C.
+Keep application-owned source outside this directory: re-export replaces all
+generated event files with the code saved in the project.
+
+Callbacks run on the LVGL thread after initialization, never while `ui_init`
+wires the UI or `ui_deinit` tears it down. Explicit deletion of a live widget
+can run its Delete code. Source deletion or UI replacement stops the remaining
+actions for that event. Programmatic variable propagation and ordinary recursive
+event actions are suppressed; queue a dependent update for the next LVGL tick.
+Disabled handlers are kept in the project but add no callback or source to the
+export. The Protobuf/XML runtime uses application-registered native callbacks;
+the project data is not a native-code interpreter.
+)EVENTS";
+    }
     if(!advancedControls.empty()) {
         std::set<std::string> enabled;for(const auto& control:advancedControls)enabled.insert(control.second);
         std::string configuration;

@@ -7,7 +7,9 @@ overrides. See [themes and components](../Docs/Themes-and-components.md).
 
 Use **Run (F6)** to interact with the screen through the portable Protobuf
 library inside the editor; Escape returns to Design. **Edit > Edit widget
-events…** adds actions and **Debug > Validate screen…** checks the design.
+events…** adds code callbacks and actions; the **Events** section in Properties
+opens the same editor for any widget. See [widget events and code](Events.md).
+**Debug > Validate screen…** checks the design.
 **Language Models > Model playground…** compares prediction tries before loading.
 **Export > Build, flash and serial monitor…** runs installed Arduino, ESP-IDF
 or CMake tools. See [the workflow guide](../EDITOR_WORKFLOWS.md).

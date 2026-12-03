@@ -12,6 +12,16 @@
 namespace Serialization::InteractionActions {
 namespace {
 bool Has(const std::set<std::string>& values, const std::string& value) { return values.count(value) != 0; }
+bool HandlerName(const std::string& name) {
+    if(name.empty() || name.size()>128 || name.find('\0')!=std::string::npos ||
+       name.rfind("ui_",0)==0 || name.rfind("lv_",0)==0 || name.rfind("__",0)==0 ||
+       (name.size()>1 && name[0]=='_' && name[1]>='A' && name[1]<='Z')) return false;
+    auto letter=[](unsigned char c){return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||c=='_';};
+    if(!letter(static_cast<unsigned char>(name[0])))return false;
+    for(unsigned char c:name)if(!letter(c)&&!(c>='0'&&c<='9'))return false;
+    static const std::set<std::string> reserved={"alignas","alignof","and","and_eq","asm","atomic_cancel","atomic_commit","atomic_noexcept","auto","bitand","bitor","bool","break","case","catch","char","char16_t","char32_t","char8_t","class","compl","concept","const","consteval","constexpr","constinit","const_cast","continue","co_await","co_return","co_yield","decltype","default","delete","do","double","dynamic_cast","else","enum","explicit","export","extern","false","float","for","friend","goto","if","inline","int","long","mutable","namespace","new","noexcept","not","not_eq","nullptr","operator","or","or_eq","private","protected","public","register","reinterpret_cast","requires","return","short","signed","sizeof","static","static_assert","static_cast","struct","switch","synchronized","template","this","thread_local","throw","true","try","typedef","typeid","typename","union","unsigned","using","virtual","void","volatile","wchar_t","while","xor","xor_eq","_Alignas","_Alignof","_Atomic","_Bool","_Complex","_Generic","_Imaginary","_Noreturn","_Static_assert","_Thread_local","restrict"};
+    return !reserved.count(name);
+}
 int Index(const json& item, const char* key, int fallback) {
     auto found=item.find(key);if(found==item.end())return fallback;
     if(!found->is_number_integer() || (found->is_number_unsigned() && found->get<uint64_t>()>INT32_MAX) || (!found->is_number_unsigned() && (found->get<int64_t>()<INT32_MIN || found->get<int64_t>()>INT32_MAX)))throw std::invalid_argument(std::string(key)+" must be a supported integer ID");
@@ -49,10 +59,26 @@ json Normalize(const json& input) {
         if (!item.is_object()) throw std::invalid_argument("Each event action must be an object");
         const auto event = item.value("event", std::string("clicked"));
         const auto action = item.value("action", std::string{});
-        if (!Has({"clicked", "value_changed", "ready"}, event)) throw std::invalid_argument("Unknown interaction event: " + event);
-        if (!Has({"show", "hide", "toggle", "navigate", "set_variable", "increment_variable", "validate"}, action)) throw std::invalid_argument("Unknown interaction action: " + action);
+        const auto* definition=InteractionEvents::Find(event);
+        if (!definition) throw std::invalid_argument("Unknown interaction event: " + event);
+        if (!Has({"show", "hide", "toggle", "navigate", "set_variable", "increment_variable", "validate", "code"}, action)) throw std::invalid_argument("Unknown interaction action: " + action);
+        if(definition->codeOnly && action!="code")throw std::invalid_argument(std::string(definition->label)+" supports only a native code callback");
         json record = {{"event", event}, {"action", action}};
-        if (action == "navigate") { auto screen = Index(item,"screen",0); if (screen < 0) throw std::invalid_argument("Screen index cannot be negative"); record["screen"] = screen; }
+        if(item.contains("enabled")) {
+            if(!item.at("enabled").is_boolean())throw std::invalid_argument("Event enabled must be a boolean");
+            record["enabled"]=item.at("enabled");
+        }
+        if(action=="code") {
+            const auto handler=item.value("handler",std::string{});
+            if(!HandlerName(handler))throw std::invalid_argument("Use a C/C++ function name (up to 128 characters); ui_, lv_ and reserved identifiers are unavailable");
+            const auto language=item.value("language",std::string("c"));
+            if(language!="c"&&language!="cpp")throw std::invalid_argument("Event code language must be c or cpp");
+            const auto code=item.value("code",std::string{});
+            if(code.size()>64*1024 || code.find('\0')!=std::string::npos)throw std::invalid_argument("Event code must contain at most 64 KiB without NUL characters");
+            record["handler"]=handler;record["language"]=language;record["code"]=code;
+            record["enabled"]=item.value("enabled",true);
+        }
+        else if (action == "navigate") { auto screen = Index(item,"screen",0); if (screen < 0) throw std::invalid_argument("Screen index cannot be negative"); record["screen"] = screen; }
         else if (action == "set_variable" || action == "increment_variable") {
             auto variable = item.value("variable", std::string{}); if (variable.empty()) throw std::invalid_argument("Select a variable for this action");
             record["variable"] = variable; record["value"] = item.value("value", json(action == "increment_variable" ? 1 : 0));
@@ -112,29 +138,138 @@ json EventsForSave(lv_obj_t* object, const std::unordered_map<lv_obj_t*, int>& i
     }
     return events;
 }
-struct Context::Binding { Context* owner; lv_obj_t* source; size_t screen; int oid; json actions; };
-Context::Context(Hooks callbacks) : hooks(std::move(callbacks)) {}
-Context::~Context() { for (auto& binding : bindings) if (binding->source) lv_obj_remove_event_cb_with_user_data(binding->source, Dispatch, binding.get()); }
+struct Context::Binding : std::enable_shared_from_this<Binding> {
+    std::weak_ptr<State> owner;
+    lv_obj_t* source=nullptr;
+    lv_obj_t* object=nullptr;
+    size_t screen=0;
+    int oid=-1;
+    json actions;
+    std::vector<lv_event_code_t> eventCodes;
+    bool drawEventsAdded=false;
+    bool hitTestAdded=false;
+};
+struct Context::State {
+    Hooks hooks;
+    bool active=true,executing=false;
+    std::vector<std::shared_ptr<Binding>> bindings;
+    explicit State(Hooks callbacks):hooks(std::move(callbacks)){}
+};
+Context::Context(Hooks callbacks) : state(std::make_shared<State>(std::move(callbacks))) {}
+Context::~Context() {
+    auto retained=std::move(state);if(!retained)return;
+    retained->active=false;
+    for(auto& binding:retained->bindings) {
+        if(binding->object&&binding->object!=binding->source)lv_obj_remove_event_cb_with_user_data(binding->object,AuthoredDeleted,binding.get());
+        if(!binding->source)continue;
+        lv_obj_remove_event_cb_with_user_data(binding->source,Dispatch,binding.get());
+#if LV_VERSION_CHECK(9,6,0)
+        if(binding->drawEventsAdded)lv_obj_set_send_draw_task_events(binding->source,false);
+        if(binding->hitTestAdded)lv_obj_set_adv_hittest(binding->source,false);
+#elif LVGL_VERSION_MAJOR >= 9
+        if(binding->drawEventsAdded)lv_obj_remove_flag(binding->source,LV_OBJ_FLAG_SEND_DRAW_TASK_EVENTS);
+        if(binding->hitTestAdded)lv_obj_remove_flag(binding->source,LV_OBJ_FLAG_ADV_HITTEST);
+#else
+        if(binding->hitTestAdded)lv_obj_remove_flag(binding->source,LV_OBJ_FLAG_ADV_HITTEST);
+#endif
+    }
+    retained->bindings.clear();
+}
+void Context::AuthoredDeleted(lv_event_t* event)
+{
+    static_cast<Binding*>(lv_event_get_user_data(event))->object=nullptr;
+}
 void Context::Bind(lv_obj_t* source, size_t screen, int oid, const json& events) {
     auto actions = Normalize(events); if (actions.empty() || !source) return;
-    auto binding = std::make_unique<Binding>(Binding{this, source, screen, oid, std::move(actions)});
-    lv_obj_add_event_cb(source, Dispatch, LV_EVENT_ALL, binding.get()); bindings.push_back(std::move(binding));
+    actions.erase(std::remove_if(actions.begin(),actions.end(),[](const json& action){return !action.value("enabled",true);}),actions.end());
+    if(actions.empty())return;
+    for(auto& action:actions)if(action.at("action")=="code")action.erase("code");
+    for(const auto& action:actions)if(action.value("enabled",true)&&!InteractionEvents::Supports(action.at("event"),LVGL_VERSION_MAJOR,LVGL_VERSION_MINOR))
+        throw std::invalid_argument("Interaction event is unavailable in this LVGL backend: "+action.at("event").get<std::string>());
+    auto attach=[&](lv_obj_t* eventSource,json selected) {
+        auto binding=std::make_shared<Binding>();binding->owner=state;binding->source=eventSource;binding->object=source;binding->screen=screen;binding->oid=oid;binding->actions=std::move(selected);
+        binding->eventCodes.reserve(binding->actions.size());
+        for(const auto& action:binding->actions)binding->eventCodes.push_back(InteractionEvents::Code(action.at("event")));
+        state->bindings.push_back(binding);
+        if(!lv_obj_add_event_cb(eventSource,Dispatch,LV_EVENT_ALL,binding.get())){state->bindings.pop_back();throw std::bad_alloc();}
+        if(eventSource!=source&&!lv_obj_add_event_cb(source,AuthoredDeleted,LV_EVENT_DELETE,binding.get())) {
+            lv_obj_remove_event_cb_with_user_data(eventSource,Dispatch,binding.get());state->bindings.pop_back();throw std::bad_alloc();
+        }
+#if LVGL_VERSION_MAJOR >= 9
+        for(const auto& action:binding->actions)if(action.value("enabled",true)&&action.at("event")=="draw_task_added") {
+#if LV_VERSION_CHECK(9,6,0)
+            binding->drawEventsAdded=!lv_obj_is_send_draw_task_events(eventSource);
+            if(binding->drawEventsAdded)lv_obj_set_send_draw_task_events(eventSource,true);
+#else
+            binding->drawEventsAdded=!lv_obj_has_flag(eventSource,LV_OBJ_FLAG_SEND_DRAW_TASK_EVENTS);
+            if(binding->drawEventsAdded)lv_obj_add_flag(eventSource,LV_OBJ_FLAG_SEND_DRAW_TASK_EVENTS);
+#endif
+            break;
+        }
+#endif
+        for(const auto& action:binding->actions)if(action.at("event")=="hit_test") {
+#if LV_VERSION_CHECK(9,6,0)
+            binding->hitTestAdded=!lv_obj_is_adv_hittest(eventSource);
+            if(binding->hitTestAdded)lv_obj_set_adv_hittest(eventSource,true);
+#else
+            binding->hitTestAdded=!lv_obj_has_flag(eventSource,LV_OBJ_FLAG_ADV_HITTEST);
+            if(binding->hitTestAdded)lv_obj_add_flag(eventSource,LV_OBJ_FLAG_ADV_HITTEST);
+#endif
+            break;
+        }
+    };
+    attach(source,actions);
+#if !LVSERIAL_MINIMAL_RUNTIME || LVSERIAL_USE_TEXTBOX
+    const auto* type=CustomWidgets::Type(source);
+    if(type&&std::string(type)=="textBox") {
+        json entryActions=json::array();const json record={{"textBox",json::object()}};
+        for(const auto& action:actions)if(InteractionEvents::UsesTextEntry(record,action.at("event")))entryActions.push_back(action);
+        if(!entryActions.empty())if(auto* entry=CustomWidgets::Part(source,"Entry"))attach(entry,std::move(entryActions));
+    }
+#endif
 }
 void Context::Dispatch(lv_event_t* event) {
-    auto* binding = static_cast<Binding*>(lv_event_get_user_data(event)); auto* owner = binding->owner;
-    const auto code = lv_event_get_code(event); if (code == LV_EVENT_DELETE) { binding->source = nullptr; return; }
-    if (lv_event_get_target(event) != lv_event_get_current_target(event) || owner->executing ||
-        (owner->hooks.enabled && !owner->hooks.enabled())) return;
-    const char* name = code == LV_EVENT_CLICKED ? "clicked" : code == LV_EVENT_VALUE_CHANGED ? "value_changed" : code == LV_EVENT_READY ? "ready" : nullptr;
-    if (!name) return;
-    owner->executing = true;
-    try { for (const auto& action : binding->actions) if (action.at("event") == name && !owner->Execute(*binding, action)) break; }
-    catch (const std::exception& e) { if (owner->hooks.error) owner->hooks.error(e.what()); }
-    owner->executing = false;
+    auto binding=static_cast<Binding*>(lv_event_get_user_data(event))->shared_from_this();
+    auto owner=binding->owner.lock();
+    const auto code=lv_event_get_code(event);
+    const bool deleting=code==LV_EVENT_DELETE;
+    const bool sourceEvent=lv_event_get_target(event)==lv_event_get_current_target(event);
+    auto clearDeleted=[&] {
+        if(deleting&&sourceEvent) {
+            if(binding->object==lv_event_get_current_target(event))binding->object=nullptr;
+            binding->source=nullptr;
+        }
+    };
+    // A DELETE may arrive nested inside user code. Keep the binding alive and
+    // clear its borrowed source even if the ordinary action guard is active.
+    if(!owner||!owner->active){clearDeleted();return;}
+    if(std::find(binding->eventCodes.begin(),binding->eventCodes.end(),code)==binding->eventCodes.end()) {clearDeleted();return;}
+    const auto* definition=InteractionEvents::FindCode(code);
+    if(!definition||(!sourceEvent&&!definition->childEvent)||(!deleting&&owner->executing)||
+       (owner->hooks.enabled&&!owner->hooks.enabled())){clearDeleted();return;}
+    const bool wasExecuting=owner->executing;owner->executing=true;
+    try {
+        for(const auto& action:binding->actions) {
+            if(!owner->active||(!deleting&&(!binding->source||!binding->object))||(owner->hooks.enabled&&!owner->hooks.enabled()))break;
+            if(action.value("enabled",true)&&action.at("event")==definition->name&&!Execute(owner,*binding,action,event))break;
+        }
+    }
+    catch(const std::exception& error){if(owner->active&&owner->hooks.error)owner->hooks.error(error.what());}
+    catch(...){if(owner->active&&owner->hooks.error)owner->hooks.error("Application event callback failed");}
+    clearDeleted();
+    owner->executing=wasExecuting;
 }
-bool Context::Execute(Binding& binding, const json& a) {
+bool Context::Execute(const std::shared_ptr<State>& state,Binding& binding,const json& a,lv_event_t* event) {
+    const auto& hooks=state->hooks;
     if (!ConditionMatches(a.value("condition", json()), hooks.read)) return true;
     auto action = a.at("action").get<std::string>();
+    if(action=="code") {
+        const auto& handler=a.at("handler").get_ref<const std::string&>();
+        const bool handled=hooks.callback&&hooks.callback(handler,event,binding.screen,binding.oid);
+        if(!state->active||(hooks.enabled&&!hooks.enabled()))return false;
+        if(!handled)throw std::invalid_argument("Application callback is not registered: "+handler);
+        return lv_event_get_code(event)==LV_EVENT_DELETE||(binding.source!=nullptr&&binding.object!=nullptr);
+    }
     if (action == "navigate") { if (!hooks.navigate || !hooks.navigate(a.at("screen"))) throw std::invalid_argument("Action references a missing screen"); return true; }
     if (action == "set_variable" || action == "increment_variable") {
         if (!hooks.write || !hooks.read) throw std::invalid_argument("Variable actions are unavailable");
@@ -145,7 +280,7 @@ bool Context::Execute(Binding& binding, const json& a) {
         }
         hooks.write(variable, value); return true;
     }
-    int id = a.value("targetOid", -1); auto* target = id == -1 ? binding.source : hooks.object ? hooks.object(a.value("targetScreen", binding.screen), id) : nullptr;
+    int id = a.value("targetOid", -1); auto* target = id == -1 ? binding.object : hooks.object ? hooks.object(a.value("targetScreen", binding.screen), id) : nullptr;
     if (!target) throw std::invalid_argument("Action references a missing widget");
     if (action == "show") lv_obj_set_hidden(target, false);
     else if (action == "hide") lv_obj_set_hidden(target, true);

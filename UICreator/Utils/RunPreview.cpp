@@ -1,17 +1,20 @@
 #include "RunPreview.h"
 #include "EditorWindow.h"
+#include "EditorStyle.h"
 #include "../Drivers/SDL3/NativeSDL3.h"
 #include "../../CodeGeneration/ProjectAssets.h"
 #include <Serialization/Protobuf.h>
 #include <Serialization/ProjectDesign.h>
 #include <algorithm>
 #include <deque>
+#include <map>
 #include <vector>
 #include <stdexcept>
 #include <chrono>
 #include <array>
 #include <Serialization/AdvancedKeyboard.h>
 #include <Serialization/FocusOrder.h>
+#include <Serialization/InteractionEvents.h>
 #include <Utf8Fold.h>
 #include <lv_advanced_keyboard_prediction.h>
 
@@ -29,6 +32,11 @@ struct RunPreview::Impl {
     std::vector<uint32_t> pixels;
     std::vector<lv_obj_t*> focusable;
     std::vector<std::vector<int>> authoredIds;
+    std::vector<std::map<int, std::string>> authoredNames;
+    std::deque<std::string> eventTrace;
+    lv_obj_t *traceLabel = nullptr, *traceTitle = nullptr;
+    uint64_t callbackCount = 0;
+    bool nativeHandlers = false, traceDirty = false;
     std::deque<lv_indev_data_t> touches;
     std::deque<uint32_t> keys;
     lv_indev_data_t touch{};
@@ -40,6 +48,31 @@ struct RunPreview::Impl {
     uint64_t startedUs=0,frameStartedUs=0,renderStartedUs=0,flushStartedUs=0,renderUs=0,flushUs=0,frames=0,pixelsDrawn=0;
     Performance::Series frameSeries,renderSeries,flushSeries,keySeries,predictionSeries;
     void ResetMetrics(){startedUs=NowUs();frameStartedUs=renderStartedUs=flushStartedUs=renderUs=flushUs=frames=pixelsDrawn=0;frameSeries.Clear();renderSeries.Clear();flushSeries.Clear();keySeries.Clear();predictionSeries.Clear();}
+    void Trace(const char* handler, size_t screen, int32_t oid, lv_event_t* event) {
+        // Native source is compiled by the exported application. The preview
+        // acknowledges requests and records them without executing source text.
+        std::string source = "Widget " + std::to_string(oid);
+        if(screen < authoredNames.size()) {
+            const auto found = authoredNames[screen].find(oid);
+            if(found != authoredNames[screen].end() && !found->second.empty())source = found->second;
+        }
+        std::replace(source.begin(), source.end(), '\n', ' ');
+        std::replace(source.begin(), source.end(), '\r', ' ');
+        const auto* definition = Serialization::InteractionEvents::FindCode(lv_event_get_code(event));
+        const std::string name = definition ? definition->label : "Event";
+        if(eventTrace.size() == 32)eventTrace.pop_front();
+        eventTrace.push_back(std::to_string(++callbackCount) + ". " + source + " / " + name + " -> " + handler + "(event)");
+        traceDirty = true;
+    }
+    void RefreshTrace() {
+        if(!traceDirty || !traceLabel)return;
+        std::string text;
+        for(const auto& line:eventTrace) {if(!text.empty())text += '\n';text += line;}
+        lv_label_set_text(traceLabel, text.empty() ? "Interact with a widget to see its callback request." : text.c_str());
+        lv_label_set_text_fmt(traceTitle,"Native callbacks (%llu)",static_cast<unsigned long long>(callbackCount));
+        lv_obj_scroll_to_y(lv_obj_get_parent(traceLabel),LV_COORD_MAX,LV_ANIM_OFF);
+        traceDirty = false;
+    }
     void Remember(lv_obj_t* object) {
         if(!object||std::find(focusable.begin(),focusable.end(),object)!=focusable.end())return;
         focusable.push_back(object);
@@ -76,6 +109,7 @@ struct RunPreview::Impl {
             lv_indev_read(keyboard);keyDown=false;lv_indev_read(keyboard);
             if(profiling)keySeries.Add(double(NowUs()-begin)/1000.0);SyncFocus();
         }
+        RefreshTrace();
     }
 };
 RunPreview::RunPreview():state(std::make_unique<Impl>()) {}
@@ -83,16 +117,21 @@ RunPreview::~RunPreview() { Stop(); }
 bool RunPreview::Running() const { return state->runtime != nullptr; }
 lvgl_runtime_t* RunPreview::Runtime() const { return state->runtime; }
 lv_obj_t* RunPreview::Image() const { return state->image; }
+std::vector<std::string> RunPreview::EventTrace() const { return {state->eventTrace.begin(),state->eventTrace.end()}; }
+void RunPreview::ClearEventTrace() { state->eventTrace.clear();state->callbackCount=0;state->traceDirty=true;state->RefreshTrace(); }
 void RunPreview::Stop() {
     auto& s = *state;
     if (s.timer) { lv_timer_delete(s.timer); s.timer = nullptr; }
     if (s.pointer) { lv_indev_delete(s.pointer); s.pointer = nullptr; }
     if (s.keyboard) { lv_indev_delete(s.keyboard); s.keyboard = nullptr; }
+    if (s.runtime)lvgl_runtime_set_event_callback(s.runtime,nullptr,nullptr);
     if (s.overlay) { EditorWindow::ReleaseFocus(s.overlay); lv_obj_delete(s.overlay); s.overlay = nullptr; s.image = nullptr; }
+    s.traceLabel = s.traceTitle = nullptr;
     if (s.runtime) { lvgl_runtime_destroy(s.runtime); s.runtime = nullptr; }
     if (s.group) { lv_group_delete(s.group); s.group = nullptr; }
     if (s.display) { lv_display_delete(s.display); s.display = nullptr; }
     s.pixels.clear(); s.focusable.clear(); s.authoredIds.clear(); s.touches.clear(); s.keys.clear(); s.active = nullptr; s.close = {};
+    s.authoredNames.clear();s.eventTrace.clear();s.callbackCount=0;s.traceDirty=false;s.nativeHandlers=false;
 }
 void RunPreview::Start(nlohmann::json document, const std::string& sourceDirectory, std::function<void()> close) {
     Stop(); auto& s = *state;s.ResetMetrics();
@@ -106,7 +145,17 @@ void RunPreview::Start(nlohmann::json document, const std::string& sourceDirecto
     if (s.width < 1 || s.height < 1 || s.width > 8192 || s.height > 8192 || uint64_t(s.width)*s.height > 16777216)
         throw std::invalid_argument("Run screen dimensions must fit within 8192 pixels per side and 16 million pixels.");
     const auto screens=document.contains("screens")?document.at("screens"):nlohmann::json::array({document});
-    for(const auto& screen:screens){std::vector<int> ids;int ordinal=0;for(const auto& record:screen.at("obj"))ids.push_back(record.value("oid",ordinal++));s.authoredIds.push_back(std::move(ids));}
+    for(const auto& screen:screens) {
+        std::vector<int> ids;std::map<int,std::string> names;int ordinal=0;
+        for(const auto& record:screen.at("obj")) {
+            const auto oid=record.value("oid",ordinal++);ids.push_back(oid);
+            const auto base=record.value("base",nlohmann::json::object());
+            names.emplace(oid,base.value("name",std::string{}));
+            for(const auto& action:base.value("events",nlohmann::json::array()))
+                if(action.value("enabled",true) && action.value("action",std::string{})=="code")s.nativeHandlers=true;
+        }
+        s.authoredIds.push_back(std::move(ids));s.authoredNames.push_back(std::move(names));
+    }
     const auto bytes = Serialization::Protobuf::Encode(Serialization::EntityKind::Project, "project", document);
     auto* editorDisplay = lv_display_get_default(); auto* editorGroup = lv_group_get_default();
     try {
@@ -135,11 +184,16 @@ void RunPreview::Start(nlohmann::json document, const std::string& sourceDirecto
         });
         lv_display_set_buffers(s.display, s.pixels.data(), nullptr, uint32_t(s.pixels.size()*4), LV_DISPLAY_RENDER_MODE_DIRECT);
         s.group = lv_group_create(); lv_group_set_default(s.group);
-        lvgl_runtime_options_t options{s.display, 0, true}; char error[1024]{};
+        lvgl_runtime_options_t options{s.display, 0, !s.nativeHandlers}; char error[1024]{};
         const bool loaded = lvgl_runtime_load_memory_ex(bytes.data(), bytes.size(), &options,
             LVGL_RUNTIME_LAZY_SCREENS|LVGL_RUNTIME_UNLOAD_INACTIVE,&s.runtime,error,sizeof(error));
         lv_group_set_default(editorGroup);
         if (!loaded) throw std::runtime_error(error);
+        if(s.nativeHandlers) {
+            if(!lvgl_runtime_set_event_callback(s.runtime,[](lvgl_runtime_t*,const char* handler,size_t screen,int32_t oid,lv_event_t* event,void* data) {
+                static_cast<Impl*>(data)->Trace(handler,screen,oid,event);return true;
+            },&s) || !lvgl_runtime_show_screen(s.runtime,screenIndex))throw std::runtime_error(lvgl_runtime_error(s.runtime));
+        }
         for(uint32_t i=0;i<lv_group_get_obj_count(s.group);++i)s.Remember(lv_group_get_obj_by_index(s.group,i));
         s.pointer = lv_indev_create(); lv_indev_set_type(s.pointer, LV_INDEV_TYPE_POINTER);
         lv_indev_set_display(s.pointer, s.display); lv_indev_set_user_data(s.pointer, &s);
@@ -159,8 +213,8 @@ void RunPreview::Start(nlohmann::json document, const std::string& sourceDirecto
         lv_obj_set_style_bg_color(s.overlay, lv_color_hex(0x10151e), 0); lv_obj_set_style_bg_opa(s.overlay, LV_OPA_90, 0);
         lv_obj_set_scrollable(s.overlay, false);
         auto* window = EditorWindow::Create(s.overlay);
-        lv_obj_set_size(window, (std::min)(s.width+36, lv_display_get_horizontal_resolution(editorDisplay)-48),
-            (std::min)(s.height+EditorWindow::HeaderHeight+36, lv_display_get_vertical_resolution(editorDisplay)-84));
+        lv_obj_set_size(window, (std::min)((std::max)(s.width+36,s.nativeHandlers?360:0), lv_display_get_horizontal_resolution(editorDisplay)-48),
+            (std::min)(s.height+EditorWindow::HeaderHeight+36+(s.nativeHandlers?180:0), lv_display_get_vertical_resolution(editorDisplay)-84));
         lv_obj_center(window);
         EditorWindow::SetTitle(window, "Run screen  |  F6 or Escape returns to Design");
         EditorWindow::SetCloseHandler(window, [&s]{ if (s.close) { auto action=s.close; action(); } });
@@ -171,6 +225,7 @@ void RunPreview::Start(nlohmann::json document, const std::string& sourceDirecto
         s.descriptor.header.stride = s.width*4; s.descriptor.data_size = uint32_t(s.pixels.size()*4);
         s.descriptor.data = reinterpret_cast<const uint8_t*>(s.pixels.data());
         s.image = lv_image_create(content); lv_image_set_src(s.image, &s.descriptor);
+        if(s.nativeHandlers && s.width<300)lv_obj_set_x(s.image,(300-s.width)/2);
         lv_obj_set_clickable(s.image, true); lv_obj_set_click_focusable(s.image, false);
         lv_obj_set_scrollable(s.image, false); lv_obj_set_press_lock(s.image, true);
         lv_obj_add_event_cb(s.image, [](lv_event_t* event) {
@@ -184,6 +239,33 @@ void RunPreview::Start(nlohmann::json document, const std::string& sourceDirecto
             data.state = code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST ? LV_INDEV_STATE_RELEASED : LV_INDEV_STATE_PRESSED;
             if (self->touches.size() < 128) self->touches.push_back(data);
         }, LV_EVENT_ALL, &s);
+        if(s.nativeHandlers) {
+            const auto traceWidth=(std::max)(300,s.width);
+            auto* panel=lv_obj_create(content);lv_obj_set_pos(panel,0,s.height+12);lv_obj_set_size(panel,traceWidth,164);
+            lv_obj_set_style_bg_color(panel,lv_color_hex(EditorStyle::Input),0);
+            lv_obj_set_style_border_color(panel,lv_color_hex(EditorStyle::Border),0);lv_obj_set_style_border_width(panel,1,0);
+            lv_obj_set_style_radius(panel,6,0);lv_obj_set_style_pad_all(panel,10,0);lv_obj_set_scrollable(panel,false);
+            s.traceTitle=lv_label_create(panel);lv_label_set_text(s.traceTitle,"Native callbacks (0)");
+            lv_obj_set_width(s.traceTitle,traceWidth-112);lv_label_set_long_mode(s.traceTitle,LV_LABEL_LONG_MODE_DOTS);
+            lv_obj_set_style_text_color(s.traceTitle,lv_color_hex(EditorStyle::Text),0);
+            auto* clear=lv_button_create(panel);EditorStyle::Button(clear);lv_obj_set_size(clear,78,26);
+            lv_obj_align(clear,LV_ALIGN_TOP_RIGHT,0,-2);lv_obj_set_click_focusable(clear,false);lv_group_remove_obj(clear);
+            auto* caption=lv_label_create(clear);lv_label_set_text(caption,"Clear");lv_obj_center(caption);
+            lv_obj_add_event_cb(clear,[](lv_event_t* event) {
+                auto* self=static_cast<Impl*>(lv_event_get_user_data(event));self->eventTrace.clear();
+                self->callbackCount=0;self->traceDirty=true;self->RefreshTrace();
+            },LV_EVENT_CLICKED,&s);
+            auto* help=lv_label_create(panel);lv_obj_set_pos(help,0,32);lv_obj_set_width(help,LV_PCT(100));
+            lv_label_set_long_mode(help,LV_LABEL_LONG_MODE_WRAP);
+            lv_label_set_text(help,"Preview records callback requests. Export/build to execute C/C++ code.");
+            lv_obj_set_style_text_color(help,lv_color_hex(EditorStyle::Muted),0);
+            auto* history=lv_obj_create(panel);lv_obj_set_pos(history,0,80);lv_obj_set_size(history,LV_PCT(100),56);
+            lv_obj_remove_style_all(history);lv_obj_set_scroll_dir(history,LV_DIR_VER);
+            s.traceLabel=lv_label_create(history);lv_obj_set_width(s.traceLabel,LV_PCT(100));
+            lv_label_set_long_mode(s.traceLabel,LV_LABEL_LONG_MODE_WRAP);
+            lv_obj_set_style_text_color(s.traceLabel,lv_color_hex(EditorStyle::Text),0);
+            s.traceDirty=true;s.RefreshTrace();
+        }
         s.SyncFocus();
         // Building the focus group can focus its first field. Screen keyboards
         // wait for the user's next click/focus rather than opening at startup.

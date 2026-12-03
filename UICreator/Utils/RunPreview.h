@@ -2,6 +2,7 @@
 #include <memory>
 #include <functional>
 #include <string>
+#include <vector>
 #include "../../3rdParty/JSON/json.hpp"
 #include <SDL3/SDL.h>
 #include "../../Runtime/include/lvgl_runtime.h"
@@ -19,6 +20,8 @@ public:
     bool HandleEvent(const SDL_Event& event);
     lvgl_runtime_t* Runtime() const;
     lv_obj_t* Image() const;
+    std::vector<std::string> EventTrace() const;
+    void ClearEventTrace();
     Performance::Snapshot Metrics() const;
     void SetProfilingEnabled(bool enabled);
     Performance::Distribution BenchmarkPrediction(const std::string& prefix,unsigned iterations=100);

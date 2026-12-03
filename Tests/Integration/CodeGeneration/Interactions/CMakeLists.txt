@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(GeneratedInteractionTests LANGUAGES C)
+project(GeneratedInteractionTests LANGUAGES C CXX)
 
 foreach(required LVGL_ARCHIVE LVGL_SOURCE_DIR GENERATED_DIR)
     if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
@@ -21,17 +21,20 @@ if(UNIX)
     target_link_libraries(lvgl INTERFACE m)
 endif()
 
+add_subdirectory("${GENERATED_DIR}" generated-ui)
 add_executable(generated_actions
     "${CMAKE_CURRENT_LIST_DIR}/../Interactions.c"
-    "${GENERATED_DIR}/ui.c"
-    "${GENERATED_DIR}/ui_assets.c")
-target_link_libraries(generated_actions PRIVATE lvgl)
+    "${CMAKE_CURRENT_LIST_DIR}/ApplicationCallbacks.cpp")
+target_link_libraries(generated_actions PRIVATE generated_ui)
 target_include_directories(generated_actions PRIVATE "${GENERATED_DIR}")
 set_target_properties(generated_actions PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES)
+target_compile_features(generated_actions PRIVATE cxx_std_17)
 if(MSVC)
     target_compile_options(generated_actions PRIVATE /W3 /we4013 /we4996 /utf-8)
+    target_compile_options(generated_ui PRIVATE /W3 /we4013 /we4996 /utf-8)
 else()
     target_compile_options(generated_actions PRIVATE -Werror=deprecated-declarations)
+    target_compile_options(generated_ui PRIVATE -Werror=deprecated-declarations)
 endif()
 
 enable_testing()

@@ -14,6 +14,13 @@
 extern "C" {
 #endif
 typedef struct lvgl_pb_window lvgl_pb_window_t;
+/* Handler names come from authored widget events. event is a borrowed native
+ * LVGL9.6 lv_event_t*, valid only during this synchronous UI-thread callback.
+ * Return true when handled, false for an unresolved name. Use the normal
+ * window APIs for variable updates; defer closing/reloading the window until
+ * the callback returns. Code source stored in the project is not interpreted. */
+typedef bool (*lvgl_pb_event_callback_t)(lvgl_pb_window_t* window, const char* handler,
+    size_t screen, int32_t object_id, void* event, void* user_data);
 typedef enum {
     LVGL_PB_STRING, LVGL_PB_INTEGER, LVGL_PB_BOOLEAN, LVGL_PB_FLOAT, LVGL_PB_DATETIME
 } lvgl_pb_value_type_t;
@@ -35,6 +42,10 @@ LVGL_PB_API void lvgl_pb_window_destroy(lvgl_pb_window_t* window);
  * may release bytes after this returns. Input limit is 16 MiB. */
 LVGL_PB_API bool lvgl_pb_window_load_memory(lvgl_pb_window_t* window, const void* bytes, size_t size);
 LVGL_PB_API bool lvgl_pb_window_load_file(lvgl_pb_window_t* window, const char* utf8_path);
+/* May be registered before loading; retained across successful/failed reloads.
+ * Passing NULL clears the borrowed callback and user_data. */
+LVGL_PB_API bool lvgl_pb_window_set_event_callback(lvgl_pb_window_t* window,
+    lvgl_pb_event_callback_t callback, void* user_data);
 /* Pump regularly until false; honors the native window close button. */
 LVGL_PB_API bool lvgl_pb_window_poll(lvgl_pb_window_t* window);
 LVGL_PB_API const char* lvgl_pb_window_error(const lvgl_pb_window_t* window);

@@ -1,0 +1,46 @@
+{
+  "formatVersion": 2,
+  "lvglVersion": "9.6.0",
+  "runtimeTarget": "9.6",
+  "canvas": {"width": 320, "height": 240},
+  "obj": [
+    {
+      "oid": 7,
+      "par": -1,
+      "base": {
+        "name": "Run host callback",
+        "coords": {"x": 8, "y": 8, "width": 220, "height": 42},
+        "events": [
+          {"event": "clicked", "action": "code", "handler": "on_button_clicked", "language": "cpp", "code": "UI_CREATOR_BODY_MUST_NOT_EXECUTE; this is deliberately not valid C++; chart slider dropdown qrcode keyboard;"},
+          {"event": "clicked", "action": "increment_variable", "variable": "count", "value": 2},
+          {"event": "clicked", "action": "code", "handler": "disabled_handler", "enabled": false, "code": "THIS_DISABLED_SOURCE_MUST_NOT_RUN;"}
+        ]
+      },
+      "button": {"text": "Run callback"}
+    },
+    {
+      "oid": 9,
+      "par": -1,
+      "base": {
+        "name": "Editable composite",
+        "coords": {"x": 8, "y": 64, "width": 288, "height": 82},
+        "events": [
+          {"event": "ready", "action": "code", "handler": "on_box_ready", "code": "UI_CREATOR_BODY_MUST_NOT_EXECUTE; this is not valid C;"},
+          {"event": "ready", "action": "hide", "targetOid": -1},
+          {"event": "insert", "action": "code", "handler": "on_box_insert"},
+          {"event": "key", "action": "code", "handler": "on_box_key"}
+        ]
+      },
+      "textBox": {"text": "start", "numeric": false}
+    },
+    {
+      "oid": 10,
+      "par": -1,
+      "base": {"name": "Callback result", "coords": {"x": 8, "y": 166, "width": 180, "height": 32}},
+      "text": "0"
+    }
+  ],
+  "variables": [
+    {"var": {"name": "count", "dataType": 1, "default": 0, "history": 3, "screen": 0, "oid": 10, "property": "text"}}
+  ]
+}

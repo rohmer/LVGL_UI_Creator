@@ -4,7 +4,9 @@
 #include "../Widgets/TreeView.h"
 #include "../Utils/EditorWindow.h"
 #include "../../LVSerial/Serialization/InteractionActions.h"
+#include "../../LVSerial/Serialization/InteractionEvents.h"
 #include "../../LVSerial/Serialization/LVVariable.h"
+#include "../../LVSerial/Serialization/AdvancedKeyboardSettings.h"
 #include <algorithm>
 #include <map>
 #include <set>
@@ -30,6 +32,7 @@ std::vector<Issue> Analyze(const json& document,const std::vector<lv_obj_t*>& li
     try {
         auto screens=document.contains("screens")?document.at("screens"):json::array({document});
         std::vector<std::map<int,json>> records(screens.size());std::map<std::string,json> variables;
+        std::map<std::string,std::pair<std::string,std::string>> nativeHandlers;
         const auto variableRecords=document.value("variables",json::array());
         if(!variableRecords.is_array())throw std::invalid_argument("Variables must be an array.");
         bool validVariables=true;
@@ -42,6 +45,15 @@ std::vector<Issue> Analyze(const json& document,const std::vector<lv_obj_t*>& li
         std::map<std::string,std::set<std::string>> assets;
         for(auto catalog:{"fonts","images","tries"})for(const auto& a:document.value(catalog,json::array()))assets[catalog].insert(a.value("id",std::string{}));
         assets["tries"].insert("builtin-en-us");
+        auto keyboardModels = [&](const json& settings,size_t screen,int oid,const std::string& name) {
+            for(const auto& profile:Serialization::AdvancedKeyboardLanguageProfiles(settings)) {
+                const auto id=profile.at("trieId").get<std::string>();
+                if(!id.empty()&&!assets["tries"].count(id))
+                    add(Severity::Error,"Assets",screen,oid,name+" references a missing "+profile.at("language").get<std::string>()+" language trie.");
+            }
+        };
+        if(document.contains("advancedKeyboard") && document.at("advancedKeyboard").value("enabled",false))
+            keyboardModels(document.at("advancedKeyboard"),0,-1,"Project keyboard");
         for(size_t si=0;si<screens.size();++si){int next=0;for(const auto& r:screens[si].value("obj",json::array())){int oid=r.value("oid",next++);if(oid<0||!records[si].emplace(oid,r).second)add(Severity::Error,"Structure",si,oid,"Duplicate or negative widget ID.");}}
         auto targetExists=[&](size_t si,int oid){return si<records.size()&&records[si].count(oid);};
         for(const auto& pair:variables){
@@ -78,9 +90,21 @@ std::vector<Issue> Analyze(const json& document,const std::vector<lv_obj_t*>& li
                 if(objects.count(oid)&&objects.at(oid)){auto* o=objects.at(oid);auto* parent=lv_obj_get_parent(o);if(parent){lv_area_t area;lv_obj_get_content_coords(parent,&area);clip={area.x1,area.y1,area.x2-area.x1+1,area.y2-area.y1+1,true};scroll=lv_obj_is_scrollable(parent);overflow=lv_obj_is_overflow_visible(parent);}}
                 if(b.visible&&b.w>0&&b.h>0&&!scroll&&!overflow&&Outside(b,clip))add(Severity::Warning,"Layout",si,oid,name+" extends beyond its visible parent and may be clipped.");
                 const auto& base=Section(r,"base");for(auto field:{std::make_pair("fontId","fonts"),std::make_pair("imageId","images")})if(base.contains(field.first)&&base.at(field.first).is_string()&&!assets[field.second].count(base.at(field.first)))add(Severity::Error,"Assets",si,oid,name+" references a missing "+field.first+" asset.");
-                if(r.contains("advancedKeyboard")){auto trie=r.at("advancedKeyboard").value("trieId",std::string("builtin-en-us"));if(!trie.empty()&&!assets["tries"].count(trie))add(Severity::Error,"Assets",si,oid,name+" references a missing language trie.");auto target=r.at("advancedKeyboard").value("targetOid",-1);if(target>=0&&!targetExists(si,target))add(Severity::Error,"Bindings",si,oid,name+" has a missing keyboard text box target.");}
+                if(r.contains("advancedKeyboard")){keyboardModels(r.at("advancedKeyboard"),si,oid,name);auto target=r.at("advancedKeyboard").value("targetOid",-1);if(target>=0&&!targetExists(si,target))add(Severity::Error,"Bindings",si,oid,name+" has a missing keyboard text box target.");}
                 try{for(const auto& a:Serialization::InteractionActions::Normalize(base.value("events",json::array()))) {
+                    if(!a.value("enabled",true))continue;
                     const auto action=a.at("action").get<std::string>();
+                    const auto version=document.value("runtimeTarget",std::string("9.6"));
+                    if((version=="8.3"||version=="9.1"||version=="9.2"||version=="9.3"||version=="9.5"||version=="9.6") &&
+                        !Serialization::InteractionEvents::Supports(a.at("event"),std::stoi(version.substr(0,1)),std::stoi(version.substr(2))))
+                        add(Severity::Error,"Events",si,oid,name+" uses an event unavailable in LVGL "+version+".");
+                    if(action=="code" && !a.value("code",std::string{}).empty()) {
+                        const auto handler=a.at("handler").get<std::string>();const auto body=std::make_pair(a.at("code").get<std::string>(),a.value("language",std::string("c")));
+                        const auto found=nativeHandlers.find(handler);
+                        if(found!=nativeHandlers.end() && found->second!=body)
+                            add(Severity::Error,"Events",si,oid,name+" defines conflicting code for callback '"+handler+"'. Reuse one implementation or rename the callback.");
+                        else nativeHandlers[handler]=body;
+                    }
                     if(action=="navigate"&&a.at("screen").get<size_t>()>=screens.size())add(Severity::Error,"Actions",si,oid,name+" navigates to a missing screen.");
                     if(a.contains("targetOid")){int target=a.at("targetOid");size_t ts=a.value("targetScreen",si);if(target==-1)target=oid;if(!targetExists(ts,target))add(Severity::Error,"Actions",si,oid,name+" has a broken action target.");else if(action=="validate"){auto type=Kind(records[ts].at(target));if(type!="textarea"&&type!="textBox")add(Severity::Error,"Actions",si,oid,name+" validates a widget that is not a text box.");}}
                     for(const auto& condition:{a,a.value("condition",json::object())})if(condition.contains("variable")&&!variables.count(condition.at("variable")))add(Severity::Error,"Actions",si,oid,name+" references a missing action variable.");

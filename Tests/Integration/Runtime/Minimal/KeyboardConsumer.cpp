@@ -1,6 +1,7 @@
 #include <lvgl_pb_esp32.h>
 #include <lv_advanced_keyboard.h>
 #include <lv_advanced_keyboard_prediction.h>
+#include "../../AdvancedKeyboardLanguageKey.h"
 #include <Serialization/ObjectSerializer.h>
 #include <Serialization/Protobuf.h>
 #include <algorithm>
@@ -55,6 +56,11 @@ int main()
             lv_obj_add_state(textarea,LV_STATE_FOCUSED);lv_obj_send_event(textarea,LV_EVENT_FOCUSED,nullptr);
             Require(lv_advanced_keyboard_get_textarea(keyboard)==textarea && !lv_obj_is_hidden(keyboard),"Focus did not activate the keyboard popup");
             Require(lv_advanced_keyboard_get_keyboard(keyboard),"Native keys missing");
+            Require(lv_advanced_keyboard_get_language_profile_count(keyboard)==2 &&
+                    lv_advanced_keyboard_get_language_button(keyboard) &&
+                    !lv_obj_is_hidden(lv_advanced_keyboard_get_language_button(keyboard)),
+                    "Minimal keyboard omitted its language selector");
+            Require(advanced_keyboard_language_key_layout(keyboard,"space",false),"Minimal language selection is not integrated into the key grid");
             auto* predictor=lv_advanced_keyboard_get_predictor(keyboard);
 #if LVSERIAL_USE_ADVANCED_KEYBOARD_PREDICTION
             Require(predictor && lv_advanced_keyboard_predictor_node_count(predictor)>0,"Built-in trie predictor missing");
@@ -74,11 +80,63 @@ int main()
             Require(changes>0,"Editor changes were not propagated to the widget root");
             Require(lvgl_runtime_get_variable(runtime,"message",&value) && value.type==LVGL_RUNTIME_STRING &&
                     std::strcmp(value.string_value,"Typed text")==0,"Editor changes did not update the bound variable");
+            lv_textarea_set_cursor_pos(textarea,3);
+            for(unsigned pass=0;pass<24;++pass) {
+                const bool french=(pass%2)==0;
+                Require(lv_advanced_keyboard_set_language(keyboard,french?"fr-FR":"en-US"),
+                        "Minimal keyboard could not switch its configured language");
+                Require(std::strcmp(lv_advanced_keyboard_get_language(keyboard),french?"fr-FR":"en-US")==0 &&
+                        lv_advanced_keyboard_get_textarea(keyboard)==textarea && lv_textarea_get_cursor_pos(textarea)==3 &&
+                        std::strcmp(lv_textarea_get_text(textarea),"Typed text")==0,
+                        "Minimal language switching changed the language, target, cursor or text");
+                auto* activePredictor=lv_advanced_keyboard_get_predictor(keyboard);
+#if LVSERIAL_USE_ADVANCED_KEYBOARD_PREDICTION
+                if(french)
+                    Require(activePredictor && lv_advanced_keyboard_predictor_node_count(activePredictor)==4 &&
+                            lv_advanced_keyboard_predictor_contains_folded(activePredictor,"b",1) &&
+                            !lv_advanced_keyboard_predictor_contains_folded(activePredictor,"a",1),
+                            "Minimal French profile did not load its distinct custom model");
+                else {
+                    lv_advanced_keyboard_suggestion_t words[3]{};
+                    Require(activePredictor && lv_advanced_keyboard_predictor_suggest_folded(activePredictor,
+                            "th",2,nullptr,0,nullptr,0,words,3)>0,"Minimal English profile did not restore its model");
+                }
+#else
+                Require(!activePredictor,"Language switching created a predictor in the no-model profile");
+#endif
+                Require(lvgl_runtime_get_variable(runtime,"message",&value) &&
+                        std::strcmp(value.string_value,"Typed text")==0,"Language switching changed the bound variable");
+                Require(advanced_keyboard_language_key_layout(keyboard,french?"espace":"space",false),
+                        "Minimal language switching lost key placement or styling");
+            }
+            Require(lv_advanced_keyboard_set_language(keyboard,"fr-FR"),"Cannot select a transient language before saving");
             const auto saved=Serialization::ObjectSerializer::SerializeObject(keyboard);
             Require(saved.contains("advancedKeyboard") && !saved["advancedKeyboard"].contains("text") &&
                     saved["advancedKeyboard"]["targetOid"]==8,"External textarea association serialization changed");
             Require(saved["advancedKeyboard"]["spellcheck"]==true && saved["advancedKeyboard"]["autocorrectThreshold"]==0.9,
                     "Minimal serializer lost spelling/confidence settings");
+            Require(saved["advancedKeyboard"]["multiLanguage"]==true && saved["advancedKeyboard"]["language"]=="en-US" &&
+                    saved["advancedKeyboard"]["languages"].size()==2,"Minimal serializer overwrote the authored startup language");
+            auto* languageIcon=lv_advanced_keyboard_get_language_button(keyboard);
+            lv_textarea_set_text(textarea,"1.2");
+            lv_advanced_keyboard_set_textarea_input_mode(textarea,LV_ADVANCED_KEYBOARD_INPUT_NUMERIC);
+            lv_textarea_set_cursor_pos(textarea,2);
+            Require(advanced_keyboard_language_key_layout(keyboard,nullptr,true),"Minimal numeric layout did not hide its language icon and restore twelve keys");
+            const auto overlays=lv_obj_get_child_count(lv_layer_top());
+            lv_obj_send_event(lv_advanced_keyboard_get_language_button(keyboard),LV_EVENT_CLICKED,nullptr);
+            Require(lv_obj_get_child_count(lv_layer_top())==overlays,"The hidden numeric language icon opened a menu");
+            Require(lv_advanced_keyboard_set_language(keyboard,"en-US") &&
+                    lv_obj_get_child_count(lv_layer_top())==overlays,"Programmatic numeric language selection opened a menu");
+            Require(advanced_keyboard_language_key_layout(keyboard,nullptr,true) &&
+                    lv_advanced_keyboard_get_textarea(keyboard)==textarea && lv_textarea_get_cursor_pos(textarea)==2 &&
+                    std::strcmp(lv_textarea_get_text(textarea),"1.2")==0,"Numeric language switching changed the target input");
+            for(const auto mode:{LV_ADVANCED_KEYBOARD_INPUT_ALPHANUMERIC,LV_ADVANCED_KEYBOARD_INPUT_UPPERCASE,LV_ADVANCED_KEYBOARD_INPUT_LOWERCASE}) {
+                lv_advanced_keyboard_set_textarea_input_mode(textarea,mode);lv_textarea_set_cursor_pos(textarea,2);
+                Require(lv_advanced_keyboard_get_language_button(keyboard)==languageIcon &&
+                        advanced_keyboard_language_key_layout(keyboard,"space",false),"Text/case mode did not restore the same square language icon");
+                Require(lv_advanced_keyboard_get_textarea(keyboard)==textarea && lv_textarea_get_cursor_pos(textarea)==2 &&
+                        std::strcmp(lv_textarea_get_text(textarea),"1.2")==0,"Restoring the language icon changed its target input");
+            }
             auto* root=lvgl_runtime_screen(runtime,0);Require(root,"Loaded screen missing");
             lv_obj_update_layout(root);const auto previousFlushes=flushes;
             lv_obj_invalidate(root);lv_tick_inc(160);lv_timer_handler();lv_refr_now(display);

@@ -1,4 +1,5 @@
 #include "CCodeGenerator.h"
+#include "MicroPythonCodeGenerator.h"
 #include "ProjectAssets.h"
 #include "Targets/Target.h"
 #include "catch.hpp"
@@ -191,6 +192,54 @@ TEST_CASE("Failed generation leaves existing output untouched", "[targets][io]")
     std::string text((std::istreambuf_iterator<char>(file)), {});
     CHECK(text == "keep this file");
     CHECK_FALSE(generator.GetLastError().empty());
+}
+
+TEST_CASE("Native widget callbacks export once with explicit language and ownership", "[targets][events]")
+{
+    const auto body=std::string("ui_set_v_count(ui_variables.v_count + 1);");
+    const auto record=[&](int id,json events){return json{{"oid",id},{"par",-1},{"base",{{"events",std::move(events)}}},{"button",json::object()}};};
+    json document={{"canvas",{{"width",320},{"height",240}}},{"obj",json::array({
+        record(1,json::array({{{"event","pressed"},{"action","code"},{"handler","on_shared"},{"code",body},{"language","c"}}})),
+        record(2,json::array({{{"event","released"},{"action","code"},{"handler","on_shared"}}})),
+        record(3,json::array({{{"event","ready"},{"action","code"},{"handler","on_disabled"},{"code","INVALID C++ SOURCE"},{"language","cpp"},{"enabled",false}}}))
+    })},{"variables",json::array({{{"var",{{"name","count"},{"dataType",1},{"default",0},{"history",1},{"oid",-1},{"property",""}}}}})}};
+    auto directory=std::filesystem::path(UICREATOR_UNIT_OUTPUT)/"native-events";
+    CCodeGenerator generator;REQUIRE(generator.LoadProject(document));json summary;
+    REQUIRE(generator.Preflight(summary));
+    REQUIRE(summary["manifest"]["eventHandlers"].size()==1);
+    CHECK(summary["manifest"]["eventHandlers"][0]["implementation"]=="inline");
+    REQUIRE(generator.ExportProject(directory.u8string()));
+    auto read=[&](const char* name){std::ifstream stream(directory/name,std::ios::binary);return std::string((std::istreambuf_iterator<char>(stream)),{});};
+    const auto code=read("ui_events.c"),cmake=read("CMakeLists.txt"),callbacks=read("ui_events.h");
+    CHECK(code.find(body)!=std::string::npos);REQUIRE(code.find("void on_shared(")!=std::string::npos);CHECK(code.find("void on_shared(")==code.rfind("void on_shared("));
+    CHECK(code.find("on_disabled")==std::string::npos);CHECK(callbacks.find("on_disabled")==std::string::npos);
+    CHECK(cmake.find("enable_language(CXX)")==std::string::npos);
+    CHECK(read("ui.c").find("LV_EVENT_PRESSED, NULL")!=std::string::npos);
+    CHECK(read("ui.c").find("LV_EVENT_RELEASED, NULL")!=std::string::npos);
+    auto conflicting=document;conflicting["obj"][1]["base"]["events"][0]["code"]="ui_set_v_count(42);";
+    REQUIRE(generator.LoadProject(conflicting));CHECK_FALSE(generator.Preflight(summary));CHECK(generator.GetLastError().find("conflicting")!=std::string::npos);
+    CHECK_FALSE(generator.ExportProject(directory.u8string()));CHECK(read("ui_events.c")==code);
+    auto external=document;external["obj"]=json::array({record(1,json::array({{{"event","clicked"},{"action","code"},{"handler","on_external"},{"language","cpp"}}}))});
+    REQUIRE(generator.LoadProject(external));REQUIRE(generator.ExportProject((directory/"external").u8string()));
+    std::ifstream externalBuild(directory/"external/CMakeLists.txt");const std::string externalCmake((std::istreambuf_iterator<char>(externalBuild)),{});
+    CHECK(externalCmake.find("enable_language(CXX)")==std::string::npos);CHECK_FALSE(std::filesystem::exists(directory/"external/ui_events.cpp"));
+}
+
+TEST_CASE("Widget event versions and native MicroPython rejection are explicit", "[targets][events]")
+{
+    json document={{"canvas",{{"width",320},{"height",240}}},{"obj",json::array({
+        {{"oid",1},{"par",-1},{"base",{{"events",json::array({{{"event","checked"},{"action","code"},{"handler","on_checked"},{"code","(void)event;"}}})}}},{"cb",{{"text","Enable"}}}}
+    })}};
+    CCodeGenerator generator;json summary;REQUIRE(generator.LoadProject(document));
+    generator.SetTargetVersion("9.6");REQUIRE(generator.Preflight(summary));
+    for(const auto* version:{"9.5","9.3","9.2","9.1","8.3"}) {
+        generator.SetTargetVersion(version);CHECK_FALSE(generator.Preflight(summary));CHECK(generator.GetLastError().find("checked")!=std::string::npos);
+    }
+    document["obj"][0]["base"]["events"][0]["event"]="clicked";
+    MicroPythonCodeGenerator python;REQUIRE(python.LoadProject(document));CHECK_FALSE(python.Preflight(summary));
+    CHECK(python.GetLastError().find("Native C/C++ event callbacks")!=std::string::npos);
+    document["obj"][0]["base"]["events"][0]["enabled"]=false;
+    REQUIRE(python.LoadProject(document));CHECK(python.Preflight(summary));
 }
 
 TEST_CASE("Pixel normalization preserves colors, alpha and channel layouts", "[targets][pixels]")

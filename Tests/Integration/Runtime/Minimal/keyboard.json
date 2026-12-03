@@ -12,7 +12,13 @@
         "targetOid": 8,
         "autoFocus": true,
         "hideOnDefocus": true,
+        "language": "en-US",
         "trieId": "builtin-en-us",
+        "multiLanguage": true,
+        "languages": [
+          {"language": "en-US", "trieId": "builtin-en-us"},
+          {"language": "fr-FR", "trieId": "minimal-fr"}
+        ],
         "autocorrect": true,
         "spellcheck": true,
         "autocorrectThreshold": 0.9,
@@ -27,6 +33,9 @@
       "base": {"coords": {"x": 8, "y": 8, "width": 624, "height": 96}},
       "textarea": {"text": "Initial text", "placeholder": "Type a message", "password": false, "maxLength": 64}
     }
+  ],
+  "tries": [
+    {"id": "minimal-fr", "name": "French.ngtr", "format": "ngtr", "data": "TkdUUgMAAAAEAAAAAAAAAAACAAJiAQFiAQE="}
   ],
   "variables": [
     {"var": {"name": "message", "dataType": 0, "default": "Hello", "history": 4, "oid": 8, "property": "text"}}

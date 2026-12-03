@@ -20,10 +20,9 @@
 #endif
 
 struct RuntimeKeyboardMemory {
-    std::string language;
     int width = 0, height = 0;
     const lv_font_t* inheritedFont = nullptr;
-    nlohmann::json rawSettings, settings;
+    nlohmann::json rawSettings, settings, languages;
     size_t widgets = 0;
     std::vector<const lv_font_t*> fonts;
     bool inputKnown = false, attempted = false, available = false;
@@ -161,9 +160,9 @@ void MeasureRuntimeKeyboard(RuntimeKeyboardMemory& profile,lv_obj_t* canvas,lv_g
     const auto* font=lv_obj_get_style_text_font(canvas,LV_PART_MAIN);
     const int width=lv_obj_get_width(canvas),screenHeight=lv_obj_get_height(canvas);
     const int height=(std::min)(settings.value("height",Serialization::ProjectKeyboard::DefaultHeight(screenHeight)),screenHeight);
-    const auto& language=settings.at("language").get_ref<const std::string&>();
-    if(profile.attempted && profile.language==language && profile.width==width && profile.height==height && profile.inheritedFont==font)return;
-    profile.language=language;profile.width=width;profile.height=height;profile.inheritedFont=font;
+    const auto languages=Serialization::AdvancedKeyboardLanguageProfiles(settings);
+    if(profile.attempted && profile.languages==languages && profile.width==width && profile.height==height && profile.inheritedFont==font)return;
+    profile.languages=languages;profile.width=width;profile.height=height;profile.inheritedFont=font;
     profile.attempted=true;profile.available=false;
     profile.widgets=0;profile.fonts.clear();
     KeyboardMemoryProbe probe(lv_obj_get_display(canvas),group);
@@ -174,11 +173,24 @@ void MeasureRuntimeKeyboard(RuntimeKeyboardMemory& profile,lv_obj_t* canvas,lv_g
     auto* keyboard=lv_advanced_keyboard_create(probe.screen);
     if(!keyboard)throw std::bad_alloc();
     lv_obj_set_size(keyboard,width,height);
-    if(!lv_advanced_keyboard_set_language(keyboard,language.c_str()))
-        throw std::invalid_argument("Could not measure the keyboard language");
-    lv_advanced_keyboard_set_right_to_left(keyboard,settings.at("rightToLeft").get<bool>());
+    // Measure only the LVGL tree and font resources. Prediction assets and
+    // workspace are excluded from this estimate, so never load project tries.
+    std::vector<lv_advanced_keyboard_language_profile_t> descriptors;
+    descriptors.reserve(languages.size());
+    for(const auto& language:languages)descriptors.push_back({
+        language.at("language").get_ref<const std::string&>().c_str(),nullptr,0,nullptr,0,
+        false,language.at("rightToLeft").get<bool>()});
+    if(!lv_advanced_keyboard_set_language_profiles(keyboard,descriptors.data(),descriptors.size(),
+        settings.at("language").get_ref<const std::string&>().c_str()))
+        throw std::invalid_argument("Could not measure the keyboard languages");
     ProfileFonts fonts;
-    profile.widgets=WidgetInstanceBytes(keyboard,keyboard,fonts);
+    // One layout exists at a time. Its largest persistent tree includes the
+    // language button, while every enabled script's font is an export resource.
+    for(const auto& language:languages) {
+        if(!lv_advanced_keyboard_set_language(keyboard,language.at("language").get_ref<const std::string&>().c_str()))
+            throw std::invalid_argument("Could not measure the keyboard language");
+        profile.widgets=(std::max)(profile.widgets,WidgetInstanceBytes(keyboard,keyboard,fonts));
+    }
     profile.fonts.assign(fonts.fonts.begin(),fonts.fonts.end());
     profile.available=true;
 #else
@@ -211,7 +223,7 @@ void MemoryHintEvent(lv_event_t* event)
         lv_obj_set_style_text_color(hint->popup,lv_color_hex(EditorStyle::Text),0);
         lv_obj_set_clickable(hint->popup,false);lv_obj_set_scrollable(hint->popup,false);
         auto* text=lv_label_create(hint->popup);lv_obj_set_width(text,LV_PCT(100));lv_label_set_long_mode(text,LV_LABEL_LONG_MODE_WRAP);
-        lv_label_set_text(text,"LVGL widget instances plus unique used bitmap-font structures, glyphs, bitmap, Unicode and kerning tables. Includes the configured runtime keyboard and fallback fonts; shared fonts count once per screen. Excludes prediction tries/engine workspace, source TTFs, allocator overhead, text/style/image buffers, opaque external font data and temporary rendering memory. Sizes use the current native LVGL build.");
+        lv_label_set_text(text,"LVGL widget instances plus unique used bitmap-font structures, glyphs, bitmap, Unicode and kerning tables. Includes the largest configured keyboard layout and fonts for every enabled language; shared fonts count once per screen. Excludes prediction tries/engine workspace, source TTFs, allocator overhead, text/style/image buffers, opaque external font data, temporary menus and rendering memory. Sizes use the current native LVGL build.");
         lv_obj_update_layout(hint->popup);lv_area_t anchor{};lv_obj_get_coords(hint->label,&anchor);
         const int width=lv_obj_get_width(hint->popup),height=lv_obj_get_height(hint->popup);
         const int x=std::clamp(anchor.x1,4,(std::max)(4,lv_display_get_horizontal_resolution(display)-width-4));

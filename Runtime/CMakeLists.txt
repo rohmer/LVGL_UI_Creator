@@ -60,6 +60,17 @@ if(BUILD_TESTING AND TARGET UICreatorCodeGenFixture)
     add_test(NAME LVGLRuntimeUnit COMMAND LVGLProjectUnitTests "[runtime]")
     add_test(NAME LVGLGeneratorUnit COMMAND LVGLProjectUnitTests "[targets]")
     set_tests_properties(LVGLRuntimeUnit LVGLGeneratorUnit PROPERTIES TIMEOUT 60)
+    if(LVGL_RUNTIME_TARGET STREQUAL "9.6")
+        add_executable(LVGLBoardEventCallbackTests ../Tests/Integration/Runtime/BoardEventCallbacks.cpp linux/Board.cpp)
+        target_compile_features(LVGLBoardEventCallbackTests PRIVATE cxx_std_17)
+        target_include_directories(LVGLBoardEventCallbackTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/linux/include" "${CMAKE_CURRENT_SOURCE_DIR}/windows/include")
+        target_link_libraries(LVGLBoardEventCallbackTests PRIVATE LVGLRuntime::Runtime LVSerial)
+        if(MSVC)
+            target_compile_options(LVGLBoardEventCallbackTests PRIVATE /utf-8)
+        endif()
+        add_test(NAME LVGLBoardEventCallbacks COMMAND LVGLBoardEventCallbackTests)
+        set_tests_properties(LVGLBoardEventCallbacks PROPERTIES TIMEOUT 30 LABELS "functional;runtime;board;interactions;events")
+    endif()
     add_executable(LVGLRuntimeMediaTests ../Tests/Integration/Runtime/Media.cpp)
     target_link_libraries(LVGLRuntimeMediaTests PRIVATE LVGLRuntime::Runtime LVSerial UICreatorImageConversion UICreatorFontConversion)
     add_test(NAME LVGLRuntimeMedia COMMAND LVGLRuntimeMediaTests "${PROJECT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/media-output")
@@ -116,6 +127,13 @@ if(BUILD_TESTING AND TARGET UICreatorCodeGenFixture)
         -P "${PROJECT_SOURCE_DIR}/Tests/Integration/Runtime/Minimal/VerifyAdvancedControls.cmake")
     set_tests_properties(LVGLRuntimeAdvancedControlsMinimal PROPERTIES TIMEOUT 240 DEPENDS UICreatorAdvancedControls
         LABELS "functional;firmware;protobuf;minimal;advanced-controls")
+    add_test(NAME LVGLRuntimeEventsMinimal COMMAND "${CMAKE_COMMAND}"
+        "-DSOURCE_ROOT=${PROJECT_SOURCE_DIR}" "-DBINARY_DIR=${PROJECT_BINARY_DIR}/minimal-widget-events"
+        "-DPYTHON=${Python3_EXECUTABLE}" "-DPARENT_GENERATOR=${CMAKE_GENERATOR}"
+        "-DPARENT_TOOLCHAIN=${CMAKE_TOOLCHAIN_FILE}" "-DPARENT_EMULATOR_SETTINGS=${controls_minimal_emulator_settings}"
+        -P "${PROJECT_SOURCE_DIR}/Tests/Integration/Runtime/Minimal/Events/Verify.cmake")
+    set_tests_properties(LVGLRuntimeEventsMinimal PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE
+        LABELS "functional;firmware;protobuf;minimal;interactions;events")
     add_test(NAME LVGLRuntimeAdvancedKeyboardMinimal COMMAND "${CMAKE_COMMAND}"
         "-DSOURCE_ROOT=${PROJECT_SOURCE_DIR}" "-DBINARY_DIR=${PROJECT_BINARY_DIR}/minimal-keyboard-runtime"
         "-DPYTHON=${Python3_EXECUTABLE}" "-DPARENT_GENERATOR=${CMAKE_GENERATOR}"

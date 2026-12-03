@@ -1,5 +1,6 @@
 #pragma once
 #include "../../3rdParty/JSON/json.hpp"
+#include "InteractionEvents.h"
 #include <lvgl/lvgl.h>
 #include <functional>
 #include <map>
@@ -29,14 +30,17 @@ struct Hooks {
     // Optional host guard for programmatic output updates; ordinary contexts
     // keep processing authored user actions when this callback is absent.
     std::function<bool()> enabled;
+    // Resolve a named application callback. The native event is borrowed for
+    // this synchronous call; returning false reports an unresolved handler.
+    std::function<bool(const std::string&, lv_event_t*, size_t, int)> callback;
 };
 class Context {
     struct Binding;
-    Hooks hooks;
-    bool executing = false;
-    std::vector<std::unique_ptr<Binding>> bindings;
+    struct State;
+    std::shared_ptr<State> state;
     static void Dispatch(lv_event_t* event);
-    bool Execute(Binding& binding, const json& action);
+    static void AuthoredDeleted(lv_event_t* event);
+    static bool Execute(const std::shared_ptr<State>& state, Binding& binding, const json& action, lv_event_t* event);
 public:
     explicit Context(Hooks callbacks);
     ~Context();

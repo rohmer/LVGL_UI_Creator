@@ -1,3 +1,51 @@
+# LVGL UI Creator 1.0.0
+
+## Widget events and native code
+
+- Add an Events section to every authored widget and an Edit > Edit widget
+  events command, with searchable event choices matched to each widget and LVGL
+  target, ordered bindings, conditions and enable/disable controls.
+- Write C or C++ callback bodies in a monospaced editor or call an
+  application-owned function. Protect unapplied drafts through widget/screen
+  changes, variable renaming, undo/redo, saves and exports.
+- Preserve code, callback names and language settings in JSON, Protobuf and XML.
+  Generate ui_events.h and separate C/C++ source files, validate conflicting
+  definitions before writing, and enable C++ only when a body requires it.
+- Trace native callback requests in F6; compiled exports execute native code.
+  Protobuf/XML applications can resolve saved callback names through the core,
+  window and Linux/Raspberry Pi board runtime APIs.
+- Route advanced Text box editing events through its Entry while preserving
+  authored widget targets. Handle source deletion, callback exceptions,
+  reentrant navigation, deferred runtime destruction and reload error recovery.
+- Keep generated device widget closures minimal and discard authoring bodies
+  from private runtime metadata. MicroPython exports explicitly report active
+  native handlers instead of silently omitting them.
+
+## Multilingual Advanced Keyboard
+
+- Enable multiple project languages and choose each language's keyboard and
+  trie. Switch repeatedly from the square globe key beside the space bar;
+  changing a language loads its matching layout, model and text direction.
+- Give the space bar the remaining row width and keep the numeric keyboard's
+  original numeric/delete layout without a language key.
+- Bundle all configured language/trie profiles in generated projects and
+  portable device toolkits, using the shared AdvancedKeyboard dependency.
+- Preserve the keyboard's spell checking, selected-word replacement,
+  90% default autocorrect threshold and confident suggestion behavior.
+- Allow Windows preview/display projects to share design files safely.
+
+## Installers and verification
+
+- Publish separate Creator installers for Windows x64/x86, Linux x64/ARM64
+  (64-bit Raspberry Pi), and macOS Intel/Apple Silicon, plus matching Windows
+  Corpus Workbench setups with Keyboard Simulator.
+- Include current device SDKs, the Events guide and the pinned shared keyboard.
+  Creator's Windows installers automatically install the matching Workbench.
+- Validate native exports against LVGL 9.6, 9.5, 9.3, 9.2, 9.1 and 8.3, editable
+  format roundtrips, runtime callbacks, editor workflows and minimal device
+  consumers. Linux ARM64 execution checks use QEMU. macOS packages use ad-hoc
+  application signatures; installer PKGs are unsigned and not notarized.
+
 # LVGL UI Creator 0.9.6.2
 
 ## Property inspector and export completion

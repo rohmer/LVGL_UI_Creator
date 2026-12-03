@@ -88,6 +88,7 @@ UI::UI(lv_indev_t* kb_indev)
 #if LVGL_VERSION_MAJOR >= 9
     CreateMenuBar();
     CreateWorkspace();
+    propertyWindow->editWidgetEvents=[this]{InteractionEditor::Open(propertyWindow,[this]{return ProjectDocument();});};
     propertyWindow->projectKeyboardSettings = [this] {
         return Serialization::ProjectKeyboard::Normalize(projectMetadata.value("advancedKeyboard",json::object()));
     };
@@ -351,6 +352,7 @@ void UI::SessionTick()
 }
 bool UI::GuardDestructive(const std::string& action)
 {
+    if(!InteractionEditor::ApplyPending())return true;
     if (!protectWork || allowDestructive || !Dirty()) return false;
     if (fileDialog) return true;
     pendingAction = action;
@@ -543,6 +545,7 @@ void UI::InstallProject(Serialization::LoadedProject restored,int selection) {
 
 void UI::RenameVariableReferences(const std::string& oldName, const std::string& newName)
 {
+    if(!InteractionEditor::ApplyPending())throw std::runtime_error("Apply or discard the invalid widget-event draft before renaming or removing a variable.");
     auto rewrite = [&](json& events) {
         if (!events.is_array()) return false;
         bool changed = false;
@@ -604,6 +607,7 @@ bool UI::HandleShortcut(int key,bool control,bool shift,bool alt) {
         if (key == SDLK_ESCAPE && !control && !alt) { toolBar->CancelVariableConnection(); return true; }
         return false;
     }
+    if(!menuPopup&&InteractionEditor::HandleKey(key,control,shift,alt))return true;
     auto* inputGroup = EditorKeyboardGroup();
     auto* focusedInput = inputGroup ? lv_group_get_focused(inputGroup) : nullptr;
     bool canvasInput = false;
@@ -645,7 +649,7 @@ bool UI::HandleShortcut(int key,bool control,bool shift,bool alt) {
         if(focused && std::find(objects.begin(),objects.end(),focused)==objects.end() && (lv_obj_check_type(focused,&lv_textarea_class) || lv_obj_check_type(focused,&lv_spinbox_class)))return false;
         if(SelectionCount()){MenuAction("delete");return true;}
     }
-    if(control && key=='s' && !fileDialog){MenuAction(shift?"save-as":"save");return true;}
+    if(control && key=='s' && !fileDialog){if(InteractionEditor::ApplyPending())MenuAction(shift?"save-as":"save");return true;}
     if(control && key=='o' && !fileDialog){MenuAction("open");return true;}
     if(control && key=='n' && !fileDialog){MenuAction("new");return true;}
     return false;
@@ -734,6 +738,7 @@ void UI::ShowFileDialog(bool save, bool binary, bool cCode, bool microPython, bo
 
 void UI::MenuAction(const std::string& action)
 {
+    if(!InteractionEditor::BeforeAction(action)){CloseMenu();return;}
     if(action!="commands"&&action!="property-search")CommandPalette::Close();
     ProductWindows::Close();
     if (action.rfind("menu:", 0) == 0)

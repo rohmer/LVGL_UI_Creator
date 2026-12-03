@@ -25,6 +25,69 @@ def selected_trie(settings: dict) -> str:
     return identity
 
 
+def _language_profile(settings: dict) -> dict:
+    if not isinstance(settings, dict):
+        raise ValueError("Keyboard language profiles must be objects")
+    language = settings.get("language", "en-US")
+    identity = selected_trie(settings)
+    size = settings.get("trieSizeKiB", 0)
+    if type(size) is not int or size not in (0, 16, 64, 256, 4096):
+        raise ValueError("trieSizeKiB must be 0, 16, 64, 256 or 4096")
+    rtl = settings.get("rightToLeft", language in ("ar-SA", "ur-PK"))
+    if type(rtl) is not bool:
+        raise ValueError("rightToLeft must be a boolean")
+    return {"language": language, "trieId": identity, "trieSizeKiB": size, "rightToLeft": rtl}
+
+
+def normalize_language_settings(settings: dict) -> dict:
+    """Mirror the shared authoring normalizer, retaining inactive choices."""
+    if not isinstance(settings, dict):
+        raise ValueError("Advanced Keyboard properties must be an object")
+    multiple = settings.get("multiLanguage", False)
+    if type(multiple) is not bool:
+        raise ValueError("multiLanguage must be a boolean")
+    profiles, identities = [], set()
+    if "languages" in settings:
+        values = settings["languages"]
+        if not isinstance(values, list) or len(values) > 14 or (multiple and not values):
+            raise ValueError("Keyboard languages must contain 1 to 14 unique language profiles")
+        for value in values:
+            if not isinstance(value, dict) or "language" not in value:
+                raise ValueError("Each keyboard profile needs a language")
+            profile = _language_profile(value)
+            if profile["language"] in identities:
+                raise ValueError("Keyboard language profiles must be unique")
+            identities.add(profile["language"])
+            profiles.append(profile)
+    default_source = dict(settings)
+    if "language" not in settings and profiles:
+        default_source["language"] = profiles[0]["language"]
+    language = default_source.get("language", "en-US")
+    for profile in profiles:
+        if profile["language"] == language:
+            for key in ("trieId", "trieSizeKiB", "rightToLeft"):
+                if key not in settings:
+                    default_source[key] = profile[key]
+    default = _language_profile(default_source)
+    for index, profile in enumerate(profiles):
+        if profile["language"] == default["language"]:
+            profiles[index] = default
+            break
+    else:
+        if multiple and "languages" in settings:
+            raise ValueError("The default keyboard language must be enabled")
+        if len(profiles) <= 1:
+            profiles.clear()
+        profiles.append(default)
+    return dict(default, multiLanguage=multiple, languages=profiles)
+
+
+def language_profiles(settings: dict) -> list[dict]:
+    """Effective runtime profiles; disabled language choices pull in no assets."""
+    normalized = normalize_language_settings(settings)
+    return normalized["languages"] if normalized["multiLanguage"] else [_language_profile(normalized)]
+
+
 def text_features(model: bytes) -> tuple[bool, bool]:
     """Inspect Unicode along validated paths, including bytes inside radix spans."""
     version = int.from_bytes(model[4:8], "little")
@@ -77,9 +140,13 @@ def references(document: dict) -> set[str]:
         if isinstance(value, list):
             for child in value: walk(child)
         elif isinstance(value, dict):
-            if "base" in value and isinstance(value.get("advancedKeyboard"), dict):
-                identity = selected_trie(value["advancedKeyboard"])
-                if identity: result.add(identity)
+            if isinstance(value.get("advancedKeyboard"), dict):
+                settings = value["advancedKeyboard"]
+                if "enabled" in settings and type(settings["enabled"]) is not bool:
+                    raise ValueError("Project keyboard enabled must be a boolean")
+                if settings.get("enabled", True):
+                    for profile in language_profiles(settings):
+                        if profile["trieId"]: result.add(profile["trieId"])
             for key, child in value.items():
                 if key != "tries": walk(child)
     walk(document)

@@ -12,6 +12,15 @@ class TrieLibrary {
     Serialization::ProjectTries::CatalogPtr catalog;
     std::map<std::string,std::string> bundledIds;
 public:
+    static std::string SizeLabel(uint32_t sizeKiB) {
+        const auto size=sizeKiB>=1024 && sizeKiB%1024==0?std::to_string(sizeKiB/1024)+" MiB":std::to_string(sizeKiB)+" KiB";
+        return size+(sizeKiB<=16?" (small)":sizeKiB<=64?" (medium)":sizeKiB<=256?" (large)":" (extra large)");
+    }
+    static const BundledTries::Model* SmallestBundle(const std::string& language) {
+        const BundledTries::Model* found=nullptr;
+        for(const auto& model:BundledTries::Models())if(model.language==language && (!found || model.sizeKiB<found->sizeKiB))found=&model;
+        return found;
+    }
     const json& ToJSON() const { return records; }
     void Load(const json& input) {
         auto normalized=Serialization::ProjectTries::Normalize(input);
@@ -49,19 +58,32 @@ public:
     }
     json LanguageSettings(const json& previous,const std::string& language) {
         if(previous.at("language")==language)return json::object();
+        if(previous.value("multiLanguage",false)) {
+            for(const auto& profile:previous.at("languages"))if(profile.at("language")==language)return profile;
+            throw std::invalid_argument("Enable this keyboard language before making it the default");
+        }
         const auto id=previous.value("trieId",std::string{});
         const auto tier=previous.value("trieSizeKiB",0u);
         const bool rtl=language=="ar-SA"||language=="ur-PK";
         if(!id.empty()&&id!="builtin-en-us"&&!tier)
             return {{"language",language},{"rightToLeft",rtl}};
         const auto* matching=BundledTries::Find(language,tier?tier:16u);
-        if(!matching)matching=BundledTries::Find(language,16);
+        if(!matching)matching=SmallestBundle(language);
         if(matching) {
             auto patch=BundledSettings(language,matching->sizeKiB);
             patch["rightToLeft"]=rtl;
             return patch;
         }
         return {{"language",language},{"rightToLeft",rtl},{"trieId",""},{"trieSizeKiB",0}};
+    }
+    // A newly enabled locale gets its own vocabulary. Never inherit another
+    // language's explicitly loaded custom dictionary while building a list.
+    json NewLanguageProfile(const std::string& language) {
+        const auto* model=SmallestBundle(language);
+        json settings=model?BundledSettings(language,model->sizeKiB)
+            :json{{"language",language},{"trieId",""},{"trieSizeKiB",0}};
+        settings["rightToLeft"]=language=="ar-SA"||language=="ur-PK";
+        return Serialization::NormalizeAdvancedKeyboardLanguageProfile(settings);
     }
     void Apply(lv_obj_t* keyboard,const std::string& id) {
         EditorEdit::Scope edit;
@@ -88,6 +110,9 @@ public:
     void ApplyLanguage(lv_obj_t* keyboard,const std::string& language) {
         const auto previous=Serialization::AdvancedKeyboard::ToJSON(keyboard).at("advancedKeyboard");
         if(previous.at("language")==language)return;
+        if(previous.value("multiLanguage",false)) {
+            EditorEdit::Scope edit;ApplySettings(keyboard,LanguageSettings(previous,language));return;
+        }
         const auto id=previous.value("trieId",std::string{});
         const auto tier=previous.value("trieSizeKiB",0u);
         if(!id.empty()&&id!="builtin-en-us"&&!tier) {
@@ -96,7 +121,7 @@ public:
             return;
         }
         const auto* matching=BundledTries::Find(language,tier?tier:16u);
-        if(!matching)matching=BundledTries::Find(language,16);
+        if(!matching)matching=SmallestBundle(language);
         if(matching) {ApplyBundled(keyboard,language,matching->sizeKiB);return;}
         EditorEdit::Scope edit;
         ApplySettings(keyboard,{{"language",language},{"rightToLeft",language=="ar-SA"||language=="ur-PK"},
@@ -111,8 +136,7 @@ public:
         if(Serialization::AdvancedKeyboard::Type(root)) {
             const auto settings=Serialization::AdvancedKeyboard::ToJSON(root).at("advancedKeyboard");
             Serialization::ProjectTries::Scope scope(catalog);
-            Serialization::ProjectTries::Attach(root,settings.value("trieId",std::string("builtin-en-us")),
-                settings.value("autocorrect",true),settings.value("autocorrectThreshold",0.9));
+            Serialization::ProjectTries::ConfigureLanguages(root, settings);
         }
         for(uint32_t i=0;i<lv_obj_get_child_count(root);++i)Rebind(lv_obj_get_child(root,i));
     }

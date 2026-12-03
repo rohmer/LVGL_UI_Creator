@@ -240,7 +240,19 @@ struct Exporter {
     void styles(json& base) {
         if (base.contains("accessibility") && base["accessibility"].contains("tabIndex"))
             throw std::invalid_argument("Explicit focus tabIndex needs application-owned MicroPython input-group setup; remove the authored tabIndex before exporting");
-        if (base.contains("events")) base["events"] = Serialization::InteractionActions::Normalize(base.at("events"));
+        if (base.contains("events")) {
+            auto events=json::array();
+            for(const auto& action:Serialization::InteractionActions::Normalize(base.at("events"))) {
+                if(!action.value("enabled",true))continue;
+                if(action.at("action")=="code")
+                    throw std::invalid_argument("Native C/C++ event callbacks require a compiled C export or an application-registered Protobuf/XML runtime callback. MicroPython does not execute native source; attach Python callbacks in application-owned code.");
+                const auto event=action.at("event").get<std::string>();
+                if(event!="clicked" && event!="value_changed" && event!="ready")
+                    throw std::invalid_argument("MicroPython authored actions currently support Clicked, Value changed and Ready / Enter. Attach the '"+event+"' event from application-owned Python code.");
+                events.push_back(action);
+            }
+            base["events"]=std::move(events);
+        }
         if (base.contains("coords")) for (auto& property : base["coords"].items()) coordinate(property.value());
         if (base.contains("style") && base["style"].contains("text") && base["style"]["text"].contains("font"))
             base["style"]["text"]["font"] = font(base["style"]["text"]["font"]);

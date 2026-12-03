@@ -6,6 +6,7 @@
 #include "../Utils/CommandPalette.h"
 #include "../Utils/EditorControls.h"
 #include "../Utils/EditorIcons.h"
+#include "../Interactions/InteractionEditor.h"
 #include "../Screens/ScreenFlowWindow.h"
 #include <fstream>
 #ifdef _WIN32
@@ -42,6 +43,7 @@ void UI::ApplyMetadata(json patch){
 }
 bool UI::SelectScreen(size_t index){
     if(index>=ScreenCount())return false;if(index==editingScreen){propertyWindow->SetSelectedObject(simWindow->GetDrawSurface());RefreshScreensDock();return true;}
+    if(!InteractionEditor::ApplyPending())return false;
     auto doc=ProjectDocument();Serialization::ProjectScreens::Select(doc,index);
     auto loaded=Serialization::Project::FromJSON(doc);
     switchingScreen=true;const bool previous=restoringHistory;restoringHistory=true;

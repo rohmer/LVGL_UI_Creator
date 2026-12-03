@@ -1,10 +1,18 @@
 #include "ProjectTries.h"
 #include "Base64.h"
 #include "RuntimeFeatures.h"
+#include "AdvancedKeyboardSettings.h"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <set>
+#include <map>
 #include <stdexcept>
+#include <vector>
+
+#if LVSERIAL_USE_ADVANCED_KEYBOARD
+#include <lv_advanced_keyboard.h>
+#endif
 
 #if LVSERIAL_USE_ADVANCED_KEYBOARD_PREDICTION
 #include <lv_advanced_keyboard_prediction.h>
@@ -175,12 +183,18 @@ void Array(const json& tries)
 struct ProjectTries::Catalog { std::map<std::string, std::shared_ptr<Asset>> assets; };
 namespace {
 thread_local ProjectTries::CatalogPtr currentCatalog;
-#if LVSERIAL_USE_ADVANCED_KEYBOARD_PREDICTION
+#if LVSERIAL_USE_ADVANCED_KEYBOARD
 struct Attachment {
     std::string id;
     std::shared_ptr<Asset> asset;
     lv_advanced_keyboard_predictor_t* predictor = nullptr;
-    ~Attachment() { lv_advanced_keyboard_predictor_destroy(predictor); }
+    json profiles;
+    std::map<std::string, std::shared_ptr<Asset>> languageAssets;
+    ~Attachment() {
+#if LVSERIAL_USE_ADVANCED_KEYBOARD_PREDICTION
+        lv_advanced_keyboard_predictor_destroy(predictor);
+#endif
+    }
 };
 void DeleteAttachment(lv_event_t* event) { delete static_cast<Attachment*>(lv_event_get_user_data(event)); }
 Attachment* Attached(lv_obj_t* widget)
@@ -259,9 +273,10 @@ void ProjectTries::PruneUnused(json& document)
             const auto& settings = value.at("advancedKeyboard");
             if (!settings.is_object()) throw std::invalid_argument("Advanced Keyboard properties must be an object");
             if (!settings.contains("enabled") || settings.value("enabled", false)) {
-                const auto language = settings.value("language", std::string("en-US"));
-                const auto id = settings.value("trieId", language == "en-US" ? std::string(kBuiltin) : std::string{});
-                if (!id.empty() && id != kBuiltin) referenced.insert(id);
+                for (const auto& profile : AdvancedKeyboardLanguageProfiles(settings)) {
+                    const auto id = profile.at("trieId").get<std::string>();
+                    if (!id.empty() && id != kBuiltin) referenced.insert(id);
+                }
             }
         }
         for (const auto& child : value.items()) if (child.key() != "tries") self(self, child.value());
@@ -319,9 +334,14 @@ void ProjectTries::Attach(lv_obj_t* widget, const std::string& trieId, bool auto
     if (!trieId.empty() && trieId != kBuiltin) {
         if (currentCatalog) { const auto found = currentCatalog->assets.find(trieId); if (found != currentCatalog->assets.end()) asset = found->second; }
         if (!asset && attached && attached->id == trieId) asset = attached->asset;
+        if (!asset && attached) {
+            const auto found = attached->languageAssets.find(trieId);
+            if (found != attached->languageAssets.end()) asset = found->second;
+        }
         if (!asset) throw std::invalid_argument("Unknown project trie: " + trieId);
     }
-    if (attached && attached->id == trieId && attached->asset == asset &&
+    if (attached && attached->profiles.is_null() && !lv_advanced_keyboard_get_language_profile_count(widget) &&
+        attached->id == trieId && attached->asset == asset &&
         lv_advanced_keyboard_get_predictor(widget) == attached->predictor) {
         lv_advanced_keyboard_set_autocorrect(widget, autocorrect);
         lv_advanced_keyboard_set_autocorrect_threshold(widget, threshold); return;
@@ -336,14 +356,112 @@ void ProjectTries::Attach(lv_obj_t* widget, const std::string& trieId, bool auto
         }
         attached = next.release();
     }
+    // Retire the widget-owned multilingual workspace before releasing any of
+    // its borrowed bytes. The replacement was constructed first, so failure
+    // to allocate it leaves the current language and model untouched.
+    if (lv_advanced_keyboard_get_language_profile_count(widget) &&
+        !lv_advanced_keyboard_set_language_profiles(widget, nullptr, 0, nullptr)) {
+        lv_advanced_keyboard_predictor_destroy(predictor);
+        throw std::runtime_error("Cannot clear Advanced Keyboard language profiles during a transition");
+    }
     lv_advanced_keyboard_set_predictor(widget, predictor);
     lv_advanced_keyboard_predictor_destroy(attached->predictor);
     attached->predictor = predictor; attached->asset = std::move(asset); attached->id = trieId;
+    attached->profiles = nullptr; attached->languageAssets.clear();
+    lv_advanced_keyboard_set_autocorrect(widget, autocorrect);
+    lv_advanced_keyboard_set_autocorrect_threshold(widget, threshold);
+#else
+    if (!trieId.empty()) throw std::invalid_argument("Prediction is disabled in this firmware profile");
+#if LVSERIAL_USE_ADVANCED_KEYBOARD
+    if (lv_advanced_keyboard_get_language_profile_count(widget) &&
+        !lv_advanced_keyboard_set_language_profiles(widget, nullptr, 0, nullptr))
+        throw std::runtime_error("Cannot clear Advanced Keyboard language profiles during a transition");
+    lv_advanced_keyboard_set_predictor(widget, nullptr);
+    if (auto* attached = Attached(widget)) { attached->profiles = nullptr; attached->languageAssets.clear(); }
     lv_advanced_keyboard_set_autocorrect(widget, autocorrect);
     lv_advanced_keyboard_set_autocorrect_threshold(widget, threshold);
 #else
     (void)autocorrect;
-    if (!trieId.empty()) throw std::invalid_argument("Prediction is disabled in this firmware profile");
+#endif
+#endif
+}
+
+void ProjectTries::ConfigureLanguages(lv_obj_t* widget, const json& input, bool resetLanguage)
+{
+#if LVSERIAL_USE_ADVANCED_KEYBOARD
+    if (!widget || !lv_advanced_keyboard_is_instance(widget))
+        throw std::invalid_argument("Language profiles require an Advanced Keyboard");
+    const auto settings = NormalizeAdvancedKeyboardSettings(input);
+    const auto profiles = AdvancedKeyboardLanguageProfiles(settings);
+    if (!settings.at("multiLanguage").get<bool>()) {
+        Attach(widget, settings.at("trieId").get<std::string>(),
+            settings.at("autocorrect").get<bool>(), settings.at("autocorrectThreshold").get<double>());
+        if (!lv_advanced_keyboard_set_language(widget, settings.at("language").get_ref<const std::string&>().c_str()))
+            throw std::invalid_argument("Could not select Advanced Keyboard language");
+        lv_advanced_keyboard_set_right_to_left(widget, settings.at("rightToLeft").get<bool>());
+        return;
+    }
+
+    auto* attached = Attached(widget);
+    std::map<std::string, std::shared_ptr<Asset>> assets;
+    std::vector<lv_advanced_keyboard_language_profile_t> descriptions;
+    descriptions.reserve(profiles.size());
+    for (const auto& profile : profiles) {
+        const auto& id = profile.at("trieId").get_ref<const std::string&>();
+        std::shared_ptr<Asset> asset;
+        if (!id.empty() && id != kBuiltin) {
+            if (currentCatalog) {
+                const auto found = currentCatalog->assets.find(id);
+                if (found != currentCatalog->assets.end()) asset = found->second;
+            }
+            if (!asset && attached) {
+                const auto found = attached->languageAssets.find(id);
+                if (found != attached->languageAssets.end()) asset = found->second;
+                else if (attached->id == id) asset = attached->asset;
+            }
+            if (!asset) throw std::invalid_argument("Unknown project trie: " + id);
+            assets.emplace(id, asset);
+        }
+#if !LVSERIAL_USE_ADVANCED_KEYBOARD_PREDICTION
+        if (!id.empty()) throw std::invalid_argument("Prediction is disabled in this firmware profile");
+#endif
+        descriptions.push_back({profile.at("language").get_ref<const std::string&>().c_str(),
+            asset ? asset->trie.Data() : nullptr, asset ? asset->trie.Size() : 0,
+            asset ? asset->index.Data() : nullptr, asset ? asset->index.Size() : 0,
+            id == kBuiltin, profile.at("rightToLeft").get<bool>()});
+    }
+
+    const auto& authored = settings.at("language").get_ref<const std::string&>();
+    const auto* active = lv_advanced_keyboard_get_language(widget);
+    bool keepActive = !resetLanguage;
+    if (keepActive) keepActive = std::any_of(profiles.begin(), profiles.end(), [&](const json& value) {
+        return value.at("language") == active;
+    });
+    const std::string initial = keepActive ? active : authored;
+    const bool unchanged = attached && attached->profiles == profiles && attached->languageAssets == assets &&
+        lv_advanced_keyboard_get_language_profile_count(widget) == profiles.size();
+    if (!unchanged) {
+        auto retainedProfiles = profiles; // Finish allocations before the live widget switches borrowed spans.
+        if (!attached) {
+            auto next = std::make_unique<Attachment>();
+            if (!lv_obj_add_event_cb(widget, DeleteAttachment, LV_EVENT_DELETE, next.get())) throw std::bad_alloc();
+            attached = next.release();
+        }
+        if (!lv_advanced_keyboard_set_language_profiles(widget, descriptions.data(), descriptions.size(), initial.c_str()))
+            throw std::invalid_argument("Cannot configure Advanced Keyboard language models; model support may be disabled or memory exhausted");
+#if LVSERIAL_USE_ADVANCED_KEYBOARD_PREDICTION
+        lv_advanced_keyboard_predictor_destroy(attached->predictor);
+#endif
+        attached->predictor = nullptr; attached->asset.reset(); attached->id.clear();
+        attached->profiles = std::move(retainedProfiles); attached->languageAssets = std::move(assets);
+    }
+    else if (resetLanguage && initial != active && !lv_advanced_keyboard_set_language(widget, initial.c_str()))
+        throw std::invalid_argument("Cannot select Advanced Keyboard language");
+    lv_advanced_keyboard_set_autocorrect(widget, settings.at("autocorrect").get<bool>());
+    lv_advanced_keyboard_set_autocorrect_threshold(widget, settings.at("autocorrectThreshold").get<double>());
+#else
+    (void)widget; (void)input; (void)resetLanguage;
+    throw std::invalid_argument("Advanced Keyboard is disabled in this firmware profile");
 #endif
 }
 }

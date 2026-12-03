@@ -27,6 +27,22 @@ firmware and a None option. Arabic and Urdu enable RTL by default; the checkbox
 can override this. Enter commits and dismisses the keyboard; X dismisses it.
 Selecting a bound textarea reopens the keyboard and keeps that field visible.
 
+Creator projects can enable **Support multiple languages** under the project
+Advanced Keyboard settings, select the supported languages and choose a trie
+for each. When at least two are enabled, a square globe key beside the space bar opens
+their list. Selecting a language changes its layout, prediction trie and text
+direction while preserving the active text field, text and cursor. Switching
+does not change the project's authored default language. Exported C and the
+protobuf/XML runtimes include all selected models; only the active model's
+prediction workspace is allocated. Numeric mode hides the language key and
+keeps its original twelve keys; returning to a text field restores the globe.
+
+Direct integrations can pass `lv_advanced_keyboard_language_profile_t` entries
+to `lv_advanced_keyboard_set_language_profiles`. Profile descriptors are copied;
+custom model/index bytes must remain alive until the profiles are replaced or
+the keyboard is deleted. A single profile omits the language key. See the pinned
+dependency's `src/README.md` for the public API and examples.
+
 The **Highlight misspelled words** checkbox marks words absent from the selected
 trie with a red squiggly underline. It is off by default, requires a prediction
 trie and is suppressed for password and numeric fields. Tap a misspelled word,

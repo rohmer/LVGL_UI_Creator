@@ -5,6 +5,11 @@
 extern "C" {
 #endif
 typedef struct lvgl_pb_board lvgl_pb_board_t;
+/* Synchronous named handler; native event is borrowed for the call. Return
+ * false for an unresolved name. Keep context alive until replaced/cleared and
+ * defer board destruction/reload until after the callback returns. */
+typedef bool (*lvgl_pb_board_event_callback_t)(lvgl_pb_board_t* board, const char* handler,
+    size_t screen, int32_t object_id, void* event, void* context);
 /* Called on the LVGL owner thread. Pixels are borrowed until flush_ready;
  * the callback must call lvgl_pb_board_flush_ready after consuming them.
  * Coordinates are inclusive and pixels use native RGB565 or ARGB8888. Rows
@@ -24,6 +29,8 @@ void lvgl_pb_board_flush_ready(lvgl_pb_board_t* board);
 void lvgl_pb_board_poll(lvgl_pb_board_t* board, uint32_t elapsed_ms);
 void lvgl_pb_board_pointer(lvgl_pb_board_t* board, int32_t x, int32_t y, bool pressed);
 bool lvgl_pb_board_load_memory(lvgl_pb_board_t* board, const void* bytes, size_t size);
+/* May be installed before loading and remains registered across reloads. */
+bool lvgl_pb_board_set_event_callback(lvgl_pb_board_t* board, lvgl_pb_board_event_callback_t callback, void* context);
 /* Protobuf immutable flash trie/index spans remain borrowed until destroy.
  * XML input (when enabled) always decodes resources into owned storage. */
 bool lvgl_pb_board_load_memory_borrowed_assets(lvgl_pb_board_t* board, const void* bytes, size_t size);

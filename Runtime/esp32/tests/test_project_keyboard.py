@@ -27,6 +27,75 @@ def model():
 
 
 class ProjectKeyboardTests(unittest.TestCase):
+    def test_multiple_language_profiles_keep_all_selected_models_and_script_features(self):
+        document = project()
+        document["advancedKeyboard"] = {
+            "enabled": True, "multiLanguage": True, "language": "en-US", "trieId": "english",
+            "languages": [{"language": "en-US", "trieId": "english"},
+                          {"language": "fr-FR", "trieId": "french", "trieSizeKiB": 16},
+                          {"language": "zh-CN", "trieId": ""},
+                          {"language": "hi-IN", "trieId": ""},
+                          {"language": "ar-SA", "trieId": ""}]}
+        document["tries"] = [{"id": identity, "name": identity, "data": model().replace(b"a", letter)}
+                             for identity, letter in (("english", b"a"), ("french", b"b"), ("unused", b"c"))]
+        original = copy.deepcopy(document)
+        optimized = profile.optimize_document(document)
+        settings = optimized["obj"][-1]["advancedKeyboard"]
+        self.assertEqual([item["language"] for item in settings["languages"]], ["en-US", "fr-FR", "zh-CN", "hi-IN", "ar-SA"])
+        self.assertEqual({item["id"] for item in optimized["tries"]}, {"english", "french"})
+        plan = profile.analyze_projects([document])
+        self.assertEqual(plan["keyboardLanguages"], ["ar-SA", "en-US", "fr-FR", "hi-IN", "zh-CN"])
+        self.assertEqual(plan["referencedTries"], ["english", "french"])
+        self.assertIn("BIDI", plan["enabledFeatures"])
+        sources = profile.source_plan(plan, profile.repository_root())
+        self.assertIn("3rdParty/AdvancedKeyboard/src/KeyboardHindiFont.c", sources)
+        self.assertIn("3rdParty/LVGL/lvgl/src/font/lv_font_source_han_sans_sc_16_cjk.c", sources)
+        self.assertIn("3rdParty/LVGL/lvgl/src/font/lv_font_dejavu_16_persian_hebrew.c", sources)
+        config = profile.lvgl_config(plan, profile.repository_root())
+        self.assertIn("#define LV_ADVANCED_KEYBOARD_USE_PINYIN 1", config)
+        self.assertIn("#define LV_ADVANCED_KEYBOARD_USE_HINDI_FONT 1", config)
+        self.assertNotIn("3rdParty/AdvancedKeyboard/src/KeyboardCyrillicFont.c", sources)
+        self.assertEqual(profile.decode_project(profile.encode_project(optimized)), optimized)
+        self.assertEqual(document, original)
+
+    def test_disabling_multiple_languages_retains_authoring_choices_without_exporting_them(self):
+        settings = {"enabled": True, "multiLanguage": False, "language": "fr-FR", "trieId": "",
+                    "languages": [{"language": "fr-FR", "trieId": ""},
+                                  {"language": "zh-CN", "trieId": "missing-inactive-trie"},
+                                  {"language": "ur-PK", "trieId": ""}]}
+        normalized = profile._project_keyboard_settings(settings)
+        self.assertEqual(len(normalized["languages"]), 3)
+        document = {**project(), "advancedKeyboard": settings}
+        original = copy.deepcopy(document)
+        optimized = profile.optimize_document(document)
+        self.assertEqual(optimized["obj"][-1]["advancedKeyboard"]["languages"],
+                         [{"language": "fr-FR", "trieId": "", "trieSizeKiB": 0, "rightToLeft": False}])
+        plan = profile.analyze_projects([document])
+        self.assertEqual(plan["keyboardLanguages"], ["fr-FR"])
+        self.assertEqual(plan["referencedTries"], [])
+        self.assertNotIn("BIDI", plan["enabledFeatures"])
+        sources = profile.source_plan(plan, profile.repository_root())
+        self.assertNotIn("3rdParty/AdvancedKeyboard/src/KeyboardUrduFont.c", sources)
+        self.assertNotIn("3rdParty/LVGL/lvgl/src/font/lv_font_source_han_sans_sc_16_cjk.c", sources)
+        self.assertEqual(document, original)
+
+    def test_multi_language_validation_and_default_profile_policy(self):
+        normalized = profile._project_keyboard_settings({"multiLanguage": True, "languages": [
+            {"language": "fr-FR", "trieId": "custom", "trieSizeKiB": 16}, {"language": "ar-SA", "trieId": ""}]})
+        self.assertEqual(normalized["language"], "fr-FR")
+        self.assertEqual(normalized["trieId"], "custom")
+        self.assertTrue(normalized["languages"][1]["rightToLeft"])
+        self.assertFalse(profile._project_keyboard_settings({})["multiLanguage"])
+        invalid = [{"multiLanguage": 1}, {"languages": {}}, {"multiLanguage": True, "languages": []},
+                   {"multiLanguage": True, "language": "en-US", "languages": [{"language": "fr-FR"}]},
+                   {"languages": [{"language": "fr-FR"}, {"language": "fr-FR"}]},
+                   {"languages": [{"language": "xx-XX"}]}, {"languages": [{"trieId": ""}]},
+                   {"languages": [{"language": "fr-FR", "rightToLeft": 1}]},
+                   {"languages": [{"language": "fr-FR", "trieSizeKiB": True}]}]
+        for value in invalid:
+            with self.subTest(settings=value), self.assertRaises(ValueError):
+                profile._project_keyboard_settings(value)
+
     def test_spelling_and_confidence_defaults_and_roundtrip(self):
         defaults = profile._project_keyboard_settings({})
         self.assertFalse(defaults["spellcheck"])

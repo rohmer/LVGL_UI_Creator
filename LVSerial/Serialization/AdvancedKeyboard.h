@@ -56,16 +56,26 @@ public:
         const auto previous = Settings(object);
         auto merged = previous;
         merged.update(input);
-        if (input.contains("language") && input.at("language") != previous.at("language") && !input.contains("rightToLeft"))
-            merged.erase("rightToLeft");
+        if (input.contains("language") && input.at("language") != previous.at("language")) {
+            bool inheritedProfile = false;
+            if (merged.value("multiLanguage", false) && merged.contains("languages") && merged.at("languages").is_array())
+                for (const auto& profile : merged.at("languages")) if (profile.is_object() &&
+                    profile.contains("language") && profile.at("language") == input.at("language")) {
+                    for (const auto* key : {"trieId", "trieSizeKiB", "rightToLeft"})
+                        if (!input.contains(key) && profile.contains(key)) merged[key] = profile.at(key);
+                    inheritedProfile = true; break;
+                }
+            if (!inheritedProfile && !input.contains("rightToLeft")) merged.erase("rightToLeft");
+        }
         const auto next = Normalize(merged); // Validate every field before changing the live widget.
         auto changed = [&](const char* key) { return previous.at(key) != next.at(key); };
         lv_advanced_keyboard_set_hide_on_defocus(object, false);
-        if (changed("trieId") || (!next.at("trieId").get_ref<const std::string&>().empty() && !lv_advanced_keyboard_get_predictor(object)))
-            ProjectTries::Attach(object, next.at("trieId").get<std::string>(), next.at("autocorrect").get<bool>(), next.at("autocorrectThreshold").get<double>());
-        if (changed("language") && !lv_advanced_keyboard_set_language(object, next.at("language").get_ref<const std::string&>().c_str()))
-            throw std::invalid_argument("Could not select Advanced Keyboard language");
-        lv_advanced_keyboard_set_right_to_left(object, next.at("rightToLeft").get<bool>());
+        const bool modelSettingsChanged = changed("language") || changed("trieId") || changed("trieSizeKiB") ||
+            changed("rightToLeft") || changed("multiLanguage") || changed("languages");
+        if (next.at("multiLanguage").get<bool>() || modelSettingsChanged ||
+            lv_advanced_keyboard_get_language_profile_count(object) ||
+            (!next.at("trieId").get_ref<const std::string&>().empty() && !lv_advanced_keyboard_get_predictor(object)))
+            ProjectTries::ConfigureLanguages(object, next, changed("language") || changed("multiLanguage"));
         lv_advanced_keyboard_set_autocorrect(object, next.at("autocorrect").get<bool>());
         lv_advanced_keyboard_set_spellcheck(object, next.at("spellcheck").get<bool>());
         lv_advanced_keyboard_set_autocorrect_threshold(object, next.at("autocorrectThreshold").get<double>());
@@ -171,8 +181,12 @@ private:
     static json Settings(lv_obj_t* object)
     {
         auto settings = Normalize(ReadSection(object, "advancedKeyboard"));
-        settings["language"] = lv_advanced_keyboard_get_language(object);
-        settings["rightToLeft"] = lv_advanced_keyboard_get_right_to_left(object);
+        // Runtime choices are transient. Saving a preview must not silently
+        // replace the authored startup language or its direction/model pair.
+        if (!settings.at("multiLanguage").get<bool>()) {
+            settings["language"] = lv_advanced_keyboard_get_language(object);
+            settings["rightToLeft"] = lv_advanced_keyboard_get_right_to_left(object);
+        }
         settings["hideOnDefocus"] = false;
         settings["autocorrect"] = lv_advanced_keyboard_get_autocorrect(object);
         settings["spellcheck"] = lv_advanced_keyboard_get_spellcheck(object);
@@ -180,7 +194,9 @@ private:
         settings["keyBackground"] = 0xff000000u | lv_color_to_int(lv_advanced_keyboard_get_key_background(object));
         settings["keyForeground"] = 0xff000000u | lv_color_to_int(lv_advanced_keyboard_get_key_foreground(object));
         settings["keyRadius"] = lv_advanced_keyboard_get_key_radius(object);
-        return settings;
+        // Keep the migrated/default profile in sync with legacy direct API
+        // language changes, without dropping inactive multilingual choices.
+        return Normalize(settings);
     }
 
     static bool AuthoredHidden(lv_obj_t* object)

@@ -14,6 +14,8 @@ struct lvgl_pb_board {
     lvgl_runtime_t* runtime = nullptr;
     lvgl_pb_board_flush_t flush = nullptr;
     void* context = nullptr;
+    lvgl_pb_board_event_callback_t eventCallback = nullptr;
+    void* eventContext = nullptr;
     lv_point_t point{};
     bool pressed = false;
     std::vector<uint8_t> buffer;
@@ -33,6 +35,12 @@ void Read(lv_indev_t* input, lv_indev_data_t* data) {
     const auto* board = static_cast<lvgl_pb_board*>(lv_indev_get_user_data(input));
     data->point = board->point; data->state = board->pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
+bool DispatchEvent(lvgl_runtime_t*,const char* handler,size_t screen,int32_t oid,lv_event_t* event,void* data) {
+    auto* board=static_cast<lvgl_pb_board_t*>(data);
+    board->error.clear();
+    const auto callback=board->eventCallback;auto* context=board->eventContext;
+    return callback && callback(board,handler,screen,oid,event,context);
+}
 bool Load(lvgl_pb_board* board, const void* bytes, size_t size, bool borrowed) {
     if (!board) return false;
     lvgl_runtime_t* candidate = nullptr; char error[512]{};
@@ -40,6 +48,7 @@ bool Load(lvgl_pb_board* board, const void* bytes, size_t size, bool borrowed) {
     const bool loaded = borrowed ? lvgl_runtime_load_memory_borrowed_assets(bytes, size, &options, &candidate, error, sizeof error)
                                  : lvgl_runtime_load_memory(bytes, size, &options, &candidate, error, sizeof error);
     if (!loaded) { board->error = error; return false; }
+    lvgl_runtime_set_event_callback(candidate,DispatchEvent,board);
     lvgl_runtime_destroy(board->runtime); board->runtime = candidate; board->error.clear(); return true;
 }
 }
@@ -72,8 +81,18 @@ void lvgl_pb_board_pointer(lvgl_pb_board_t* board, int32_t x, int32_t y, bool pr
     if (board) { board->point = {x, y}; board->pressed = pressed; lv_indev_read(board->pointer); }
 }
 bool lvgl_pb_board_load_memory(lvgl_pb_board_t* board, const void* bytes, size_t size) { return Load(board, bytes, size, false); }
+bool lvgl_pb_board_set_event_callback(lvgl_pb_board_t* board,lvgl_pb_board_event_callback_t callback,void* context) {
+    if(!board)return false;
+    board->eventCallback=callback;board->eventContext=callback?context:nullptr;
+    const bool registered=!board->runtime || lvgl_runtime_set_event_callback(board->runtime,DispatchEvent,board);
+    if(registered)board->error.clear();
+    return registered;
+}
 bool lvgl_pb_board_load_memory_borrowed_assets(lvgl_pb_board_t* board, const void* bytes, size_t size) { return Load(board, bytes, size, true); }
-const char* lvgl_pb_board_error(const lvgl_pb_board_t* board) { return board ? board->error.c_str() : "No board display"; }
+const char* lvgl_pb_board_error(const lvgl_pb_board_t* board) {
+    if(!board)return "No board display";
+    return board->error.empty()&&board->runtime ? lvgl_runtime_error(board->runtime) : board->error.c_str();
+}
 void* lvgl_pb_board_object(lvgl_pb_board_t* board, size_t screen, int32_t id) { return board ? lvgl_runtime_object(board->runtime, screen, id) : nullptr; }
 bool lvgl_pb_board_get_variable(lvgl_pb_board_t* board, const char* name, lvgl_pb_value_t* value) {
     if (!board || !value) return false; lvgl_runtime_value_t native{};

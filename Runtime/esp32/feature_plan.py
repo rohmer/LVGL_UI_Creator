@@ -338,24 +338,17 @@ def _project_keyboard_settings(value: dict) -> dict:
     target = value.get("targetOid", -1)
     if type(target) is not int or not -1 <= target <= 0x7fffffff:
         raise ValueError("targetOid must be -1 or a nonnegative object ID")
-    language = value.get("language", "en-US")
-    # Also validate the trie ID using the same per-language default policy as
-    # existing authored keyboards. Model existence is checked after selection.
-    identity = trie_assets.selected_trie(value)
     result.update(enabled=value.get("enabled", False), targetOid=-1, autoFocus=True,
                   hideOnDefocus=False, autocorrect=value.get("autocorrect", True),
-                  spellcheck=value.get("spellcheck", False),
-                  language=language, trieId=identity,
-                  rightToLeft=value.get("rightToLeft", language in ("ar-SA", "ur-PK")))
-    for key, default, maximum in (("trieSizeKiB", 0, 256), ("keyRadius", 6, 32767),
+                  spellcheck=value.get("spellcheck", False))
+    result.update(trie_assets.normalize_language_settings(value))
+    for key, default, maximum in (("keyRadius", 6, 32767),
                                   ("keyBackground", 0xffffffff, 0xffffffff),
                                   ("keyForeground", 0xff000000, 0xffffffff)):
         number = value.get(key, default)
         if type(number) is not int or not 0 <= number <= maximum:
             raise ValueError(key + " must be an integer in its supported range")
         result[key] = (0xff000000 | (number & 0xffffff)) if key in ("keyBackground", "keyForeground") else number
-    if result["trieSizeKiB"] not in (0, 16, 256):
-        raise ValueError("trieSizeKiB must be 0, 16 or 256")
     threshold = value.get("autocorrectThreshold", 0.9)
     if type(threshold) not in (int, float) or not math.isfinite(threshold) or not 0 <= threshold <= 1:
         raise ValueError("autocorrectThreshold must be between zero and one")
@@ -378,6 +371,7 @@ def _materialize_keyboard(screen: dict, project_settings: dict):
     records[:] = [record for record in records if not isinstance(record, dict) or "advancedKeyboard" not in record]
     if not settings.pop("enabled"):
         return
+    settings["languages"] = trie_assets.language_profiles(settings)
     canvas = screen.get("canvas", {})
     if not isinstance(canvas, dict):
         raise ValueError("Screen canvas must be an object")
@@ -530,12 +524,11 @@ def analyze_projects(documents: list[dict], *, color_depth=16, default_font=14) 
                     for dependency in CUSTOM_DEPENDENCIES[kind]: need(dependency, kind)
                     if kind == "advancedKeyboard":
                         settings = value[kind]
-                        language = settings.get("language", "en-US")
-                        keyboard_languages.add(language)
-                        if "rightToLeft" in settings and not isinstance(settings["rightToLeft"], bool):
-                            raise ValueError("Advanced Keyboard rightToLeft must be a boolean")
-                        if language in ("ar-SA", "ur-PK") or settings.get("rightToLeft", False):
-                            need("BIDI", "Advanced Keyboard right-to-left input")
+                        for language_profile in trie_assets.language_profiles(settings):
+                            language = language_profile["language"]
+                            keyboard_languages.add(language)
+                            if language in ("ar-SA", "ur-PK") or language_profile["rightToLeft"]:
+                                need("BIDI", "Advanced Keyboard right-to-left input")
                 elif any(key not in {"base", "oid", "par", "hostPath", "hostIndex", "contentChildren", "page"} for key in value):
                     raise ValueError("Unrecognized widget type section at " + path)
                 else: kinds.add("object")

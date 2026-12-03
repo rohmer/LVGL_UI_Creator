@@ -64,6 +64,21 @@ extern "C"
     bool lvgl_runtime_load_file(const char *path, const lvgl_runtime_options_t *options,
                                 lvgl_runtime_t **output, char *error, size_t error_size);
     void lvgl_runtime_destroy(lvgl_runtime_t *runtime);
+    /* Synchronous named callbacks for authored widget event-code bindings.
+     * Return true after handling the name; false reports an unresolved callback
+     * through lvgl_runtime_error(). Body text in Protobuf/XML is authoring data,
+     * never native code interpreted by the display library. Register on the
+     * LVGL thread; user_data must remain alive until replaced or cleared.
+     * event and its object pointers are borrowed for this call. A callback may
+     * delete its source. Runtime destruction requested inside any callback is
+     * deferred to the next LVGL async cycle; treat its pointer as expired as
+     * soon as destroy is requested. If async allocation fails, the runtime is
+     * retained with dispatch disabled and an error so the host can retry destroy
+     * after the callback. Loading and managed teardown do not run callbacks. */
+    typedef bool (*lvgl_runtime_event_callback_t)(lvgl_runtime_t *runtime, const char *handler,
+        size_t screen, int32_t saved_id, lv_event_t *event, void *user_data);
+    bool lvgl_runtime_set_event_callback(lvgl_runtime_t *runtime,
+        lvgl_runtime_event_callback_t callback, void *user_data);
     const char *lvgl_runtime_backend(void);
     const char *lvgl_runtime_error(const lvgl_runtime_t *runtime);
     size_t lvgl_runtime_screen_count(const lvgl_runtime_t *runtime);

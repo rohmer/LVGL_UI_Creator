@@ -161,9 +161,9 @@ CMake/CPack 4.5.1 and Python 3.12 or newer. The installer check writes to
 
 ```sh
 python3 Packaging/MacOSInstaller.py \
-  --archive /path/to/LVGL-UI-Creator-0.9.6.2-macOS-arm64.zip \
+  --archive /path/to/LVGL-UI-Creator-1.0.0-macOS-arm64.zip \
   --manifest /path/to/macOS-arm64.manifest.json \
-  --version 0.9.6.2 --architecture arm64 \
+  --version 1.0.0 --architecture arm64 \
   --expected-source-commit FULL_SOURCE_SHA --output build/macos-installer-arm64
 ```
 

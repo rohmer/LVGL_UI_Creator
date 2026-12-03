@@ -9,6 +9,7 @@
 #include "../../CodeGeneration/MicroPythonCodeGenerator.h"
 #include "../../Runtime/include/lvgl_runtime.h"
 #include <lv_advanced_keyboard_prediction.h>
+#include "AdvancedKeyboardLanguageKey.h"
 #include <algorithm>
 #include <cstring>
 #include <filesystem>
@@ -557,7 +558,8 @@ void TestScriptPredictions(const std::filesystem::path& directory)
     uint32_t enter=LV_KEY_ENTER;lv_obj_send_event(field,LV_EVENT_KEY,&enter);
     Check(ready==1&&!lv_advanced_keyboard_get_textarea(keyboard)&&std::string(lv_textarea_get_text(field))==u8"你好","Mandarin Enter/autocorrect rewrote committed Han text or lost READY");
     Check(lv_advanced_keyboard_set_textarea(keyboard,field),"Cannot reopen contextual Mandarin keyboard");Advance(80);Check(Button(bar,u8"吗"),"Mandarin next-character context was not retained after Enter");Tap(bar,u8"吗");Text(keyboard,u8"你好吗");
-    auto unconfigured=ObjectSerializer::SerializeObject(keyboard);unconfigured["oid"]=7;unconfigured["par"]=-1;unconfigured["advancedKeyboard"].erase("trieId");
+    auto unconfigured=ObjectSerializer::SerializeObject(keyboard);unconfigured["oid"]=7;unconfigured["par"]=-1;
+    unconfigured["advancedKeyboard"].erase("trieId");unconfigured["advancedKeyboard"].erase("languages");
     std::string trieId;const auto catalog=ProjectTries::Import(json::array(),"script-model",bytes.data(),bytes.size(),&trieId);
     auto configured=unconfigured;configured["oid"]=8;configured["advancedKeyboard"]["language"]="ar-SA";configured["advancedKeyboard"]["trieId"]=trieId;
     json document={{"canvas",{{"width",640},{"height",480}}},{"obj",json::array({unconfigured,configured})},{"tries",catalog},{"runtimeTarget","9.6"}};
@@ -1077,6 +1079,189 @@ static void TestProjectKeyboard(const std::filesystem::path& directory)
     }
 }
 
+namespace {
+std::vector<uint8_t> LanguageMarkerModel(char word)
+{
+    return {'N','G','T','R',3,0,0,0,4,0,0,0,0,0,0,0,
+        0,2,0,2,static_cast<uint8_t>(word),1,1,static_cast<uint8_t>(word),1,1};
+}
+json LanguageMarkerCatalog(std::string& english, std::string& french, std::string& unused)
+{
+    auto catalog = json::array();
+    for (const auto& entry : std::vector<std::pair<char, std::string*>>{{'a', &english}, {'b', &french}, {'c', &unused}}) {
+        const auto bytes = LanguageMarkerModel(entry.first);
+        catalog = ProjectTries::Import(catalog, std::string("language-") + entry.first,
+            bytes.data(), bytes.size(), entry.second);
+    }
+    return catalog;
+}
+const char* LanguageCaption(const char* id)
+{
+    for (size_t index = 0; index < lv_advanced_keyboard_language_count(); ++index)
+        if (!std::strcmp(id, lv_advanced_keyboard_language_id(index))) return lv_advanced_keyboard_language_name(index);
+    throw std::runtime_error("Unknown language in selector test");
+}
+lv_obj_t* LanguageRow(lv_obj_t* root, const char* caption)
+{
+    if (!root || lv_obj_is_hidden(root)) return nullptr;
+    if (auto* found = Button(root, caption)) return found;
+    for (uint32_t index = 0; index < lv_obj_get_child_count(root); ++index)
+        if (auto* found = LanguageRow(lv_obj_get_child(root, index), caption)) return found;
+    return nullptr;
+}
+void ChooseKeyboardLanguage(lv_obj_t* keyboard, const char* language)
+{
+    auto* button = lv_advanced_keyboard_get_language_button(keyboard);
+    Check(button && !lv_obj_is_hidden(button), "A multilingual keyboard has no visible language button");
+    Click(button);
+    auto* row = LanguageRow(lv_layer_top(), LanguageCaption(language));
+    Check(row, "The enabled language is missing from the language menu");
+    Check(!LanguageRow(lv_layer_top(), LanguageCaption("de-DE")), "The language menu offered an unconfigured locale");
+    Click(row);
+    Check(std::strcmp(lv_advanced_keyboard_get_language(keyboard), language) == 0, "Selecting a language did not change the keyboard");
+    Check(!LanguageRow(lv_layer_top(), LanguageCaption(language)), "Selecting a language left its menu open");
+}
+void CheckLanguageMarker(lv_obj_t* keyboard, const char* expected)
+{
+    auto* predictor = lv_advanced_keyboard_get_predictor(keyboard);
+    if (!expected) { Check(!predictor, "A model-free language retained another language's trie"); return; }
+    Check(predictor && lv_advanced_keyboard_predictor_contains_folded(predictor, expected, 1), "The selected language did not load its own trie");
+    const char* other = expected[0] == 'a' ? "b" : "a";
+    Check(!lv_advanced_keyboard_predictor_contains_folded(predictor, other, 1), "Switching language retained the previous trie vocabulary");
+}
+void TestMultilingualProjectKeyboard(const std::filesystem::path& directory)
+{
+    const auto legacySettings = AdvancedKeyboard::Normalize({{"language","fr-FR"},{"trieId",""}});
+    Check(!legacySettings.at("multiLanguage").get<bool>() && AdvancedKeyboardLanguageProfiles(legacySettings).size() == 1,
+        "A legacy keyboard unexpectedly enabled language switching");
+    for (const auto& invalid : std::vector<json>{
+        {{"multiLanguage",1}}, {{"multiLanguage",true},{"languages",json::array()}},
+        {{"languages","en-US"}}, {{"languages",json::array({17})}},
+        {{"languages",json::array({json::object()})}},
+        {{"multiLanguage",true},{"language","en-US"},{"languages",json::array({{{"language","fr-FR"}}})}},
+        {{"multiLanguage",true},{"languages",json::array({{{"language","en-US"}},{{"language","en-US"}}})}},
+        {{"languages",json::array({{{"language","not-a-language"}}})}},
+        {{"languages",json::array({{{"language","fr-FR"},{"rightToLeft",1}}})}}
+    }) {
+        bool rejected = false; try { (void)AdvancedKeyboard::Normalize(invalid); } catch (const std::exception&) { rejected = true; }
+        Check(rejected, "Invalid multilingual keyboard settings were accepted");
+    }
+    const auto inferred = AdvancedKeyboard::Normalize({{"multiLanguage",true},
+        {"languages",json::array({{{"language","fr-FR"},{"trieId",""}},{{"language","ar-SA"},{"trieId",""}}})}});
+    Check(inferred.at("language") == "fr-FR" && inferred.at("languages")[1].at("rightToLeft") == true &&
+        AdvancedKeyboard::Normalize(inferred) == inferred, "Profile migration/default direction was not deterministic");
+    std::string english, french, unused;
+    const auto catalog = LanguageMarkerCatalog(english, french, unused);
+    const json settings = {{"enabled",true},{"multiLanguage",true},{"language","en-US"},
+        {"trieId",english},{"trieSizeKiB",0},{"spellcheck",true},
+        {"languages",json::array({
+            {{"language","en-US"},{"trieId",english}},
+            {{"language","fr-FR"},{"trieId",french}},
+            {{"language","ar-SA"},{"trieId",""}},
+            {{"language","zh-CN"},{"trieId",""}}
+        })}};
+    json document = {{"advancedKeyboard",settings},{"tries",catalog},{"runtimeTarget","9.6"},
+        {"canvas",{{"width",640},{"height",480}}},{"variables",json::array()},
+        {"obj",json::array({
+            {{"oid",0},{"par",-1},{"base",{{"coords",{{"x",12},{"y",12},{"width",280},{"height",65}}}}},{"textarea",{{"text",u8"é keep text"}}}},
+            {{"oid",1},{"par",-1},{"base",{{"coords",{{"x",320},{"y",12},{"width",280},{"height",65}}}}},{"textarea",{{"text","second"}}}}
+        })}};
+    const auto original = document;
+    const auto materialized = ProjectScreens::Device(document);
+    Check(document == original && materialized.at("tries").size() == 2, "Export did not retain every enabled language trie and prune only the unused model");
+    const auto keyboardId = materialized["obj"].back().at("oid").get<int>();
+    for (const auto& restored : {Protobuf::Decode(Protobuf::Encode(EntityKind::Project,"project",document)).data,
+        Xml::Decode(Xml::Encode(EntityKind::Project,"project",document)).data})
+        Check(restored.at("advancedKeyboard") == settings, "Multilingual keyboard options did not survive protobuf/XML authoring round trip");
+
+    const auto encoded = Protobuf::Encode(EntityKind::Project,"project",document);
+    for (const bool borrow : {false, true}) {
+        auto input = encoded;
+        lvgl_runtime_t* runtime = nullptr; char error[512]{};
+        Check(borrow ? lvgl_runtime_load_memory_borrowed_assets(input.data(),input.size(),nullptr,&runtime,error,sizeof error)
+            : lvgl_runtime_load_memory(input.data(),input.size(),nullptr,&runtime,error,sizeof error), error);
+        if (!borrow) { std::fill(input.begin(), input.end(), 0); input.clear(); input.shrink_to_fit(); }
+        auto* keyboard = lvgl_runtime_object(runtime,0,keyboardId);
+        auto* first = lvgl_runtime_object(runtime,0,0); auto* second = lvgl_runtime_object(runtime,0,1);
+        Check(keyboard && lv_advanced_keyboard_get_language_profile_count(keyboard) == 4, "Runtime lost enabled keyboard languages");
+        lv_obj_send_event(first,LV_EVENT_CLICKED,nullptr); lv_textarea_set_cursor_pos(first,3);
+        Check(advanced_keyboard_language_key_layout(keyboard,"space",false), "Language selection is not integrated into the regular keys");
+        const std::string text = lv_textarea_get_text(first);
+        const auto caret = lv_textarea_get_cursor_pos(first);
+        CheckLanguageMarker(keyboard,"a");
+        const auto authored = AdvancedKeyboard::ToJSON(keyboard).at("advancedKeyboard");
+        for (unsigned cycle = 0; cycle < 100; ++cycle) {
+            ChooseKeyboardLanguage(keyboard,"fr-FR"); CheckLanguageMarker(keyboard,"b");
+            Check(Button(lv_advanced_keyboard_get_keyboard(keyboard),"a"), "French selection did not load AZERTY keys");
+            Check(lv_advanced_keyboard_get_textarea(keyboard) == first && lv_textarea_get_cursor_pos(first) == caret &&
+                std::string(lv_textarea_get_text(first)) == text, "A language switch changed the target, caret or typed text");
+            Check(AdvancedKeyboard::ToJSON(keyboard).at("advancedKeyboard") == authored, "A runtime language selection rewrote the authored default");
+            ChooseKeyboardLanguage(keyboard,"en-US"); CheckLanguageMarker(keyboard,"a");
+            Check(Button(lv_advanced_keyboard_get_keyboard(keyboard),"q"), "English selection did not restore QWERTY keys");
+        }
+        ChooseKeyboardLanguage(keyboard,"fr-FR");
+        AdvancedKeyboard::Apply(keyboard,{{"keyRadius",9}});
+        Check(advanced_keyboard_language_key_layout(keyboard,"espace",false), "The language key lost its geometry or style after a property update");
+        Check(std::strcmp(lv_advanced_keyboard_get_language(keyboard),"fr-FR") == 0, "An unrelated property update reset the user's language");
+        CheckLanguageMarker(keyboard,"b");
+        ChooseKeyboardLanguage(keyboard,"ar-SA"); CheckLanguageMarker(keyboard,nullptr);
+        Check(lv_advanced_keyboard_get_right_to_left(keyboard), "Arabic profile did not apply its direction");
+        const auto serializedArabic = AdvancedKeyboard::ToJSON(keyboard).at("advancedKeyboard");
+        Check(serializedArabic.at("language") == "en-US" && !serializedArabic.at("rightToLeft").get<bool>(),
+            "Runtime Arabic selection rewrote the default language or direction");
+        Check(lv_advanced_keyboard_get_textarea(keyboard) == first && std::string(lv_textarea_get_text(first)) == text,
+            "RTL selection changed the target or text");
+        ChooseKeyboardLanguage(keyboard,"zh-CN"); CheckLanguageMarker(keyboard,nullptr);
+        lv_textarea_add_text(first,"ni");
+        Check(std::string(lv_textarea_get_text(first)) == text, "Pinyin composition was inserted into the authored text prematurely");
+        ChooseKeyboardLanguage(keyboard,"en-US"); CheckLanguageMarker(keyboard,"a");
+        Check(std::string(lv_textarea_get_text(first)) == text, "Leaving Pinyin committed stale composition");
+        AdvancedKeyboard::Apply(keyboard,{{"language","fr-FR"}});
+        CheckLanguageMarker(keyboard,"b");
+        Check(AdvancedKeyboard::ToJSON(keyboard).at("advancedKeyboard").at("language") == "fr-FR",
+            "An explicit default-language edit did not persist");
+        auto* languageIcon = lv_advanced_keyboard_get_language_button(keyboard);
+        lv_advanced_keyboard_set_textarea_input_mode(second,LV_ADVANCED_KEYBOARD_INPUT_NUMERIC);
+        lv_textarea_set_text(second,"1.2");
+        lv_obj_send_event(second,LV_EVENT_CLICKED,nullptr);
+        lv_textarea_set_cursor_pos(second,2);
+        Check(lv_advanced_keyboard_set_language(keyboard,"en-US"), "Programmatic language selection failed on a numeric target");
+        CheckLanguageMarker(keyboard,"a");
+        Check(lv_advanced_keyboard_get_textarea(keyboard) == second && Button(lv_advanced_keyboard_get_keyboard(keyboard),"1") &&
+            !Button(lv_advanced_keyboard_get_keyboard(keyboard),"a"), "Language switching discarded the numeric target restriction");
+        Check(advanced_keyboard_language_key_layout(keyboard,nullptr,true), "Numeric mode did not restore the original keypad and hide its language icon");
+        Check(std::strcmp(lv_textarea_get_text(second),"1.2") == 0 && lv_textarea_get_cursor_pos(second) == 2,
+            "Programmatic language selection changed numeric text or its caret");
+        lv_obj_send_event(languageIcon,LV_EVENT_CLICKED,nullptr);
+        Check(!LanguageRow(lv_layer_top(),LanguageCaption("en-US")), "A hidden numeric language icon opened its menu");
+        lv_advanced_keyboard_close(keyboard);
+        Check(!LanguageRow(lv_layer_top(),LanguageCaption("en-US")), "Closing the keyboard left its language popup open");
+        lv_obj_send_event(first,LV_EVENT_CLICKED,nullptr);
+        Check(lv_advanced_keyboard_get_language_button(keyboard) == languageIcon &&
+            advanced_keyboard_language_key_layout(keyboard,"space",false), "Returning to a text target did not restore the same square language icon");
+        ChooseKeyboardLanguage(keyboard,"en-US"); CheckLanguageMarker(keyboard,"a");
+        Click(lv_advanced_keyboard_get_language_button(keyboard));
+        lvgl_runtime_destroy(runtime);
+        Check(!LanguageRow(lv_layer_top(),LanguageCaption("fr-FR")), "Deleting a runtime left its language popup alive");
+    }
+    auto single = document;
+    single["advancedKeyboard"]["multiLanguage"] = false;
+    const auto singleDevice = ProjectScreens::Device(single);
+    Check(single.at("advancedKeyboard").at("languages").size() == 4 && singleDevice.at("tries").size() == 1,
+        "Disabling language switching discarded authoring choices or retained unused dictionaries");
+    const auto singleBytes = Protobuf::Encode(EntityKind::Project,"project",single);
+    lvgl_runtime_t* runtime = nullptr; char error[512]{};
+    Check(lvgl_runtime_load_memory(singleBytes.data(),singleBytes.size(),nullptr,&runtime,error,sizeof error),error);
+    auto* keyboard = lvgl_runtime_object(runtime,0,keyboardId);
+    auto* languageButton = lv_advanced_keyboard_get_language_button(keyboard);
+    Check(!languageButton || lv_obj_is_hidden(languageButton), "A single-language project showed a language button");
+    CheckLanguageMarker(keyboard,"a"); lvgl_runtime_destroy(runtime);
+    CCodeGenerator generator; Check(generator.LoadProject(document),generator.GetLastError());
+    Check(generator.ExportProject((directory/"multilingual-keyboard").u8string()),generator.GetLastError());
+    std::cout << "Multilingual menus, repeated layout/trie switching, retained assets, Unicode targets and project export passed\n";
+}
+}
+
 int main(int argc, char** argv)
 {
     try {
@@ -1337,6 +1522,15 @@ int main(int argc, char** argv)
         variable.name = "message"; variable.type = VariableType::String; variable.defaultValue = "Hello";
         variable.history = 4; variable.objectId = 8; variable.property = "/textarea/text";
         auto document = Project::ToJSON({object, editor}, previous, json::array({LVVariable::ToJSON(variable)}), 640, 480);
+        std::string exportEnglish, exportFrench, exportUnused;
+        document["tries"] = LanguageMarkerCatalog(exportEnglish,exportFrench,exportUnused);
+        auto& exportKeyboard = document["obj"][0]["advancedKeyboard"];
+        exportKeyboard["multiLanguage"] = true;
+        exportKeyboard["trieId"] = exportFrench;
+        exportKeyboard["languages"] = json::array({
+            {{"language","fr-FR"},{"trieId",exportFrench}},
+            {{"language","en-US"},{"trieId",exportEnglish}}
+        });
         document["obj"][0]["oid"] = 7;
         document["obj"][1]["oid"] = 8;
         document["runtimeTarget"] = "9.6";
@@ -1415,6 +1609,7 @@ int main(int argc, char** argv)
         TestScriptPredictions(directory);
         TestSpellingAndWordReplacement();
         TestProjectKeyboard(directory);
+        TestMultilingualProjectKeyboard(directory);
         lv_obj_delete(object); lv_obj_delete(editor); lv_indev_delete(pointer); pointer = nullptr;
         lv_display_delete(display); lv_deinit();
         std::cout << "Advanced Keyboard clicks, shift/lock, symbols, UTF-8, prediction callback, serialization, runtime bindings and C export passed\n";

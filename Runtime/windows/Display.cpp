@@ -13,11 +13,16 @@
 #include <memory>
 #include <string>
 #include <vector>
+#ifdef _WIN32
+#include "SharedProjectFile.h"
+#endif
 
 struct lvgl_pb_window {
     lv_display_t* display = nullptr;
     lvgl_runtime_t* runtime = nullptr;
     lv_group_t* keyboardGroup = nullptr;
+    lvgl_pb_event_callback_t eventCallback = nullptr;
+    void* eventUserData = nullptr;
     std::string error;
 };
 namespace {
@@ -27,6 +32,12 @@ void Error(char* output, size_t capacity, const char* text) {
     if (!output || !capacity) return;
     const auto count = (std::min)(capacity - 1, std::strlen(text));
     std::memcpy(output, text, count); output[count] = 0;
+}
+bool DispatchEvent(lvgl_runtime_t*,const char* handler,size_t screen,int32_t oid,lv_event_t* event,void* data) {
+    auto* window=static_cast<lvgl_pb_window_t*>(data);
+    window->error.clear();
+    const auto callback=window->eventCallback;auto* context=window->eventUserData;
+    return callback && callback(window,handler,screen,oid,event,context);
 }
 }
 lvgl_pb_window_t* lvgl_pb_window_create(int width, int height, const char* title, char* error, size_t size) {
@@ -65,6 +76,7 @@ bool lvgl_pb_window_load_memory(lvgl_pb_window_t* window, const void* bytes, siz
     char error[512]{}; lvgl_runtime_t* candidate = nullptr;
     const lvgl_runtime_options_t options{window->display,InputLimit,true};
     if (!lvgl_runtime_load_memory(bytes,size,&options,&candidate,error,sizeof error)) { window->error=error; return false; }
+    lvgl_runtime_set_event_callback(candidate,DispatchEvent,window);
     lvgl_runtime_destroy(window->runtime); window->runtime=candidate; window->error.clear();
     // Use document dimensions without rescaling saved object coordinates.
     int32_t width=0,height=0;
@@ -84,14 +96,28 @@ bool lvgl_pb_window_load_memory(lvgl_pb_window_t* window, const void* bytes, siz
 bool lvgl_pb_window_load_file(lvgl_pb_window_t* window, const char* path) {
     if (!window || !path) return false;
     try {
-        std::ifstream input(std::filesystem::u8path(path),std::ios::binary|std::ios::ate);
-        if (!input) throw std::runtime_error("Cannot open project file");
-        const auto count=input.tellg();
-        if(count<=0 || static_cast<uint64_t>(count)>InputLimit) throw std::runtime_error("project file must contain 1 byte to 16 MiB");
-        std::vector<char> bytes(static_cast<size_t>(count)); input.seekg(0);input.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
-        if(!input) throw std::runtime_error("Cannot read complete project file");
+        std::vector<char> bytes;
+        {
+#ifdef _WIN32
+            bytes = lvgl_display_detail::ReadSharedProjectFile(std::filesystem::u8path(path), InputLimit);
+#else
+            std::ifstream input(std::filesystem::u8path(path),std::ios::binary|std::ios::ate);
+            if (!input) throw std::runtime_error("Cannot open project file");
+            const auto count=input.tellg();
+            if(count<=0 || static_cast<uint64_t>(count)>InputLimit) throw std::runtime_error("project file must contain 1 byte to 16 MiB");
+            bytes.resize(static_cast<size_t>(count)); input.seekg(0);input.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+            if(!input) throw std::runtime_error("Cannot read complete project file");
+#endif
+        } // Release the file before constructing widgets or invoking user callbacks.
         return lvgl_pb_window_load_memory(window,bytes.data(),bytes.size());
     } catch(const std::exception& error) { window->error=error.what();return false; }
+}
+bool lvgl_pb_window_set_event_callback(lvgl_pb_window_t* window,lvgl_pb_event_callback_t callback,void* user_data) {
+    if(!window)return false;
+    window->eventCallback=callback;window->eventUserData=callback?user_data:nullptr;
+    const bool registered=!window->runtime || lvgl_runtime_set_event_callback(window->runtime,DispatchEvent,window);
+    if(registered)window->error.clear();
+    return registered;
 }
 bool lvgl_pb_window_poll(lvgl_pb_window_t* window) {
     if (!window || !window->display || uicreator_sdl3_quit_requested()) return false;
@@ -99,7 +125,10 @@ bool lvgl_pb_window_poll(lvgl_pb_window_t* window) {
     if(!window->display || uicreator_sdl3_quit_requested()) return false;
     SDL_Delay(std::clamp(delay,1u,5u)); return true;
 }
-const char* lvgl_pb_window_error(const lvgl_pb_window_t* window) { return window ? window->error.c_str() : "No display window"; }
+const char* lvgl_pb_window_error(const lvgl_pb_window_t* window) {
+    if(!window)return "No display window";
+    return window->error.empty()&&window->runtime ? lvgl_runtime_error(window->runtime) : window->error.c_str();
+}
 size_t lvgl_pb_window_screen_count(const lvgl_pb_window_t* window) { return window ? lvgl_runtime_screen_count(window->runtime) : 0; }
 bool lvgl_pb_window_active_screen(const lvgl_pb_window_t* window,size_t* screen) {
     if(!window || !window->display || !window->runtime || !screen) return false;

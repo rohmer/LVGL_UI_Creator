@@ -20,7 +20,7 @@ folders can be reused with `-X86BuildDirectory` and `-BuildRoot`.
 Create separate x64 and x86 installers with CMake's CPack NSIS generator:
 
 ```powershell
-./Packaging/BuildInstaller.ps1 -Architecture both -CorpusWorkbenchInstaller 'C:\release\CorpusWorkbench-0.9.6.2-windows-x64-setup.exe' -CorpusWorkbenchInstallerX86 'C:\release\CorpusWorkbench-0.9.6.2-windows-x86-setup.exe' -TestInstaller -SmokeApplications
+./Packaging/BuildInstaller.ps1 -Architecture both -CorpusWorkbenchInstaller 'C:\release\CorpusWorkbench-1.0.0-windows-x64-setup.exe' -CorpusWorkbenchInstallerX86 'C:\release\CorpusWorkbench-1.0.0-windows-x86-setup.exe' -TestInstaller -SmokeApplications
 ```
 
 NSIS must be installed or selected with `-NsisExecutable`. The backend verifies
@@ -50,7 +50,7 @@ Build each child from the pinned shared producer after staging its matching
 native Creator payload (substitute `x86` for the second architecture):
 
 ```powershell
-python 3rdParty/AdvancedKeyboard/tools/CorpusWorkbench/Packaging/build_installer.py --version 0.9.6.2 --architecture x64 --native-runtime build/windows-installer/payload/x64 --nsis 'C:\Program Files (x86)\NSIS\makensis.exe' --build-root build/workbench-installer/x64
+python 3rdParty/AdvancedKeyboard/tools/CorpusWorkbench/Packaging/build_installer.py --version 1.0.0 --architecture x64 --native-runtime build/windows-installer/payload/x64 --nsis 'C:\Program Files (x86)\NSIS\makensis.exe' --build-root build/workbench-installer/x64
 ```
 
 The child and its `.sha256`/`.manifest.json` files appear in the build root's
