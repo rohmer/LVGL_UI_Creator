@@ -77,10 +77,20 @@ if(BUILD_TESTING AND TARGET UICreatorCodeGenFixture)
     set_tests_properties(LVGLRuntimeMedia PROPERTIES TIMEOUT 180 LABELS "functional;media")
     if(UICREATOR_TEST_LVGL_VERSIONS)
         include("${PROJECT_SOURCE_DIR}/Tests/Integration/Runtime/Versions/Register.cmake")
+        set(standalone_emulator_settings "")
+        if(CMAKE_CROSSCOMPILING_EMULATOR)
+            set(standalone_emulator_settings "${PROJECT_BINARY_DIR}/runtime-standalone-parent-emulator.cmake")
+            string(REPLACE "\\" "\\\\" standalone_emulator "${CMAKE_CROSSCOMPILING_EMULATOR}")
+            string(REPLACE "\"" "\\\"" standalone_emulator "${standalone_emulator}")
+            string(REPLACE "$" "\\$" standalone_emulator "${standalone_emulator}")
+            file(WRITE "${standalone_emulator_settings}"
+                "set(CMAKE_CROSSCOMPILING_EMULATOR \"${standalone_emulator}\" CACHE STRING \"Parent profile emulator\" FORCE)\n")
+        endif()
         add_test(NAME LVGLRuntimeStandalone COMMAND "${CMAKE_COMMAND}" "-DSOURCE_ROOT=${PROJECT_SOURCE_DIR}"
             "-DBINARY_DIR=${PROJECT_BINARY_DIR}/runtime-standalone"
             "-DLVGL_BUILD_DIR=${PROJECT_BINARY_DIR}/version-matrix/9.6"
             "-DPARENT_GENERATOR=${CMAKE_GENERATOR}"
+            "-DPARENT_TOOLCHAIN=${CMAKE_TOOLCHAIN_FILE}" "-DPARENT_EMULATOR_SETTINGS=${standalone_emulator_settings}"
             "-DPROJECT_FILE=${PROJECT_BINARY_DIR}/UICreator/Images/generated-test/runtime.pb"
             -P "${PROJECT_SOURCE_DIR}/Tests/Integration/Runtime/Standalone/Verify.cmake")
         set_tests_properties(LVGLRuntimeStandalone PROPERTIES DEPENDS LVGLGenerator96 TIMEOUT 300 LABELS "functional;firmware")
