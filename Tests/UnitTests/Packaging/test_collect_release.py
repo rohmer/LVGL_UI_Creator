@@ -93,7 +93,7 @@ class CollectorTests(unittest.TestCase):
         return path
 
     def run_collector(self, *extra):
-        arguments = ["--version", "0.9.6.2", "--output", str(self.output), "--metadata-output", str(self.metadata),
+        arguments = ["--version", "1.0.0", "--output", str(self.output), "--metadata-output", str(self.metadata),
                      "--corpus-workbench-installer", str(self.corpus),
                      "--corpus-workbench-installer-x86", str(self.corpus_x86), *map(str, extra)]
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
