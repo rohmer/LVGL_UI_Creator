@@ -59,6 +59,8 @@
     <ClCompile Include="Windows\PropertyWindows\PropertyControls.cpp" />
     <ClCompile Include="Windows\ToolBar.cpp" />
     <ClCompile Include="Windows\UI.cpp" />
+    <ClCompile Include="Windows\CanvasResize.cpp" />
+    <ClCompile Include="Windows\CanvasLinePoints.cpp" />
     <ClCompile Include="Windows\Menus.cpp" />
     <ClCompile Include="Windows\ProductWindows.cpp" />
     <ClCompile Include="ProjectCreator\ProjectCreator.cpp" />
