@@ -721,7 +721,9 @@ std::string Generator::object(const json& r,const std::string& parent,const std:
             animate(source,needle);
             const auto& pivot=needleSettings.at("needlePivot");
             call("lv_image_set_pivot",needle,number(pivot.at("x"))+", "+number(pivot.at("y")));
-            call("lv_obj_add_flag",needle,"LV_OBJ_FLAG_IGNORE_LAYOUT");call("lv_obj_remove_flag",needle,"LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE");
+            call("lv_obj_set_ignore_layout",needle,"true");
+            call("lv_obj_set_clickable",needle,"false");
+            call("lv_obj_set_scrollable",needle,"false");
             call("lv_obj_update_layout",o,"");
             call("lv_obj_align",needle,"LV_ALIGN_CENTER, lv_obj_get_width("+needle+") / 2 - "+number(pivot.at("x"))+", lv_obj_get_height("+needle+") / 2 - "+number(pivot.at("y")));
             call("lv_scale_set_image_needle_value",o,needle+", "+number(needleSettings.at("value")));
