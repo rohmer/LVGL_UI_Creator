@@ -28,6 +28,11 @@
 #include "WidgetProperties.h"
 #include "CommonProperties.h"
 #include "CompoundProperties.h"
+#include "ContainerResize.h"
+#include "LinePoints.h"
+#include "TextNumericProperties.h"
+#include "WidgetChoices.h"
+#include "ScaleNeedles.h"
 #include "../Figma/FigmaEditor.h"
 #include "../SquareLine/SquareLineEditor.h"
 #include "../../../UICreator/Utils/SdlSimulator.h"
@@ -138,6 +143,13 @@ int main(int argc, char* argv[])
         SdlSimulator simulator;
         Require(simulator.Initialize(1440, 960), "SDL initialization failed");
         UI editor(simulator.GetKeyboard());
+        if (argc == 2 && std::string(argv[1]) == "--scale-needles") { CheckScaleNeedleEditor(editor, simulator); return 0; }
+        if (argc == 2 && std::string(argv[1]) == "--widget-choices") { CheckWidgetChoices(editor, simulator); return 0; }
+        if (argc == 2 && std::string(argv[1]) == "--line-points") { CheckLinePoints(editor, simulator); return 0; }
+        if (argc == 2 && std::string(argv[1]) == "--text-numeric-properties") { CheckTextNumericProperties(editor, simulator); return 0; }
+        if (argc == 2 && std::string(argv[1]) == "--container-resize") {
+            CheckContainerResize(editor, simulator); return 0;
+        }
         if (argc == 2 && std::string(argv[1]) == "--widget-properties") {
             CheckWidgetProperties(editor, simulator); return 0;
         }

@@ -1,6 +1,7 @@
 #include "RuntimeFeatures.h"
 #if !LVSERIAL_MINIMAL_RUNTIME || LV_USE_IMAGE
 #include "LVImage.h"
+#include "ImageFitSettings.h"
 
 #if LVGL_VERSION_MAJOR >= 9 || defined(LV_RUNTIME_PORTABLE)
 #include "ImageRecords.h"
@@ -9,6 +10,18 @@
 
 namespace Serialization
 {
+    namespace {
+    constexpr const char* NativeImageVersion =
+#if LV_VERSION_CHECK(9,6,0)
+        "9.6";
+#elif LVGL_VERSION_MAJOR == 8
+        "8.3";
+#elif LV_VERSION_CHECK(9,3,0)
+        "9.3";
+#else
+        "9.1";
+#endif
+    }
     json LVImage::ToJSON(lv_obj_t* image)
     {
 #ifdef LV_RUNTIME_PORTABLE
@@ -59,6 +72,7 @@ namespace Serialization
         record["antialias"] = lv_image_get_antialias(image);
         record["blendMode"] = lv_image_get_blend_mode(image);
         record["innerAlign"] = lv_image_get_inner_align(image);
+        record["imageFit"] = ImageFitSettings::Name(lv_image_get_inner_align(image), NativeImageVersion);
         record["style"] = Style::Read(image, LV_PART_MAIN, record["style"]);
         return {{"base", LVObject::ToJSON(image)}, {"img", record}};
     #endif
@@ -106,7 +120,8 @@ namespace Serialization
             lv_image_set_pivot(image, record["pivot"].value("x", 0), record["pivot"].value("y", 0));
         lv_image_set_antialias(image, record.value("antialias", true));
         lv_image_set_blend_mode(image, static_cast<lv_blend_mode_t>(record.value("blendMode", 0)));
-        lv_image_set_inner_align(image, static_cast<lv_image_align_t>(record.value("innerAlign", 0)));
+        lv_image_set_inner_align(image, static_cast<lv_image_align_t>(ImageFitSettings::Value(
+            ImageFitSettings::Fit(record, NativeImageVersion), NativeImageVersion)));
         if (!HasNativeStyleSnapshot(j["base"])) Style::Apply(image, record["style"], LV_PART_MAIN);
         return image;
     }

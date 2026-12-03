@@ -6,7 +6,7 @@ on:
       release_tag:
         description: Published PanelForge Studio release containing Mac installers or app ZIPs
         required: true
-        default: 'V1.0.0'
+        default: 'V1.0.1'
       expected_source_commit:
         description: Full source commit recorded in both package manifests
         required: true

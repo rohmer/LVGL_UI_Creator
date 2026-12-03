@@ -92,6 +92,10 @@ int Run(const std::vector<std::string>& args) {
         }else {
             project=Serialization::ProjectScreens::Device(std::move(project));
             CGeneration::EmbedLocalImages(project,std::filesystem::absolute(input).parent_path());
+            // Keep the portable document's canonical values, but reject an
+            // unsupported destination before touching its output file.
+            auto compatibility = project;
+            CGeneration::PrepareTarget(compatibility, target, true);
             project["runtimeTarget"]=target;
             auto bytes=Serialization::Protobuf::Encode(Serialization::EntityKind::Project,"project",project);
             if(!destination.parent_path().empty())std::filesystem::create_directories(destination.parent_path());

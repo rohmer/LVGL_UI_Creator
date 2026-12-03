@@ -1,3 +1,40 @@
+# PanelForge Studio 1.0.1
+
+## Widget properties
+
+- Add the LED On checkbox and keep it synchronized with brightness.
+- Add Curve and Stacked chart types, named axis choices, and correct chart
+  type conversion for older LVGL targets.
+- Add named image fit and blending choices, Table cell merge/crop controls,
+  Gauge/Scale image needles with editable pivots, Label inline text colors,
+  and Spinbox initial digit selection.
+- Add a structured Line point editor and draggable canvas points, including
+  percentage coordinates, Y inversion, undo/redo and Escape cancellation.
+- Preserve the new settings through project save/load, Protobuf/XML runtimes,
+  generated C and supported MicroPython exports. Reject unsupported target
+  combinations before replacing existing export files.
+
+## Canvas resizing
+
+- Enable edge and corner resizing for all 38 authored widget families, with
+  horizontal, vertical and diagonal mouse cursors and selection handles.
+- Scale a Line's pixel points when resizing its frame, retain percentage
+  points, and keep individual vertex editing available.
+- Preserve thin widget dimensions, zoomed/nested geometry, layout positioning,
+  locked widget geometry, single-step undo/redo and Escape cancellation.
+- Keep design resizing isolated from modal dialogs and F6 runtime interaction.
+
+## Installers and verification
+
+- Rebuild Windows x64/x86, Linux x64/ARM64 and macOS Intel/Apple Silicon
+  installers with current device SDKs and matching Windows Corpus Workbench
+  setups, including Keyboard Simulator.
+- Verify widget properties, editable format roundtrips, generated C,
+  MicroPython, runtime compatibility and canvas editing. Generated C checks
+  cover LVGL 9.6, 9.5, 9.3, 9.2, 9.1 and 8.3; ARM64 execution uses QEMU.
+- Keep release downloads installer-only. Build logs, checksums, manifests and
+  verification reports remain in the local release evidence.
+
 # PanelForge Studio 1.0.0
 
 ## PanelForge Studio

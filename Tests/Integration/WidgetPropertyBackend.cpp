@@ -39,7 +39,9 @@ json Project() {
         {{"oid",5},{"base",json::object()},{"window",{{"title","Window"},{"headerHeight",40},{"headerBase",{{"coords",{{"height",57}}},{"nativeStyles",json::array({{{"selector",0},{"values",{{"bg_color",0xff123456u},{"flex_flow",LV_FLEX_FLOW_COLUMN}}}}})}}},{"contentBase",{{"nativeStyles",json::array({{{"selector",0},{"values",{{"flex_grow",2}}}}})}}}}}},
         {{"oid",6},{"base",json::object()},{"arc",{{"min",0},{"max",100},{"value",40},{"mode",LV_ARC_MODE_REVERSE},{"rotation",90},{"knobOffset",15},{"changeRate",360},{"angle",{{"start",0},{"end",300}}},{"indicatorStart",40},{"indicatorEnd",200}}}},
         {{"oid",7},{"base",json::object()},{"bar",{{"range",{{"min",10},{"max",90}}},{"value",70},{"mode",LV_BAR_MODE_RANGE},{"startValue",25},{"orientation",LV_BAR_ORIENTATION_VERTICAL}}}},
-        {{"oid",8},{"base",{{"flags",{{"checked",true}}}}},{"button",{{"text","Toggle"},{"toggle",true}}}}
+        {{"oid",8},{"base",{{"flags",{{"checked",true}}}}},{"button",{{"text","Toggle"},{"toggle",true}}}},
+        {{"oid",9},{"base",json::object()},{"led",{{"brightness",LV_LED_BRIGHT_MIN},{"color",0x3399ffu}}}},
+        {{"oid",10},{"base",json::object()},{"led",{{"brightness",LV_LED_BRIGHT_MAX},{"color",0xff9933u}}}}
     })}};
 }
 void InspectCommon(lvgl_runtime_t* runtime) {
@@ -53,6 +55,8 @@ void InspectCommon(lvgl_runtime_t* runtime) {
     CHECK(lv_arc_get_rotation(arc)==90 && lv_arc_get_knob_offset(arc)==15 && lv_arc_get_change_rate(arc)==360 && lv_arc_get_angle_start(arc)==40 && lv_arc_get_angle_end(arc)==200);
     auto* bar=lvgl_runtime_object(runtime,0,7);CHECK(lv_bar_get_min_value(bar)==10 && lv_bar_get_max_value(bar)==90 && lv_bar_get_value(bar)==70 && lv_bar_get_start_value(bar)==25 && lv_bar_get_mode(bar)==LV_BAR_MODE_RANGE && lv_bar_get_orientation(bar)==LV_BAR_ORIENTATION_VERTICAL);
     auto* button=lvgl_runtime_object(runtime,0,8);CHECK(lv_obj_is_checkable(button) && lv_obj_is_checked(button));
+    CHECK(lv_led_get_brightness(lvgl_runtime_object(runtime,0,9))==LV_LED_BRIGHT_MIN);
+    CHECK(lv_led_get_brightness(lvgl_runtime_object(runtime,0,10))==LV_LED_BRIGHT_MAX);
 }
 void InspectScale(lv_obj_t* object) {
     const auto* native=reinterpret_cast<const lv_scale_t*>(object);

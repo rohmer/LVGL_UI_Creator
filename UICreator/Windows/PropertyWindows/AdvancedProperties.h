@@ -169,6 +169,10 @@ class AdvancedProperties
                     value = lv_dropdown_get_selected(field) == 0 ? "arrow" : "dropdown";
                 else if (binding->path == "/textBox/inputMode")
                     value = Serialization::TextInputMode::Name(static_cast<lv_advanced_keyboard_input_mode_t>(lv_dropdown_get_selected(field)));
+                else if (binding->path == "/scale/needleType") {
+                    static const char* types[] = {"none", "line", "image"};
+                    value = types[lv_dropdown_get_selected(field)];
+                }
                 else if (binding->path == "/datePicker/format")
                 {
                     static const char* formats[] = {"yyyy-mm-dd", "dd/mm/yyyy", "mm/dd/yyyy"};
@@ -218,6 +222,12 @@ class AdvancedProperties
             // A deliberate integer value edit uses the stepper value. Saved
             // text remains authoritative for every other edit and on reload.
             if (binding->path == "/textBox/value") record["textBox"].erase("text");
+            if (binding->path == "/chart/type") record["chart"].erase("chartType");
+            if (binding->path == "/scale/needleType" && record["scale"].at("needleType") != "none") {
+                const int mode = record["scale"].value("mode", int(LV_SCALE_MODE_HORIZONTAL_BOTTOM));
+                if (mode != LV_SCALE_MODE_ROUND_INNER && mode != LV_SCALE_MODE_ROUND_OUTER)
+                    record["scale"]["mode"] = LV_SCALE_MODE_ROUND_INNER;
+            }
             Apply(binding->window,binding->object, record);
             auto* data = static_cast<ObjectUserData*>(lv_obj_get_user_data(binding->object));
             data->objectJson = Serialization::ObjectSerializer::SerializeObject(binding->object);
@@ -227,7 +237,7 @@ class AdvancedProperties
             const bool menuStructure = binding->path.rfind("/menu/items/", 0) == 0 &&
                 ((binding->path.size() >= 9 && binding->path.substr(binding->path.size() - 9) == "/disabled") ||
                  (binding->path.size() >= 7 && binding->path.substr(binding->path.size() - 7) == "/parent"));
-            if (action || radioAvailability || menuStructure || binding->path == "/textBox/inputMode") Refresh(binding->window, binding->object);
+            if (action || radioAvailability || menuStructure || binding->path == "/textBox/inputMode" || binding->path == "/scale/needleType") Refresh(binding->window, binding->object);
         }
         catch (const std::exception& error)
         {
@@ -300,6 +310,7 @@ class AdvancedProperties
         std::string options;
         if (path == "/cal/header") { options = "Arrow buttons\nDropdown month and year"; kind = Kind::CalendarHeader; }
         else if (path == "/textBox/inputMode") options = TextInputModeControl::Options;
+        else if (path == "/scale/needleType") options = "None\nLine\nImage";
         else if (path == "/datePicker/format") options = "YYYY-MM-DD\nDD/MM/YYYY\nMM/DD/YYYY";
         else if (path == "/datePicker/firstDay")
         { options = "Sunday\nMonday\nTuesday\nWednesday\nThursday\nFriday\nSaturday"; choices = {0, 1, 2, 3, 4, 5, 6}; }
@@ -359,7 +370,19 @@ class AdvancedProperties
                 options += '\n'; options += text + " (#" + std::to_string(id) + ")"; choices.push_back(id);
             }
         }
-        else if (path == "/chart/type") { options = "None\nLine\nBar\nScatter"; choices = {0, 1, 2, 3}; }
+        else if (path == "/chart/type") {
+            options = "None\nLine\nCurve\nBar\nStacked\nScatter";
+            choices = {LV_CHART_TYPE_NONE, LV_CHART_TYPE_LINE, LV_CHART_TYPE_CURVE, LV_CHART_TYPE_BAR, LV_CHART_TYPE_STACKED, LV_CHART_TYPE_SCATTER};
+        }
+        else if (path.rfind("/chart/axes/", 0) == 0 && path.size() >= 5 && path.substr(path.size() - 5) == "/axis") {
+            options = "Primary Y\nSecondary Y\nPrimary X\nSecondary X";
+            choices = {LV_CHART_AXIS_PRIMARY_Y, LV_CHART_AXIS_SECONDARY_Y, LV_CHART_AXIS_PRIMARY_X, LV_CHART_AXIS_SECONDARY_X};
+        }
+        else if (path.rfind("/chart/series/", 0) == 0 && path.size() >= 5 && path.substr(path.size() - 5) == "/axis") {
+            options = "Primary X / Primary Y\nPrimary X / Secondary Y\nSecondary X / Primary Y\nSecondary X / Secondary Y";
+            choices = {LV_CHART_AXIS_PRIMARY_Y, LV_CHART_AXIS_SECONDARY_Y, LV_CHART_AXIS_SECONDARY_X,
+                LV_CHART_AXIS_SECONDARY_X | LV_CHART_AXIS_SECONDARY_Y};
+        }
         else if (path == "/chart/updateMode") { options = "Shift\nCircular"; choices = {0, 1}; }
         else if (path == "/scale/mode") { options = "Horizontal top\nHorizontal bottom\nVertical left\nVertical right\nRound inner\nRound outer"; choices = {LV_SCALE_MODE_HORIZONTAL_TOP, LV_SCALE_MODE_HORIZONTAL_BOTTOM, LV_SCALE_MODE_VERTICAL_LEFT, LV_SCALE_MODE_VERTICAL_RIGHT, LV_SCALE_MODE_ROUND_INNER, LV_SCALE_MODE_ROUND_OUTER}; }
         else if (path == "/tabview/position") { options = "Top\nBottom\nLeft\nRight"; choices = {LV_DIR_TOP, LV_DIR_BOTTOM, LV_DIR_LEFT, LV_DIR_RIGHT}; }
@@ -382,6 +405,7 @@ class AdvancedProperties
             auto* label = lv_label_create(field);
             lv_label_set_text(label, title.c_str());
             if (path == "/textBox/inputMode") TextInputModeControl::AddHint(label);
+            if (path == "/scale/needleType") EditorStyle::Help(field, "Needles use a round scale. Selecting a needle switches a flat scale to Round inner.");
             if (path == "/cal/yearList") EditorStyle::Help(field, "Use consecutive four-digit years, one per line: 2030, 2029, 2028. Leave blank for the default range.");
             if (!options.empty())
             {
@@ -389,6 +413,7 @@ class AdvancedProperties
                 lv_dropdown_set_options(control, options.c_str());
                 if (kind == Kind::CalendarHeader) lv_dropdown_set_selected(control, value == "dropdown" ? 1 : 0);
                 else if (path == "/textBox/inputMode") lv_dropdown_set_selected(control, Serialization::TextInputMode::Parse(value.get<std::string>()));
+                else if (path == "/scale/needleType") lv_dropdown_set_selected(control, value == "line" ? 1 : value == "image" ? 2 : 0);
                 else if (path == "/datePicker/format")
                 {
                     const auto format = value.get<std::string>();
@@ -556,10 +581,61 @@ class AdvancedProperties
         if (!lv_obj_is_hidden(content)) PopulateBase(context);
     }
 
+    static void NeedleImageDropdown(PropertyWindow* window, lv_obj_t* parent)
+    {
+        auto* field = Column(parent);
+        auto* caption = lv_label_create(field); lv_label_set_text(caption, "Needle image");
+        auto* dropdown = lv_dropdown_create(field); lv_obj_set_width(dropdown, LV_PCT(100));
+        auto* status = lv_label_create(field); lv_label_set_text(status, ""); lv_obj_set_width(status, LV_PCT(100));
+        lv_label_set_long_mode(status, LV_LABEL_LONG_MODE_WRAP);
+        struct Choice { std::string id; bool keep = false; };
+        struct Binding { PropertyWindow* window; lv_obj_t* object; lv_obj_t* status; std::vector<Choice> choices; };
+        auto* state = new Binding{window, window->GetSelectedObject(), status, {{"", false}}};
+        std::string options = "None / placeholder"; uint32_t selected = 0;
+        const auto settings = Serialization::ExtendedWidgets::ToJSON(state->object).at("scale");
+        const auto id = ImageLibrary::ScaleNeedleSelection(state->object);
+        if (settings.contains("needleImage") && settings["needleImage"].is_object()) {
+            options += "\nCurrent embedded image"; state->choices.push_back({"", true}); selected = 1;
+        }
+        for (const auto& image : window->Images().ToJSON()) {
+            options += '\n'; options += image.at("name").get<std::string>();
+            state->choices.push_back({image.at("id").get<std::string>(), false});
+            if (image.at("id") == id) selected = static_cast<uint32_t>(state->choices.size() - 1);
+        }
+        lv_dropdown_set_options(dropdown, options.c_str()); lv_dropdown_set_selected(dropdown, selected);
+        lv_obj_add_event_cb(dropdown, [](lv_event_t* event) {
+            auto* state = static_cast<Binding*>(lv_event_get_user_data(event));
+            const auto code = lv_event_get_code(event);
+            if (code == LV_EVENT_DELETE) { delete state; return; }
+            if (code == LV_EVENT_CLICKED) { FocusEditorControl(state->window->GetKBGroup(), lv_event_get_target_obj(event)); return; }
+            if (code != LV_EVENT_VALUE_CHANGED || state->window->Drawing()) return;
+            const auto selected = lv_dropdown_get_selected(lv_event_get_target_obj(event));
+            if (selected >= state->choices.size()) return;
+            try {
+                EditorEdit::Scope edit;
+                const auto choice = state->choices[selected];
+                state->window->Images().ApplyScaleNeedle(state->object, choice.id, choice.keep);
+                Refresh(state->window, state->object);
+            } catch (const std::exception& error) { lv_label_set_text(state->status, error.what()); }
+        }, LV_EVENT_ALL, state);
+    }
+
     static void Build(PropertyWindow* window, lv_obj_t* parent, const std::string& path, const std::string& key,
                       const json& value, const json& record)
     {
         // Encoded image/canvas bytes stay hidden; code payload text is editable.
+        if (path == "/scale/needleImage") { NeedleImageDropdown(window, parent); return; }
+        if (path == "/chart/chartType") return;
+        if (path.rfind("/table/rows/", 0) == 0 && key == "flags" && value.is_number_integer()) {
+            const auto flags = value.get<uint32_t>();
+            Field(window, parent, path, "Merge with next cell", (flags & LV_TABLE_CELL_CTRL_MERGE_RIGHT) != 0, Kind::Flag, LV_TABLE_CELL_CTRL_MERGE_RIGHT);
+            Field(window, parent, path, "Crop text", (flags & LV_TABLE_CELL_CTRL_TEXT_CROP) != 0, Kind::Flag, LV_TABLE_CELL_CTRL_TEXT_CROP);
+            for (unsigned index = 0; index < 4; ++index) {
+                const uint32_t mask = LV_TABLE_CELL_CTRL_CUSTOM_1 << index;
+                Field(window, parent, path, "Custom flag " + std::to_string(index + 1), (flags & mask) != 0, Kind::Flag, mask);
+            }
+            return;
+        }
         if (key == "data" && path != "/barcode/data" && path != "/qrcode/data") return;
         if (path.rfind("/scale/sections/", 0) == 0 && (key == "Main" || key == "Indicator" || key == "Items"))
         {
@@ -879,6 +955,12 @@ public:
         {
             if (section.key() == "base" || !section.value().is_object()) continue;
             for (const auto& field : section.value().items()) {
+                if (section.key() == "scale") {
+                    const auto needle = section.value().value("needleType", section.value().value("variant", std::string{}) == "gauge" ? "line" : "none");
+                    if ((field.key() == "needleImage" || field.key() == "needlePivot") && needle != "image") continue;
+                    if ((field.key() == "needleLength" || field.key() == "needleColor" || field.key() == "needleWidth") && needle != "line") continue;
+                    if (field.key() == "value" && needle == "none") continue;
+                }
                 if(section.key()=="advancedKeyboard" && (field.key()=="language" || field.key()=="rightToLeft" || field.key()=="trieId" || field.key()=="trieSizeKiB" || field.key()=="targetOid" || field.key()=="hideOnDefocus" || field.key()=="multiLanguage" || field.key()=="languages"))continue;
                 const auto path = "/" + section.key() + "/" + field.key();
                 if (section.key() == "datePicker" && field.key() == "format") Field(window, content, path, "Date format", field.value());

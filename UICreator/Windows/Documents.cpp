@@ -42,6 +42,7 @@ void UI::ApplyMetadata(json patch){
     EditorEdit::Scope edit(this);for(auto& item:patch.items())projectMetadata[item.key()]=std::move(item.value());InvalidateDocument();
 }
 bool UI::SelectScreen(size_t index){
+    FinishResizeGesture();
     if(index>=ScreenCount())return false;if(index==editingScreen){propertyWindow->SetSelectedObject(simWindow->GetDrawSurface());RefreshScreensDock();return true;}
     if(!InteractionEditor::ApplyPending())return false;
     auto doc=ProjectDocument();Serialization::ProjectScreens::Select(doc,index);

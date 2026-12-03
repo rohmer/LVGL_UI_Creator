@@ -6,12 +6,12 @@ and the supported release installer formats:
 
 | Target | Build argument | Installer |
 | --- | --- | --- |
-| Windows 64-bit | `x64` | `PanelForge-Studio-1.0.0-windows-x64-setup.exe` |
-| Windows 32-bit | `x86` (`x32` is a build alias) | `PanelForge-Studio-1.0.0-windows-x86-setup.exe` |
-| Linux x86_64 | `x86_64` | `PanelForge-Studio-1.0.0-Linux-x86_64.deb` |
-| Linux ARM64 / Raspberry Pi | `aarch64` | `PanelForge-Studio-1.0.0-Linux-arm64.deb` |
-| macOS Intel | `x86_64` | `PanelForge-Studio-1.0.0-macOS-x86_64.pkg` |
-| macOS Apple Silicon | `arm64` | `PanelForge-Studio-1.0.0-macOS-arm64.pkg` |
+| Windows 64-bit | `x64` | `PanelForge-Studio-1.0.1-windows-x64-setup.exe` |
+| Windows 32-bit | `x86` (`x32` is a build alias) | `PanelForge-Studio-1.0.1-windows-x86-setup.exe` |
+| Linux x86_64 | `x86_64` | `PanelForge-Studio-1.0.1-Linux-x86_64.deb` |
+| Linux ARM64 / Raspberry Pi | `aarch64` | `PanelForge-Studio-1.0.1-Linux-arm64.deb` |
+| macOS Intel | `x86_64` | `PanelForge-Studio-1.0.1-macOS-x86_64.pkg` |
+| macOS Apple Silicon | `arm64` | `PanelForge-Studio-1.0.1-macOS-arm64.pkg` |
 
 Linux packaging can also produce a portable `.tar.gz` for each architecture;
 these archives are not installer-only release assets. ARM64 means
@@ -286,7 +286,7 @@ installers.
 After staging the payloads:
 
 ```powershell
-./Packaging/BuildInstaller.ps1 -Architecture both -CorpusWorkbenchInstaller 'C:\release\CorpusWorkbench-1.0.0-windows-x64-setup.exe' -CorpusWorkbenchInstallerX86 'C:\release\CorpusWorkbench-1.0.0-windows-x86-setup.exe' -TestInstaller -SmokeApplications
+./Packaging/BuildInstaller.ps1 -Architecture both -CorpusWorkbenchInstaller 'C:\release\CorpusWorkbench-1.0.1-windows-x64-setup.exe' -CorpusWorkbenchInstallerX86 'C:\release\CorpusWorkbench-1.0.1-windows-x86-setup.exe' -TestInstaller -SmokeApplications
 ```
 
 This invokes actual CPack/NSIS and produces two independent installers. Use
@@ -297,7 +297,7 @@ combined backend remains available through `-Architecture combined`.
 Portable tool selection:
 
 ```powershell
-./Packaging/BuildInstaller.ps1 -Architecture both -CorpusWorkbenchInstaller 'C:\release\CorpusWorkbench-1.0.0-windows-x64-setup.exe' -CorpusWorkbenchInstallerX86 'C:\release\CorpusWorkbench-1.0.0-windows-x86-setup.exe' -CMakeExecutable $cmakeTool -NsisExecutable 'C:\Program Files (x86)\NSIS\makensis.exe' -TestInstaller -SmokeApplications
+./Packaging/BuildInstaller.ps1 -Architecture both -CorpusWorkbenchInstaller 'C:\release\CorpusWorkbench-1.0.1-windows-x64-setup.exe' -CorpusWorkbenchInstallerX86 'C:\release\CorpusWorkbench-1.0.1-windows-x86-setup.exe' -CMakeExecutable $cmakeTool -NsisExecutable 'C:\Program Files (x86)\NSIS\makensis.exe' -TestInstaller -SmokeApplications
 ```
 
 Outputs are in `build/windows-installer/packages`: setup executables, SHA256
@@ -346,7 +346,7 @@ contains them and can supply a Linux-only build machine without a Windows build:
 
 ```sh
 mkdir -p build/sdk-inputs build/sdk-extracted
-dpkg-deb -x /path/to/PanelForge-Studio-1.0.0-Linux-x86_64.deb build/sdk-extracted
+dpkg-deb -x /path/to/PanelForge-Studio-1.0.1-Linux-x86_64.deb build/sdk-extracted
 find build/sdk-extracted/usr/lib/lvgl-ui-creator/sdk -type f \
   \( -name '*.zip' -o -name '*.tar.gz' -o -name '*.sha256' \) \
   -exec cp -t build/sdk-inputs -- {} +
@@ -446,7 +446,7 @@ Linux distributions or 32-bit Raspberry Pi installations are compatible.
 Install on the matching Linux architecture:
 
 ```sh
-sudo apt install ./PanelForge-Studio-1.0.0-Linux-x86_64.deb
+sudo apt install ./PanelForge-Studio-1.0.1-Linux-x86_64.deb
 # On 64-bit Raspberry Pi OS, use the Linux-arm64.deb instead.
 lvgl-ui-creator
 ```
@@ -500,7 +500,7 @@ For complete generation/build commands and hardware settings, use:
 Once the selected desktop installers pass verification:
 
 ```sh
-python3 Packaging/collect_release.py --version 1.0.0 --windows-packages build/windows-installer/packages --linux-packages build/linux-desktop/packages --macos-packages build/macos-installers --corpus-workbench-installer /path/to/CorpusWorkbench-1.0.0-windows-x64-setup.exe --corpus-workbench-installer-x86 /path/to/CorpusWorkbench-1.0.0-windows-x86-setup.exe --output build/releases/1.0.0 --metadata-output build/release-evidence/1.0.0
+python3 Packaging/collect_release.py --version 1.0.1 --windows-packages build/windows-installer/packages --linux-packages build/linux-desktop/packages --macos-packages build/macos-installers --corpus-workbench-installer /path/to/CorpusWorkbench-1.0.1-windows-x64-setup.exe --corpus-workbench-installer-x86 /path/to/CorpusWorkbench-1.0.1-windows-x86-setup.exe --output build/releases/1.0.1 --metadata-output build/release-evidence/1.0.1
 ```
 
 In Windows PowerShell, use `python` instead of `python3` if that is the installed
@@ -509,7 +509,7 @@ host interpreter command.
 For a release built and verified only for Windows x64:
 
 ```sh
-python3 Packaging/collect_release.py --version 1.0.0 --windows-packages build/windows-installer/packages --windows-architectures x64 --corpus-workbench-installer /path/to/CorpusWorkbench-1.0.0-windows-x64-setup.exe --output build/releases/1.0.0 --metadata-output build/release-evidence/1.0.0
+python3 Packaging/collect_release.py --version 1.0.1 --windows-packages build/windows-installer/packages --windows-architectures x64 --corpus-workbench-installer /path/to/CorpusWorkbench-1.0.1-windows-x64-setup.exe --output build/releases/1.0.1 --metadata-output build/release-evidence/1.0.1
 ```
 
 Each supplied platform defaults to both of its supported architectures. Select
@@ -534,7 +534,7 @@ and `release.json` go to `--metadata-output`, which defaults to a sibling
 Existing unexpected files or different installers are preserved and cause a
 clear error; choose a new output directory rather than mixing release contents.
 
-Version 1.0.0 uses a three-component release tag, compatible with the updater
+Version 1.0.1 uses a three-component release tag, compatible with the updater
 in older releases. Help > Check for Update selects the matching operating
 system and architecture installer.
 
@@ -598,7 +598,7 @@ its architecture manifest. Use CMake/CPack 4.5.1;
 `pkgbuild`, `productbuild`, `pkgutil` and `codesign` come from macOS:
 
 ```sh
-python3 Packaging/MacOSInstaller.py --archive /path/to/PanelForge-Studio-1.0.0-macOS-arm64.zip --manifest /path/to/macOS-arm64.manifest.json --version 1.0.0 --architecture arm64 --expected-source-commit FULL_SOURCE_SHA --output build/macos-installer-arm64
+python3 Packaging/MacOSInstaller.py --archive /path/to/PanelForge-Studio-1.0.1-macOS-arm64.zip --manifest /path/to/macOS-arm64.manifest.json --version 1.0.1 --architecture arm64 --expected-source-commit FULL_SOURCE_SHA --output build/macos-installer-arm64
 ```
 
 The command above is the workflow's runner command. Use `x86_64` and its

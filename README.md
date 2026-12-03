@@ -41,7 +41,7 @@ See [BUILD.md](BUILD.md) for dependencies, builds, tests and packaging.
 
 ## Upgrading from LVGL UI Creator
 
-Download PanelForge Studio 1.0.0 manually for the first upgrade. Older updater
+Download the current PanelForge Studio installer manually for the first upgrade. Older updater
 clients validate the original repository URL. Existing projects, settings and
 runtime API identifiers remain compatible; the new updater understands the
 renamed repository and legacy release asset names.

@@ -1,0 +1,26 @@
+if(TARGET UICreatorTextNumericBackendTests OR NOT TARGET UICreatorCodeGeneration)
+    return()
+endif()
+add_executable(UICreatorTextNumericBackendTests "${CMAKE_CURRENT_LIST_DIR}/TextNumericProperties.cpp")
+target_link_libraries(UICreatorTextNumericBackendTests PRIVATE UICreatorCodeGeneration LVGLRuntime::Runtime LVSerial)
+target_compile_features(UICreatorTextNumericBackendTests PRIVATE cxx_std_17)
+if(MSVC)
+    target_compile_options(UICreatorTextNumericBackendTests PRIVATE /utf-8)
+endif()
+set(text_numeric_output "${PROJECT_BINARY_DIR}/text-numeric-properties")
+add_custom_command(OUTPUT "${text_numeric_output}/c/ui.c" "${text_numeric_output}/c/ui_assets.c" "${text_numeric_output}/c/ui.h"
+    COMMAND UICreatorTextNumericBackendTests "${text_numeric_output}"
+    DEPENDS UICreatorTextNumericBackendTests VERBATIM)
+add_executable(UICreatorTextNumericGeneratedTests "${CMAKE_CURRENT_LIST_DIR}/TextNumericGenerated.c"
+    "${text_numeric_output}/c/ui.c" "${text_numeric_output}/c/ui_assets.c")
+target_include_directories(UICreatorTextNumericGeneratedTests PRIVATE "${text_numeric_output}/c")
+target_link_libraries(UICreatorTextNumericGeneratedTests PRIVATE lvgl::lvgl)
+set_target_properties(UICreatorTextNumericGeneratedTests PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+add_test(NAME UICreatorTextNumericBackend COMMAND UICreatorTextNumericBackendTests "${text_numeric_output}")
+add_test(NAME UICreatorTextNumericGenerated COMMAND UICreatorTextNumericGeneratedTests)
+set_tests_properties(UICreatorTextNumericBackend UICreatorTextNumericGenerated PROPERTIES
+    TIMEOUT 90 LABELS "functional;properties;serialization;runtime;export")
+if(Python3_EXECUTABLE)
+    add_test(NAME UICreatorTextNumericMicroPython COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/MicroPython/test_text_numeric.py")
+    set_tests_properties(UICreatorTextNumericMicroPython PROPERTIES TIMEOUT 45 LABELS "properties;micropython;unit")
+endif()

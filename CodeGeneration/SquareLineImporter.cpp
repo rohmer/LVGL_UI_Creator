@@ -683,7 +683,7 @@ struct Converter {
         json object={{"oid",ref.oid},{"par",parent},{"base",Base(node)}};
         auto events=Events(node);if(!events.empty())object["base"]["events"]=std::move(events);
         if(type=="BUTTON")object["button"]={{"toggle",p.Flag("Checkable")}};
-        else if(type=="LABEL") {object["text"]=WidgetText(p.String("LABEL/Text"));object["longmode"]=Enum(p.String("LABEL/Long_mode","WRAP"),{{"WRAP",1},{"DOT",2},{"SCROLL",3},{"SCROLL_CIRCULAR",4},{"CLIP",5}},1,"label long mode");if(p.Bool("LABEL/Recolor"))Warn("SquareLine label recolor markup is not supported in LVGL 9 and remains plain text.");}
+        else if(type=="LABEL") {object["text"]=WidgetText(p.String("LABEL/Text"));object["longmode"]=Enum(p.String("LABEL/Long_mode","WRAP"),{{"WRAP",1},{"DOT",2},{"SCROLL",3},{"SCROLL_CIRCULAR",4},{"CLIP",5}},1,"label long mode");object["recolor"]=p.Bool("LABEL/Recolor");}
         else if(type=="CHECKBOX")object["cb"]={{"text",WidgetText(p.String("CHECKBOX/Title"))},{"checked",p.Flag("Checked")},{"inact",p.Flag("Disabled")}};
         else if(type=="ARC"||type=="SLIDER"||type=="BAR") {
             const auto range=p.Array(type+"/Range",2,{0,100});if(range[0]>=range[1])throw std::invalid_argument("SquareLine value range must be increasing");
@@ -741,7 +741,8 @@ struct Converter {
         } else if(type=="CHART") {
             const int count=p.Number("CHART/Number_of_points",10);if(count<1||count>65535)throw std::invalid_argument("Invalid SquareLine chart point count");
             const auto divisions=p.Array("CHART/Division_lines",2,{3,5});auto& chart=object["chart"];
-            chart={{"type",Enum(p.String("CHART/Chart_type","LINE"),{{"LINE",1},{"BAR",2},{"SCATTER",4}},1,"chart type")},{"pointCount",count},{"horizontalDivisions",divisions[0]},{"verticalDivisions",divisions[1]},{"axes",json::array()},{"series",json::array()}};
+            const auto importedType=Enum(p.String("CHART/Chart_type","LINE"),{{"LINE",LV_CHART_TYPE_LINE},{"BAR",LV_CHART_TYPE_BAR},{"SCATTER",LV_CHART_TYPE_SCATTER}},LV_CHART_TYPE_LINE,"chart type");
+            chart={{"type",importedType},{"chartType",Serialization::ChartSettings::Name(importedType,true)},{"pointCount",count},{"horizontalDivisions",divisions[0]},{"verticalDivisions",divisions[1]},{"axes",json::array()},{"series",json::array()}};
             for(const auto& axis:std::map<std::string,int>{{"Primary_Y_range",0},{"Secondary_Y_range",1}}){const auto range=p.Array("CHART/"+axis.first,2,{0,100});chart["axes"].push_back({{"axis",axis.second},{"min",range[0]},{"max",range[1]}});}
             const auto data=p.String("CHART/ChartData");if(!data.empty()){
                 if(data.size()>4u*1024*1024)throw std::invalid_argument("SquareLine chart data exceeds 4 MiB");

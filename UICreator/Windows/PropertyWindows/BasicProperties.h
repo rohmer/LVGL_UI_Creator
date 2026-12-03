@@ -3,10 +3,12 @@
 #include "../PropertyWindow.h"
 #include "../../Utils/EditorControls.h"
 #include "TextInputModeControl.h"
+#include "LinePointsProperties.h"
 #include <Serialization/BasicWidgets.h>
 #include <cctype>
 #include <charconv>
 #include <cstdio>
+#include <cstdlib>
 #include <stdexcept>
 
 #if LVGL_VERSION_MAJOR >= 9
@@ -22,6 +24,8 @@ class BasicProperties
         lv_obj_t* enabled = nullptr;
         lv_obj_t* optionalText = nullptr;
         bool optionalToggle = false;
+        lv_obj_t* ledOn = nullptr;
+        lv_obj_t* spinDigit = nullptr;
     };
 
     static bool Optional(const std::string& section,const std::string& key)
@@ -74,8 +78,22 @@ class BasicProperties
                 throw std::invalid_argument("Maximum lines must be between 0 and 65535");
             auto record = Serialization::ObjectSerializer::SerializeObject(object);
             const auto path = binding->section.empty() ? "/" + binding->key : "/" + binding->section + "/" + binding->key;
-            record[json::json_pointer(path)] = value;
-            if (Serialization::BasicWidgets::Type(object))
+            const bool ledOn = binding->section == "led" && binding->key == "on";
+            if (!ledOn) record[json::json_pointer(path)] = value;
+            if(binding->section=="spinbox" && (binding->key=="min" || binding->key=="max")) {
+                const auto& minimum=record.at("spinbox").at("min");
+                const auto& maximum=record.at("spinbox").at("max");
+                auto valid=[](const json& number){return number.is_number_unsigned()?number.get<uint64_t>()<=INT32_MAX:
+                    number.is_number_integer() && number.get<int64_t>()>=INT32_MIN && number.get<int64_t>()<=INT32_MAX;};
+                if(!valid(minimum) || !valid(maximum) || minimum.get<int64_t>()>maximum.get<int64_t>())
+                    throw std::invalid_argument("Spinbox minimum must not exceed maximum; use whole numbers in the 32-bit range");
+            }
+            if (ledOn)
+            {
+                if (value.get<bool>()) lv_led_on(object);
+                else lv_led_off(object);
+            }
+            else if (Serialization::BasicWidgets::Type(object))
                 Serialization::BasicWidgets::Apply(object, record[binding->section]);
             else if (lv_obj_get_class(object) == &lv_label_class)
             {
@@ -93,6 +111,7 @@ class BasicProperties
                 }
                 else if(binding->key=="drawback")lv_obj_set_style_bg_opa(object,value.get<bool>()?LV_OPA_COVER:LV_OPA_TRANSP,LV_PART_MAIN);
                 else if(binding->key=="maxLines")lv_label_set_max_lines(object,value.get<int32_t>());
+                else if(binding->key=="recolor")lv_label_set_recolor(object,value.get<bool>());
             }
             else if (lv_obj_get_class(object) == &lv_checkbox_class)
             {
@@ -109,8 +128,10 @@ class BasicProperties
             }
             auto* data = static_cast<ObjectUserData*>(lv_obj_get_user_data(object));
             if(data)data->objectJson = Serialization::ObjectSerializer::SerializeObject(object);
+            if (binding->ledOn) lv_obj_set_state(binding->ledOn, LV_STATE_CHECKED, lv_led_get_brightness(object) > LV_LED_BRIGHT_MIN);
+            if (binding->spinDigit) UpdateSpinboxDigit(binding->spinDigit,object);
             lv_obj_set_style_border_color(control, lv_color_hex(EditorStyle::Border), LV_PART_MAIN);
-            if (binding->key == "inputMode" || (binding->section=="textarea" && (binding->key=="oneLine"||binding->key=="password")))
+            if (ledOn || binding->key == "inputMode" || (binding->section=="textarea" && (binding->key=="oneLine"||binding->key=="password")))
                 binding->window->RefreshSelectedObjectAsync(object);
         }
         catch (const std::exception&)
@@ -119,18 +140,60 @@ class BasicProperties
         }
     }
 
-    static void Field(PropertyWindow* window, lv_obj_t* parent, const std::string& section,
-                      const std::string& key, const json& value)
+    static uint32_t SpinboxDigit(int32_t step)
+    {
+        uint32_t digit=0;
+        while(step>=10 && digit<9){step/=10;++digit;}
+        return digit;
+    }
+
+    static void UpdateSpinboxDigit(lv_obj_t* choice,lv_obj_t* object)
+    {
+        const int64_t minimum=lv_spinbox_get_min_value(object),maximum=lv_spinbox_get_max_value(object);
+        const int64_t limit=(std::max)(std::abs(minimum),std::abs(maximum));
+        std::string options="Rightmost digit";
+        int64_t step=1;const auto digits=lv_spinbox_get_digit_count(object);
+        for(uint32_t digit=1;digit<digits && digit<10 && step<=limit/10;++digit){step*=10;options+='\n';options+=std::to_string(digit+1)+(digit==1?"nd":digit==2?"rd":"th")+" from right";}
+        lv_dropdown_set_options(choice,options.c_str());lv_dropdown_set_selected(choice,SpinboxDigit(lv_spinbox_get_step(object)));
+    }
+
+    static lv_obj_t* SpinboxDigitField(PropertyWindow* window,lv_obj_t* parent)
+    {
+        auto* object=window->GetSelectedObject();
+        auto* row=lv_obj_create(parent);lv_obj_set_size(row,LV_PCT(100),LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(row,LV_FLEX_FLOW_COLUMN);lv_obj_set_style_bg_opa(row,LV_OPA_TRANSP,0);
+        auto* label=lv_label_create(row);lv_label_set_text(label,"Initially selected digit");
+        auto* choice=lv_dropdown_create(row);lv_obj_set_width(choice,LV_PCT(100));
+        UpdateSpinboxDigit(choice,object);
+        EditorStyle::Help(row,"Digits count from the right, including decimal places. Choosing a digit sets the increment step to 1, 10, 100, and so on.");
+        lv_obj_add_event_cb(choice,[](lv_event_t* event){
+            auto* window=static_cast<PropertyWindow*>(lv_event_get_user_data(event));auto* control=lv_event_get_target_obj(event);
+            if(lv_event_get_code(event)==LV_EVENT_CLICKED)FocusEditorControl(window->GetKBGroup(),control);
+            if(lv_event_get_code(event)!=LV_EVENT_VALUE_CHANGED || window->Drawing())return;
+            auto* object=window->GetSelectedObject();if(!object || !lv_obj_has_class(object,&lv_spinbox_class))return;
+            const auto digit=lv_dropdown_get_selected(control);
+            if(digit>=lv_dropdown_get_option_count(control) || digit>9)return;
+            EditorEdit::Scope edit(control,false);
+            uint32_t step=1;for(uint32_t index=0;index<digit;++index)step*=10;
+            lv_spinbox_set_step(object,step);
+            if(auto* data=static_cast<ObjectUserData*>(lv_obj_get_user_data(object)))data->objectJson=Serialization::ObjectSerializer::SerializeObject(object);
+            window->RefreshSelectedObjectAsync(object);
+        },LV_EVENT_ALL,window);
+        return choice;
+    }
+
+    static lv_obj_t* Field(PropertyWindow* window, lv_obj_t* parent, const std::string& section,
+                      const std::string& key, const json& value, lv_obj_t* ledOn = nullptr)
     {
         if (value.is_object())
         {
             if (section == "img" && key == "pivot")
                 for (const auto& coordinate : value.items()) Field(window, parent, section, key + "/" + coordinate.key(), coordinate.value());
-            return;
+            return nullptr;
         }
         const bool optional=Optional(section,key);
-        if ((value.is_null()&&!optional) || key == "formatVersion" || key == "rawData" || key == "data" || key == "style" ||
-            (section == "img" && (key == "srcType" || key == "cf" || key == "w" || key == "h" || key == "stride"))) return;
+        if ((value.is_null()&&!optional) || key == "formatVersion" || key == "rawData" || key == "data" || key == "style" || (section == "img" && key == "imageFit") ||
+            (section == "img" && (key == "srcType" || key == "cf" || key == "w" || key == "h" || key == "stride"))) return nullptr;
         std::string name;
         for (char character : key)
         {
@@ -142,11 +205,25 @@ class BasicProperties
         if(section=="textarea"&&key=="accepted")name="Accepted characters";
         if(section=="dropdown"&&key=="text")name="Fixed caption";
         if(key=="maxLines")name="Maximum lines (0 = unlimited)";
+        if(section=="img"&&key=="innerAlign")name="Image fit";
+        if(section=="img"&&key=="blendMode")name="Blend mode";
+        if(section.empty()&&key=="recolor")name="Inline text colors";
         lv_obj_t* control;
         lv_obj_t* enabled=nullptr;
         std::vector<int> choices;
         const char* options = nullptr;
-        if (section == "textarea" && key == "inputMode") options = TextInputModeControl::Options;
+        if (section == "img" && key == "innerAlign") {
+            options = "Default\nTop left\nTop center\nTop right\nBottom left\nBottom center\nBottom right\nLeft center\nRight center\nCenter\nStretch\nTile\nContain\nContain (downscale only)\nCover";
+            choices = {LV_IMAGE_ALIGN_DEFAULT, LV_IMAGE_ALIGN_TOP_LEFT, LV_IMAGE_ALIGN_TOP_MID, LV_IMAGE_ALIGN_TOP_RIGHT,
+                LV_IMAGE_ALIGN_BOTTOM_LEFT, LV_IMAGE_ALIGN_BOTTOM_MID, LV_IMAGE_ALIGN_BOTTOM_RIGHT, LV_IMAGE_ALIGN_LEFT_MID,
+                LV_IMAGE_ALIGN_RIGHT_MID, LV_IMAGE_ALIGN_CENTER, LV_IMAGE_ALIGN_STRETCH, LV_IMAGE_ALIGN_TILE,
+                LV_IMAGE_ALIGN_CONTAIN, LV_IMAGE_ALIGN_CONTAIN_DOWNSCALE, LV_IMAGE_ALIGN_COVER};
+        }
+        else if (section == "img" && key == "blendMode") {
+            options = "Normal\nAdditive\nSubtractive\nMultiply\nDifference";
+            choices = {LV_BLEND_MODE_NORMAL, LV_BLEND_MODE_ADDITIVE, LV_BLEND_MODE_SUBTRACTIVE, LV_BLEND_MODE_MULTIPLY, LV_BLEND_MODE_DIFFERENCE};
+        }
+        else if (section == "textarea" && key == "inputMode") options = TextInputModeControl::Options;
         else if (section == "slider" && key == "mode") { options = "Normal\nSymmetrical\nRange"; choices = {0, 1, 2}; }
         else if ((section == "slider" || section == "switch") && key == "orientation") { options = "Automatic\nHorizontal\nVertical"; choices = {0, 1, 2}; }
         else if (section == "roller" && key == "mode") { options = "Normal\nInfinite"; choices = {0, 1}; }
@@ -208,9 +285,10 @@ class BasicProperties
                 EditorStyle::Help(field,section=="textarea"?"Turn off to allow any characters. An enabled empty list accepts no characters.":key=="text"?"Turn off to display the selected option. An enabled empty caption stays blank.":"Turn off for no symbol. Enter a text symbol or an LVGL file path.");
             }
         }
-        auto* binding = new Binding{window, section, key, optional?json(""):value, std::move(choices),enabled};
+        auto* binding = new Binding{window, section, key, optional?json(""):value, std::move(choices),enabled,nullptr,false,ledOn};
         lv_obj_add_event_cb(control, Change, LV_EVENT_ALL, binding);
         if(optional)lv_obj_add_event_cb(enabled,Change,LV_EVENT_ALL,new Binding{window,section,key,"",{},enabled,control,true});
+        return control;
     }
 
 public:
@@ -230,17 +308,27 @@ public:
             if (entry.key() == "base") continue;
             if (entry.value().is_object())
             {
+                auto* spinDigit = entry.key()=="spinbox" ? SpinboxDigitField(window,content) : nullptr;
+                auto* ledOn = entry.key() == "led" ? Field(window, content, "led", "on", entry.value().value("brightness", LV_LED_BRIGHT_MAX) > LV_LED_BRIGHT_MIN) : nullptr;
                 if (entry.key() == "textarea" && !entry.value().contains("inputMode"))
                     Field(window, content, "textarea", "inputMode", "alphanumeric");
                 if(entry.key()=="switch"&&!entry.value().contains("orientation"))Field(window,content,"switch","orientation",0);
                 if(entry.key()=="textarea"&&!entry.value().contains("accepted"))Field(window,content,"textarea","accepted",nullptr);
                 if(entry.key()=="dropdown")for(const auto* key:{"text","symbol"})if(!entry.value().contains(key))Field(window,content,"dropdown",key,nullptr);
-                for (auto field = entry.value().begin(); field != entry.value().end(); ++field)
-                    Field(window, content, entry.key(), field.key(), field.value());
+                for (auto field = entry.value().begin(); field != entry.value().end(); ++field) {
+                    if (entry.key() == "line" && field.key() == "points") continue;
+                    auto* control=Field(window, content, entry.key(), field.key(), field.value(), field.key() == "brightness" ? ledOn : nullptr);
+                    if(spinDigit && control)for(uint32_t index=0;index<lv_obj_get_event_count(control);++index) {
+                        auto* descriptor=lv_obj_get_event_dsc(control,index);
+                        if(lv_event_dsc_get_cb(descriptor)==Change)static_cast<Binding*>(lv_event_dsc_get_user_data(descriptor))->spinDigit=spinDigit;
+                    }
+                }
+                if (entry.key() == "line") LinePointsProperties::Build(window, content, entry.value().value("points", json::array()));
             }
             else Field(window, content, "", entry.key(), entry.value());
         }
         if(lv_obj_get_class(window->GetSelectedObject())==&lv_label_class&&!record.contains("maxLines"))Field(window,content,"","maxLines",0);
+        if(lv_obj_get_class(window->GetSelectedObject())==&lv_label_class&&!record.contains("recolor"))Field(window,content,"","recolor",false);
         window->CurrentlyLoadedProp = PropertyWindow::NONE;
         panel->SetVisible(lv_obj_get_child_count(content) != 0);
         window->Drawing(false);

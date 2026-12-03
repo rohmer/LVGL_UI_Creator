@@ -1,10 +1,12 @@
 #pragma once
+#include "ChartSettings.h"
 #include "WidgetRecords.h"
 #include "RuntimeFeatures.h"
 #include "ObjectSerializer.h"
 #include "ImageRecords.h"
 #include "Style.h"
 #include "ScaleProperties.h"
+#include "ScaleNeedleSettings.h"
 #include <array>
 #include <vector>
 #include <algorithm>
@@ -25,7 +27,7 @@ namespace Serialization
 {
     class ExtendedWidgets
     {
-        struct GaugeData { lv_obj_t* needle = nullptr; };
+        struct GaugeData { lv_obj_t* needle = nullptr; bool image = false; };
         struct PanelData
         {
             std::map<lv_obj_t*, uint32_t> ids;
@@ -425,8 +427,11 @@ namespace Serialization
                 data["rotation"] = lv_scale_get_rotation(object);
                 data["angleRange"] = lv_scale_get_angle_range(object);
                 data["showLabels"] = lv_scale_get_label_show(object);
-                auto* needle = WidgetData<GaugeData>(object).needle;
-                if (data.value("variant", std::string{}) == "gauge")
+                data = ScaleNeedleSettings::Normalize(std::move(data));
+                auto& gauge = WidgetData<GaugeData>(object);
+                if(gauge.needle && !lv_obj_is_valid(gauge.needle))gauge.needle=nullptr;
+                auto* needle = gauge.needle;
+                if (data.at("needleType") == "line")
                 {
                     data["value"] = data.value("value", 50);
                     data["needleLength"] = data.value("needleLength", 50);
@@ -455,6 +460,7 @@ namespace Serialization
                     data["axes"].push_back({{"axis", i == 0 ? LV_CHART_AXIS_PRIMARY_X : LV_CHART_AXIS_SECONDARY_X}, {"min", chart->xmin[i]}, {"max", chart->xmax[i]}});
                 }
                 data["type"] = lv_chart_get_type(object);
+                data["chartType"] = ChartSettings::Name(lv_chart_get_type(object), LV_VERSION_CHECK(9,5,0));
                 data["pointCount"] = lv_chart_get_point_count(object);
                 data["updateMode"] = lv_chart_get_update_mode(object);
                 data["horizontalDivisions"] = lv_chart_get_hor_div_line_count(object);
@@ -616,6 +622,7 @@ namespace Serialization
             if (name == "scale")
             {
                 if (data.value("min", 0) >= data.value("max", 100)) throw std::invalid_argument("Maximum must exceed minimum");
+                const auto needleSettings = ScaleNeedleSettings::Normalize(data);
                 lv_scale_set_mode(object, static_cast<lv_scale_mode_t>(data.value("mode", 0)));
                 lv_scale_set_range(object, data.value("min", 0), data.value("max", 100));
                 lv_scale_set_total_tick_count(object, (std::max)(2, data.value("ticks", 11)));
@@ -625,10 +632,20 @@ namespace Serialization
                 lv_scale_set_label_show(object, data.value("showLabels", true));
                 ScaleProperties::Apply(object,data);
                 auto& gauge = WidgetData<GaugeData>(object);
-                if (data.value("variant", std::string{}) == "gauge")
+                const auto needleType = needleSettings.at("needleType").get<std::string>();
+                if (gauge.needle && !lv_obj_is_valid(gauge.needle)) gauge.needle = nullptr;
+                const bool imageNeedle = needleType == "image";
+                if (gauge.needle && (needleType == "none" || gauge.image != imageNeedle ||
+                    (imageNeedle && Changed(previous, needleSettings, "needleImage"))))
+                {
+                    lv_obj_delete(gauge.needle);
+                    gauge.needle = nullptr;
+                }
+                if (needleType == "line")
                 {
 #if !LVSERIAL_MINIMAL_RUNTIME || LV_USE_LINE
                     if (!gauge.needle) gauge.needle = lv_line_create(object);
+                    gauge.image = false;
                     lv_obj_set_style_line_color(gauge.needle, lv_color_hex(data.value("needleColor", 0xffeeeeeeu)), LV_PART_MAIN);
                     lv_obj_set_style_line_width(gauge.needle, (std::max)(1, data.value("needleWidth", 3)), LV_PART_MAIN);
                     lv_obj_update_layout(object);
@@ -636,6 +653,32 @@ namespace Serialization
                         std::clamp(data.value("value", 50), lv_scale_get_range_min_value(object), lv_scale_get_range_max_value(object)));
 #else
                     throw std::invalid_argument("Gauge needle requires LV_USE_LINE");
+#endif
+                }
+                else if (imageNeedle)
+                {
+#if LVGL_VERSION_MAJOR >= 9 && (!LVSERIAL_MINIMAL_RUNTIME || LV_USE_IMAGE)
+                    const bool fresh = !gauge.needle;
+                    if (fresh) gauge.needle = lv_image_create(object);
+                    gauge.image = true;
+                    const auto& source = needleSettings.at("needleImage");
+                    if (fresh || Changed(previous, needleSettings, "needleImage")) {
+                        if (source.is_object()) ImageAsset::Restore(gauge.needle, source.at("asset"));
+                        else lv_image_set_src(gauge.needle, nullptr);
+                    }
+                    const auto& pivot = needleSettings.at("needlePivot");
+                    const int x = pivot.at("x"), y = pivot.at("y");
+                    lv_image_set_pivot(gauge.needle, x, y);
+                    lv_obj_set_ignore_layout(gauge.needle, true);
+                    lv_obj_set_clickable(gauge.needle, false);
+                    lv_obj_set_scrollable(gauge.needle, false);
+                    lv_obj_update_layout(object);
+                    lv_obj_align(gauge.needle, LV_ALIGN_CENTER, lv_obj_get_width(gauge.needle) / 2 - x,
+                        lv_obj_get_height(gauge.needle) / 2 - y);
+                    lv_scale_set_image_needle_value(object, gauge.needle,
+                        std::clamp(needleSettings.at("value").get<int32_t>(), lv_scale_get_range_min_value(object), lv_scale_get_range_max_value(object)));
+#else
+                    throw std::invalid_argument("An image needle requires LVGL 9.1 or later with LV_USE_IMAGE");
 #endif
                 }
                 if (Changed(previous, data, "children"))
@@ -665,11 +708,13 @@ namespace Serialization
             {
                 const auto count = data.value("pointCount", 10u);
                 if (count < 1 || count > 65535) throw std::invalid_argument("Point count must be between 1 and 65535");
+                const auto chartType = static_cast<lv_chart_type_t>(ChartSettings::Value(
+                    ChartSettings::Type(data, LV_VERSION_CHECK(9,5,0)), LV_VERSION_CHECK(9,5,0)));
                 auto* chart = reinterpret_cast<lv_chart_t*>(object);
                 while (auto* cursor = static_cast<lv_chart_cursor_t*>(lv_ll_get_head(&chart->cursor_ll)))
                     lv_chart_remove_cursor(object, cursor);
                 while (auto* series = lv_chart_get_series_next(object, nullptr)) lv_chart_remove_series(object, series);
-                lv_chart_set_type(object, static_cast<lv_chart_type_t>(data.value("type", 1)));
+                lv_chart_set_type(object, chartType);
                 lv_chart_set_point_count(object, (std::max)(1u, data.value("pointCount", 10u)));
                 lv_chart_set_update_mode(object, static_cast<lv_chart_update_mode_t>(data.value("updateMode", 0)));
                 lv_chart_set_div_line_count(object, data.value("horizontalDivisions", 3u), data.value("verticalDivisions", 5u));

@@ -1,5 +1,6 @@
 #include "CCodeGenerator.h"
 #include <Serialization/WidgetPropertySettings.h>
+#include <Serialization/ScaleNeedleSettings.h>
 #include "ProjectAssets.h"
 #include "CRuntime.h"
 #include "../LVSerial/Serialization/InteractionActions.h"
@@ -26,6 +27,7 @@
 #include <set>
 #include <map>
 #include <algorithm>
+#include <cctype>
 #include <iomanip>
 #include <functional>
 
@@ -565,6 +567,7 @@ std::string Generator::object(const json& r,const std::string& parent,const std:
         for(auto s:{std::make_pair("rel","0"),{"pr","LV_STATE_PRESSED"},{"ina","LV_STATE_DISABLED"},{"tglRel","LV_STATE_CHECKED"},{"tglPr","LV_STATE_CHECKED | LV_STATE_PRESSED"}})legacyStyle(o,section(section(d,"styles"),s.first),s.second);
     } else if(t=="label") {
         const auto maxLines=Serialization::WidgetPropertySettings::MaxLines(r);
+        if(Serialization::WidgetPropertySettings::LabelRecolor(r))call("lv_label_set_recolor",o,"true");
         if(r.value("longmode",0)==2)text(r,"text","lv_label_set_text",o);
         else literalText(r,"text","lv_label_set_text",o);
         if(r.contains("longmode")){const char* modes[]={"LV_LABEL_LONG_MODE_WRAP","LV_LABEL_LONG_MODE_WRAP","LV_LABEL_LONG_MODE_DOTS","LV_LABEL_LONG_MODE_SCROLL","LV_LABEL_LONG_MODE_SCROLL_CIRCULAR","LV_LABEL_LONG_MODE_CLIP"};const auto mode=r["longmode"].get<int>();if(mode<0||mode>5)throw std::runtime_error("Invalid label long mode");call("lv_label_set_long_mode",o,modes[mode]);}
@@ -605,7 +608,13 @@ std::string Generator::object(const json& r,const std::string& parent,const std:
     else if(t=="image") {
         Image im;if(d.contains("asset"))im=image(d);else if(d.contains("encodedSource"))im=image(d["encodedSource"]);else if(d.value("srcType",-1)==2)im.expression=quote(d.value("sym",std::string{}));else if(d.value("srcType",-1)==1||d.contains("data"))im=image(d);
         if(im.expression!="NULL")call("lv_image_set_src",o,im.expression);animate(im,o);
-        for(auto p:{std::make_pair("offX","offset_x"),{"offY","offset_y"},{"rotation","rotation"},{"scaleX","scale_x"},{"scaleY","scale_y"},{"antialias","antialias"},{"blendMode","blend_mode"},{"innerAlign","inner_align"}})prop(d,p.first,"lv_image_set_"+std::string(p.second),o);
+        for(auto p:{std::make_pair("offX","offset_x"),{"offY","offset_y"},{"rotation","rotation"},{"scaleX","scale_x"},{"scaleY","scale_y"},{"antialias","antialias"},{"blendMode","blend_mode"}})prop(d,p.first,"lv_image_set_"+std::string(p.second),o);
+        auto imageFit=Serialization::ImageFitSettings::Fit(d);
+        if(target=="8.3")call("lv_image_set_inner_align",o,std::to_string(Serialization::ImageFitSettings::Value(imageFit,"8.3")));
+        else {
+            std::transform(imageFit.begin(),imageFit.end(),imageFit.begin(),[](unsigned char c){return static_cast<char>(std::toupper(c));});
+            call("lv_image_set_inner_align",o,"LV_IMAGE_ALIGN_"+imageFit);
+        }
         if(d.contains("pivot"))call("lv_image_set_pivot",o,number(d["pivot"]["x"])+", "+number(d["pivot"]["y"]));legacyStyle(o,section(d,"style"));
     } else if(t=="canvas") {
         if(d.contains("data")||d.contains("width")) {
@@ -644,7 +653,9 @@ std::string Generator::object(const json& r,const std::string& parent,const std:
         for(auto p:{std::make_pair("styleDayName","LV_PART_ITEMS"),{"styleHDay","(lv_style_selector_t)LV_PART_ITEMS | LV_STATE_CHECKED"},{"styleInaDay","(lv_style_selector_t)LV_PART_ITEMS | LV_STATE_DISABLED"},{"weekBox","LV_PART_MAIN"},{"todayBox","(lv_style_selector_t)LV_PART_ITEMS | LV_STATE_FOCUSED"}})legacyStyle(dates,section(d,p.first),p.second);
     } else if(t=="chart") {
         const auto count=d.value("pointCount",10u);if(count<1||count>65535)throw std::runtime_error("Invalid chart point count");
-        prop(d,"type","lv_chart_set_type",o);prop(d,"pointCount","lv_chart_set_point_count",o);prop(d,"updateMode","lv_chart_set_update_mode",o);
+        auto chartType=Serialization::ChartSettings::Type(d);
+        std::transform(chartType.begin(),chartType.end(),chartType.begin(),[](unsigned char c){return static_cast<char>(std::toupper(c));});
+        call("lv_chart_set_type",o,"LV_CHART_TYPE_"+chartType);prop(d,"pointCount","lv_chart_set_point_count",o);prop(d,"updateMode","lv_chart_set_update_mode",o);
         call("lv_chart_set_div_line_count",o,std::to_string(d.value("horizontalDivisions",3))+", "+std::to_string(d.value("verticalDivisions",5)));
         if(d.contains("axes"))for(auto& a:d["axes"])call("lv_chart_set_axis_range",o,number(a.at("axis"))+", "+number(a.at("min"))+", "+number(a.at("max")));
         std::vector<std::string> series;if(d.contains("series"))for(auto& s:d["series"]) {
@@ -693,7 +704,28 @@ std::string Generator::object(const json& r,const std::string& parent,const std:
             }
         }
         children(d,"children",o);
-        if(d.value("variant",std::string{})=="gauge") {requirements.insert("LINE");auto needle=object({{"base",json::object()},{"line",json::object()}},o);call("lv_obj_set_style_line_color",needle,"lv_color_hex("+std::to_string(d.value("needleColor",0xffffffu))+"), 0");call("lv_obj_set_style_line_width",needle,std::to_string(d.value("needleWidth",3))+", 0");call("lv_obj_update_layout",o,"");call("lv_scale_set_line_needle_value",o,needle+", "+std::to_string(d.value("needleLength",50))+", "+std::to_string(d.value("value",50)));}
+        const auto needleSettings=Serialization::ScaleNeedleSettings::Normalize(d);
+        const auto needleType=needleSettings.at("needleType").get<std::string>();
+        if(needleType=="line") {
+            requirements.insert("LINE");auto needle=object({{"base",json::object()},{"line",json::object()}},o);
+            call("lv_obj_set_style_line_color",needle,"lv_color_hex("+number(needleSettings.at("needleColor"))+"), 0");
+            call("lv_obj_set_style_line_width",needle,number(needleSettings.at("needleWidth"))+", 0");call("lv_obj_update_layout",o,"");
+            call("lv_scale_set_line_needle_value",o,needle+", "+number(needleSettings.at("needleLength"))+", "+number(needleSettings.at("value")));
+        } else if(needleType=="image") {
+            if(target=="8.3")throw std::invalid_argument("An image scale needle requires LVGL 9.1 or later");
+            requirements.insert("IMAGE");
+            auto needle=unique("scale_needle");line("lv_obj_t *"+needle+" = lv_image_create("+o+");");
+            line("if (!"+needle+") {ui_deinit();return false;}");
+            const auto source=image(needleSettings.at("needleImage"));
+            if(source.expression!="NULL")call("lv_image_set_src",needle,source.expression);
+            animate(source,needle);
+            const auto& pivot=needleSettings.at("needlePivot");
+            call("lv_image_set_pivot",needle,number(pivot.at("x"))+", "+number(pivot.at("y")));
+            call("lv_obj_add_flag",needle,"LV_OBJ_FLAG_IGNORE_LAYOUT");call("lv_obj_remove_flag",needle,"LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE");
+            call("lv_obj_update_layout",o,"");
+            call("lv_obj_align",needle,"LV_ALIGN_CENTER, lv_obj_get_width("+needle+") / 2 - "+number(pivot.at("x"))+", lv_obj_get_height("+needle+") / 2 - "+number(pivot.at("y")));
+            call("lv_scale_set_image_needle_value",o,needle+", "+number(needleSettings.at("value")));
+        }
     } else if(t=="tabview"||t=="tileview") {
         bool tabs=t=="tabview";if(tabs){prop(d,"position","lv_tabview_set_tab_bar_position",o);prop(d,"barSize","lv_tabview_set_tab_bar_size",o);base("lv_tabview_get_tab_bar("+o+")",section(d,"barBase"));base("lv_tabview_get_content("+o+")",section(d,"contentBase"));}
         const char* key=tabs?"tabs":"tiles";std::vector<std::string> panels;if(d.contains(key))for(const auto& p:d[key]) {

@@ -2,6 +2,7 @@
 #include "lvgl_runtime.h"
 #include <Serialization/Protobuf.h>
 #include <Serialization/CustomWidgets.h>
+#include <Serialization/ImageFitSettings.h>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -101,6 +102,26 @@ void Inspect(lvgl_runtime_t* runtime,const json& doc) {
         }
     }
 }
+#if LVGL_VERSION_MAJOR == 9 && LVGL_VERSION_MINOR < 3
+void CheckUnsupportedImageFits()
+{
+    for (const auto* fit : {"contain", "cover"}) {
+        json project = {{"formatVersion", 2}, {"lvglVersion", "9.6.0"},
+            {"runtimeTarget", std::to_string(LVGL_VERSION_MAJOR) + "." + std::to_string(LVGL_VERSION_MINOR)},
+            {"canvas", {{"width", 64}, {"height", 64}}}, {"obj", json::array({
+                {{"oid", 0}, {"par", -1}, {"base", json::object()},
+                    {"img", {{"srcType", 2}, {"sym", "Image"}, {"imageFit", fit},
+                        {"innerAlign", ImageFitSettings::Value(fit)}}}}
+            })}};
+        const auto bytes = Protobuf::Encode(EntityKind::Project, "project", project);
+        lvgl_runtime_t* runtime = nullptr; char error[512]{};
+        CHECK(!lvgl_runtime_load_memory(bytes.data(), bytes.size(), nullptr, &runtime, error, sizeof error));
+        CHECK(runtime == nullptr);
+        if (std::string(error).find("Contain and Cover image fit require LVGL 9.3") == std::string::npos)
+            throw std::runtime_error(std::string("Expected unsupported image-fit error, received: ") + error);
+    }
+}
+#endif
 int main(int argc,char** argv) {
  try {
     CHECK(argc==3);std::ifstream file(argv[1],std::ios::binary);Binary bytes((std::istreambuf_iterator<char>(file)),{});CHECK(!bytes.empty());
@@ -116,6 +137,9 @@ int main(int argc,char** argv) {
 #endif
     CheckEventTargetObjects();
     CheckChartCursorCoordinates();
+#if LVGL_VERSION_MAJOR == 9 && LVGL_VERSION_MINOR < 3
+    CheckUnsupportedImageFits();
+#endif
     auto* previous=lv_screen_active();char error[512];
     for(int iteration=0;iteration<10;++iteration) {
         lvgl_runtime_t* runtime=nullptr;bool loaded=lvgl_runtime_load_memory(bytes.data(),bytes.size(),nullptr,&runtime,error,sizeof error);

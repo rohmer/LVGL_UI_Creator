@@ -40,13 +40,29 @@ public:
         const auto width=lv_obj_get_style_width(object,LV_PART_MAIN),height=lv_obj_get_style_height(object,LV_PART_MAIN);
         Serialization::ExtendedWidgets::Apply(object,record.at("imagebutton"));lv_obj_set_size(object,width,height);
     }
+    static std::string ScaleNeedleSelection(lv_obj_t* object){
+        const auto record=Serialization::ObjectSerializer::SerializeObject(object);
+        if(!record.contains("scale"))return {};
+        const auto source=record.at("scale").value("needleImage",json());
+        return source.is_object()?source.value("imageId",std::string{}):std::string{};
+    }
+    void ApplyScaleNeedle(lv_obj_t* object,const std::string& id,bool keepCurrent=false){ EditorEdit::Scope edit;
+        const auto* type=object?Serialization::ExtendedWidgets::Type(object):nullptr;
+        if(!type||std::string(type)!="scale")throw std::invalid_argument("Select a scale or gauge first");
+        auto record=Serialization::ObjectSerializer::SerializeObject(object);auto& scale=record.at("scale");auto& source=scale["needleImage"];
+        if(keepCurrent){if(source.is_object())source.erase("imageId");}
+        else source=id.empty()?json():json{{"asset",Get(id)},{"imageId",id}};
+        Serialization::ExtendedWidgets::Apply(object,scale);
+    }
     size_t Usage(lv_obj_t* root,const std::string& id) const{
         bool used=Selection(root)==id;
         if(lv_obj_get_class(root)==&lv_imagebutton_class){auto record=Serialization::ObjectSerializer::SerializeObject(root);for(const auto& state:record["imagebutton"]["states"])for(const auto& source:state)if(source.is_object()&&source.value("imageId",std::string{})==id)used=true;}
+        if(const auto* type=Serialization::ExtendedWidgets::Type(root))if(std::string(type)=="scale"&&ScaleNeedleSelection(root)==id)used=true;
         size_t count=used;for(uint32_t i=0;i<lv_obj_get_child_count(root);++i)count+=Usage(lv_obj_get_child(root,i),id);return count;
     }
     void Rebind(lv_obj_t* root){auto id=Selection(root);if(!id.empty())Apply(root,id);
         if(lv_obj_get_class(root)==&lv_imagebutton_class)for(size_t state=0;state<LV_IMAGEBUTTON_STATE_NUM;++state)for(size_t side=0;side<3;++side){auto image=ButtonSelection(root,state,side);if(!image.empty())ApplyButton(root,state,side,image);}
+        if(const auto* type=Serialization::ExtendedWidgets::Type(root))if(std::string(type)=="scale"){auto image=ScaleNeedleSelection(root);if(!image.empty())ApplyScaleNeedle(root,image);}
         for(uint32_t i=0;i<lv_obj_get_child_count(root);++i)Rebind(lv_obj_get_child(root,i));
     }
 };

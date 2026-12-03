@@ -17,6 +17,12 @@ inline int32_t Integer(const json& value, const char* name, int32_t fallback, in
     return static_cast<int32_t>(number);
 }
 inline int32_t MaxLines(const json& record) { return Integer(record,"maxLines",0,-1,65535); }
+inline bool LabelRecolor(const json& record) {
+    const auto found=record.find("recolor");
+    if(found==record.end())return false;
+    if(!found->is_boolean())throw std::invalid_argument("Label inline colors must be enabled or disabled");
+    return found->get<bool>();
+}
 inline int32_t Orientation(const json& record) { return Integer(record,"orientation",0,0,2); }
 inline json Scale(json record) {
     if(!record.is_object())throw std::invalid_argument("Scale settings must be an object");

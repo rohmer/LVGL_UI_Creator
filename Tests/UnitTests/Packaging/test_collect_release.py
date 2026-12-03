@@ -257,7 +257,7 @@ class CollectorTests(unittest.TestCase):
     def test_product_display_and_windows_resources_share_release_version(self):
         cmake = (ROOT / "CMakeLists.txt").read_text()
         version = re.search(r"project\(LVGL_UI_Creator VERSION ([0-9.]+)", cmake).group(1)
-        self.assertEqual(version, "1.0.0")
+        self.assertRegex(version, r"^[0-9]+\.[0-9]+\.[0-9]+$")
         self.assertIn('Version = "' + version + '"', (ROOT / "UICreator/Utils/ProductInfo.h").read_text())
         for name in ("UICreator.rc", "UICreatorViewer.rc"):
             resource = (ROOT / "Packaging" / name).read_text()

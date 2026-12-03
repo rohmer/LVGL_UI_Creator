@@ -509,6 +509,8 @@ class UI:
         native = "nativeStyles" in record.get("base", {})
         if kind == "text":
             obj.set_text(data)
+            if record.get("recolor", False):
+                _call(obj, "set_recolor", True)
             if record.get("maxLines", 0) > 0:
                 _call(obj, "set_max_lines", record["maxLines"])
             if "longmode" in record:
@@ -757,11 +759,25 @@ class UI:
                             value = _coord(value)
                         _call(style, "set_" + name, value)
                     _call(obj, "set_section_style_" + part.lower(), section, style)
-            if data.get("variant") == "gauge":
+            needle_type = data.get("needleType", "line" if data.get("variant") == "gauge" else "none")
+            if needle_type == "line":
                 needle = lv.line(obj)
                 needle.set_style_line_color(lv.color_hex(data.get("needleColor", 0xeeeeee)), 0)
                 needle.set_style_line_width(data.get("needleWidth", 3), 0)
                 obj.set_line_needle_value(needle, data.get("needleLength", 50), data.get("value", 0))
+            elif needle_type == "image":
+                needle = lv.image(obj)
+                source = data.get("needleImage")
+                if source:
+                    self._set_image_source(source, needle.set_src)
+                pivot = data.get("needlePivot", {})
+                x, y = pivot.get("x", 0), pivot.get("y", 0)
+                needle.set_pivot(x, y)
+                needle.add_flag(lv.obj.FLAG.IGNORE_LAYOUT)
+                needle.remove_flag(lv.obj.FLAG.CLICKABLE | lv.obj.FLAG.SCROLLABLE)
+                obj.update_layout()
+                needle.align(lv.ALIGN.CENTER, needle.get_width() // 2 - x, needle.get_height() // 2 - y)
+                obj.set_image_needle_value(needle, data.get("value", 0))
             self._children(data.get("children", []), obj, screen)
         elif kind == "qrcode":
             if data.get("quietZone", False):
@@ -948,7 +964,12 @@ class UI:
             ("rotation", "set_rotation"), ("scaleX", "set_scale_x"), ("scaleY", "set_scale_y"),
             ("antialias", "set_antialias"), ("blendMode", "set_blend_mode"), ("innerAlign", "set_inner_align")):
             if key in data:
-                _call(obj, method, data[key])
+                value = data[key]
+                if key == "innerAlign" and data.get("imageFit") == "cover":
+                    value = 14  # Pinned LVGL9.3 COVER; native9.6 uses15.
+                elif key == "innerAlign" and data.get("imageFit") == "contain_downscale":
+                    raise ValueError("Contain-downscale image alignment requires LVGL 9.6")
+                _call(obj, method, value)
         if "pivot" in data:
             obj.set_pivot(data["pivot"].get("x", 0), data["pivot"].get("y", 0))
 
@@ -985,14 +1006,21 @@ class UI:
             obj.set_selected_cell(data["selectedRow"], data["selectedColumn"])
 
     def _chart(self, obj, data):
-        obj.set_type(data.get("type", 1))
+        # The binding targets LVGL 9.3. Named types survive native enum changes.
+        chart_type = data.get("type", 1)
+        if "chartType" in data:
+            name = data["chartType"]
+            if name not in ("none", "line", "bar", "scatter"):
+                raise ValueError("Chart type requires LVGL 9.5 or later: " + str(name))
+            chart_type = {"none": 0, "line": 1, "bar": 2, "scatter": 3}[name]
+        obj.set_type(chart_type)
         obj.set_point_count(data.get("pointCount", 10))
         obj.set_update_mode(data.get("updateMode", 0))
         obj.set_div_line_count(data.get("horizontalDivisions", 3), data.get("verticalDivisions", 5))
         for axis in data.get("axes", []):
             obj.set_axis_range(axis.get("axis", 0), axis.get("min", 0), axis.get("max", 100))
         series = []
-        scatter = data.get("type") == 3
+        scatter = chart_type == 3
         for entry in data.get("series", []):
             handle = obj.add_series(lv.color_hex(entry.get("color", 0xffffff)), entry.get("axis", 0))
             series.append(handle)

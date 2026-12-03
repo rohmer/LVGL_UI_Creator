@@ -1,4 +1,6 @@
 #pragma once
+#include "ChartSettings.h"
+#include "ImageFitSettings.h"
 
 // Authoring data is materialized into ordinary LVGL records. This header has no
 // LVGL or desktop dependencies, so the same document works in trimmed runtimes.
@@ -441,6 +443,8 @@ inline void ImportLibrary(json& doc,const json& library)
 }
 inline void Materialize(json& doc,bool stripAuthoring=false)
 {
+    ChartSettings::NormalizeDocument(doc);
+    ImageFitSettings::NormalizeDocument(doc);
     if(!doc.is_object())return;
     if(stripAuthoring)ProjectKeyboard::Materialize(doc);
     if(doc.contains("canvas"))ResolveTheme(doc["canvas"],doc);

@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 #include <vector>
 #include <map>
+#include <array>
 #include "lvgl/lvgl.h"
 #include "PropertyWindow.h"
 #include <Serialization/Project.h>
@@ -170,6 +171,41 @@ private:
     bool SelectionEvent(const SDL_Event& event);
     void FinishSelectionGesture();
     void DrawSelection(lv_event_t* event);
+    bool ResizeEvent(const SDL_Event& event);
+    void FinishResizeGesture(bool cancel = false);
+    void SetResizeCursor(int kind);
+    void DestroyResizeCursors();
+    void DrawResizeHandles(lv_event_t* event);
+    bool LinePointEvent(const SDL_Event& event);
+    void FinishLinePointGesture(bool cancel = false);
+    void DrawLinePointHandles(lv_event_t* event);
+    struct LinePointGesture {
+        lv_obj_t* object = nullptr;
+        size_t index = 0;
+        bool moved = false;
+        float pointerX = 0, pointerY = 0;
+        double pointX = 0, pointY = 0;
+        double inverseXX = 1, inverseXY = 0, inverseYX = 0, inverseYY = 1;
+        double parentXX = 1, parentXY = 0, parentYX = 0, parentYY = 1;
+        int x = 0, y = 0, width = 0, height = 0;
+        lv_point_t origin{};
+        json record;
+    } linePointGesture;
+    struct ResizeGesture {
+        lv_obj_t* object = nullptr;
+        unsigned edges = 0;
+        bool moved = false;
+        float pointerX = 0, pointerY = 0;
+        int x = 0, y = 0, width = 0, height = 0;
+        double parentScaleX = 1, parentScaleY = 1, scaleX = 1, scaleY = 1;
+        lv_area_t bounds{};
+        json base;
+        json line;
+    } resizeGesture;
+    std::array<SDL_Cursor*, 5> resizeCursors{};
+    std::array<bool, 5> resizeCursorAttempted{};
+    SDL_Cursor* previousResizeCursor = nullptr;
+    int resizeCursorKind = -1;
     std::vector<lv_obj_t*> marqueeBase;
     struct GroupItem { lv_obj_t* object; int x, y; double scaleX, scaleY; };
     std::vector<GroupItem> groupItems;

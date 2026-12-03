@@ -235,6 +235,11 @@ if(BUILD_TESTING AND UICREATOR_USE_LVGL9)
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/WidgetProperties.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/CommonProperties.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/CompoundProperties.cpp"
+        "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/ContainerResize.cpp"
+        "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/LinePoints.cpp"
+        "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/TextNumericProperties.cpp"
+        "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/WidgetChoices.cpp"
+        "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/ScaleNeedles.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/PolishCore.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/VisualRegression.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/WorkflowProblems.cpp"
@@ -269,7 +274,38 @@ if(BUILD_TESTING AND UICREATOR_USE_LVGL9)
     set_tests_properties(UICreatorTextInputModes PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software"
         TIMEOUT "$<IF:$<CONFIG:Debug>,180,45>" LABELS "functional;editor;advanced-keyboard;input-modes")
     add_test(NAME UICreatorEditorInputMatrix COMMAND UICreatorEditorTests --editor-input-matrix)
+    add_test(NAME UICreatorContainerResize COMMAND UICreatorEditorTests --container-resize)
+    add_test(NAME UICreatorLinePoints COMMAND UICreatorEditorTests --line-points)
+    add_test(NAME UICreatorTextNumericEditor COMMAND UICreatorEditorTests --text-numeric-properties)
+    add_test(NAME UICreatorWidgetChoices COMMAND UICreatorEditorTests --widget-choices)
+    add_test(NAME UICreatorScaleNeedlesEditor COMMAND UICreatorEditorTests --scale-needles)
+    set_tests_properties(UICreatorScaleNeedlesEditor PROPERTIES
+        ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software"
+        TIMEOUT 90 LABELS "functional;editor;properties;images")
+    set_tests_properties(UICreatorWidgetChoices PROPERTIES
+        ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software"
+        TIMEOUT 120 LABELS "functional;editor;properties;serialization;export;versions")
+    set_tests_properties(UICreatorLinePoints UICreatorTextNumericEditor PROPERTIES
+        ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software"
+        TIMEOUT 90 LABELS "functional;editor;properties;input")
+    set_tests_properties(UICreatorContainerResize PROPERTIES
+        ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software"
+        TIMEOUT 90 LABELS "functional;editor;geometry;input")
     include("${PROJECT_SOURCE_DIR}/Tests/Integration/WidgetProperties.cmake")
+    include("${PROJECT_SOURCE_DIR}/Tests/Integration/TextNumericProperties.cmake")
+    include("${PROJECT_SOURCE_DIR}/Tests/Integration/ScaleNeedles.cmake")
+    if(Python3_EXECUTABLE)
+        add_test(NAME UICreatorChartMicroPython COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/Tests/Integration/MicroPython/test_chart_types.py")
+        set_tests_properties(UICreatorChartMicroPython PROPERTIES TIMEOUT 45 LABELS "properties;chart;micropython;unit")
+        set(widget_property_cli_xml)
+        if(LVSERIAL_USE_XML)
+            set(widget_property_cli_xml --xml)
+        endif()
+        add_test(NAME UICreatorWidgetPropertyCLI COMMAND "${Python3_EXECUTABLE}"
+            "${PROJECT_SOURCE_DIR}/Tests/Integration/test_widget_property_cli.py"
+            --compiler "$<TARGET_FILE:LVGLCompiler>" --work "${PROJECT_BINARY_DIR}/widget-property-cli" ${widget_property_cli_xml})
+        set_tests_properties(UICreatorWidgetPropertyCLI PROPERTIES TIMEOUT 90 LABELS "functional;properties;cli;runtime;export;versions")
+    endif()
     foreach(property_case Widget Common Compound)
         string(TOLOWER "${property_case}" property_argument)
         add_test(NAME "UICreator${property_case}Properties" COMMAND UICreatorEditorTests "--${property_argument}-properties")

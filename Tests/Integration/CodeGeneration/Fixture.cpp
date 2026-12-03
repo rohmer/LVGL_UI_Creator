@@ -107,6 +107,19 @@ int main(int argc,char** argv) {
         add("custom_selected",VariableType::Integer,2,ids["layerView"],"/layerView/selected",1);
         vars[0]["var"]["value"]={50,51};
         json project={{"screens",{{{"name","Main"},{"canvas",{{"width",800},{"height",600}}},{"obj",records}},{{"name","Other"},{"canvas",{{"width",800},{"height",600}}},{"obj",{{{"base",json::object()},{"cb",{{"text","Screen two"},{"checked",true}}},{"oid",1},{"par",-1}}}}}}},{"variables",vars}};
+        // The shared positive fixture must use modes present on every target.
+        // Dedicated property tests cover Contain/Cover and their rejection on
+        // older LVGL versions; image loading otherwise defaults to Contain.
+        auto portableImages = [](auto&& self, json& value) -> void {
+            if (value.is_array()) { for (auto& item : value) self(self, item); return; }
+            if (!value.is_object()) return;
+            if (value.contains("img") && value["img"].is_object()) {
+                value["img"]["innerAlign"] = LV_IMAGE_ALIGN_CENTER;
+                value["img"]["imageFit"] = "center";
+            }
+            for (auto& item : value.items()) self(self, item.value());
+        };
+        portableImages(portableImages, project);
         project["screens"][0]["canvas"]["base"]["coords"]={{"x",5},{"y",9},{"width",800},{"height",600}};
         CCodeGenerator generator;if(!generator.LoadProject(project)||!generator.ExportProject(argv[1]))throw std::runtime_error(generator.GetLastError());
         if(!std::filesystem::exists(std::filesystem::path(argv[1])/"advanced_keyboard/TextareaInputMode.c") ||

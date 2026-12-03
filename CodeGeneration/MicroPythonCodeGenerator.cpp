@@ -1,6 +1,7 @@
 #include "MicroPythonCodeGenerator.h"
 #include "CCodeGenerator.h"
 #include "ProjectAssets.h"
+#include <Serialization/ScaleNeedleSettings.h>
 #include "Targets/Target.h"
 #include <MicroPythonSource.h>
 #include <Serialization/Base64.h>
@@ -353,6 +354,8 @@ struct Exporter {
             throw std::invalid_argument("Advanced Keyboard requires the custom C++ widget; the official MicroPython binding does not expose it. Use a standard Keyboard or C/Protobuf export");
         if(value.contains("base") && value.contains("text") && value["text"].is_string() && Serialization::WidgetPropertySettings::MaxLines(value)>0)
             throw std::invalid_argument("Label maximum lines requires LVGL 9.6; the pinned MicroPython 9.3 binding needs a native extension or an unlimited label");
+        if(value.contains("base") && value.contains("text") && value["text"].is_string())
+            Serialization::WidgetPropertySettings::LabelRecolor(value);
         if(value.contains("switch"))Serialization::WidgetPropertySettings::Orientation(value.at("switch"));
         if(value.contains("cal")) {
             value["cal"]=Serialization::WidgetPropertySettings::Calendar(value.at("cal"));
@@ -360,7 +363,7 @@ struct Exporter {
             if(value["cal"]["header"]=="dropdown")requirements.insert("LV_USE_DROPDOWN");
         }
         if(value.contains("scale")) {
-            value["scale"]=Serialization::WidgetPropertySettings::Scale(value.at("scale"));
+            value["scale"]=Serialization::ScaleNeedleSettings::Normalize(Serialization::WidgetPropertySettings::Scale(value.at("scale")));
             for(auto& section:value["scale"]["sections"])for(auto& part:section["styles"].items()) {
                 json wrapper={{"nativeStyles",json::array({{{"selector",0},{"values",part.value()}}})}};
                 CGeneration::PrepareTarget(wrapper,"9.3",false);
@@ -415,11 +418,8 @@ struct Exporter {
                 img.update(normalized);
             }
             auto& img = value["img"];
-            // LVGL 9.6 inserted CONTAIN_DOWNSCALE before COVER. Passing the
-            // numeric value through would silently select a different mode.
-            if (img.value("innerAlign", 0) == 14)
-                throw std::invalid_argument("Contain-downscale image alignment requires LVGL 9.6; use Contain or Cover for MicroPython");
-            if (img.value("innerAlign", 0) == 15) img["innerAlign"] = 14;
+            // ImageFitSettings in PrepareTarget maps the stable named fit to
+            // the binding's LVGL9.3 enum exactly once, after asset conversion.
             if (value["img"].contains("style")) objects(value["img"]["style"], screen);
         }
         for (auto& item : value.items()) {

@@ -54,7 +54,8 @@ void CheckWidgetProperties(UI& editor,SdlSimulator& simulator) {
             Widget(2,"button",{{"text","Button"},{"toggle",false}}),
             Widget(3,"textarea",{{"text","Initial"},{"accepted",nullptr},{"oneLine",false},{"password",false}}),
             Widget(4,"dropdown",{{"options","First"},{"text",nullptr},{"symbol",nullptr}}),
-            Widget(5,"text","Single line"),Widget(6,"switch",{{"checked",false},{"orientation",0}})
+            Widget(5,"text","Single line"),Widget(6,"switch",{{"checked",false},{"orientation",0}}),
+            Widget(7,"led",{{"brightness",127},{"color",0x3399ffu}})
         })}};
     editor.ApplyDocument(fixture);Input::Drain(simulator);
     editor.ApplyDocument(editor.ProjectDocument());editor.SelectObjectIds({2});Input::Drain(simulator);
@@ -135,9 +136,28 @@ void CheckWidgetProperties(UI& editor,SdlSimulator& simulator) {
     Input::Require(Record(editor,5).at("text")=="First\nSecond","Label multiline text was lost");
     editor.SelectObjectIds({6});Input::Drain(simulator);Choose(properties,"Orientation",2,simulator);
     Input::Require(Record(editor,6).at("switch").at("orientation")==2,"Switch orientation dropdown did not persist its setting");
+    editor.SelectObjectIds({7});Input::Drain(simulator);
+    Input::Require(lv_obj_is_checked(Check(properties->ObjectPropWin()->GetWindow(),"On")),"A dimmed LED should start with On checked");
+    Toggle(properties,"On",false);Input::Drain(simulator);
+    Input::Require(Record(editor,7).at("led").at("brightness")==LV_LED_BRIGHT_MIN&&std::string(lv_textarea_get_text(Field(properties,"Brightness")))==std::to_string(LV_LED_BRIGHT_MIN),"Turning the LED off did not update its brightness");
+    Input::Require(editor.Undo(),"LED On toggle did not create an undo transaction");Input::Drain(simulator);
+    Input::Require(Record(editor,7).at("led").at("brightness")==127&&lv_obj_is_checked(Check(properties->ObjectPropWin()->GetWindow(),"On")),"LED undo did not restore the dimmed state");
+    Input::Require(editor.Redo(),"LED On toggle redo is unavailable");Input::Drain(simulator);
+    Input::Require(!lv_obj_is_checked(Check(properties->ObjectPropWin()->GetWindow(),"On")),"LED redo did not restore the off state");
+    Toggle(properties,"On",true);Input::Drain(simulator);
+    Input::Require(Record(editor,7).at("led").at("brightness")==LV_LED_BRIGHT_MAX&&std::string(lv_textarea_get_text(Field(properties,"Brightness")))==std::to_string(LV_LED_BRIGHT_MAX),"Turning the LED on did not update its brightness");
+    Input::Replace(Field(properties,"Brightness"),"0",simulator);
+    Input::Require(!lv_obj_is_checked(Check(properties->ObjectPropWin()->GetWindow(),"On")),"Brightness zero left the LED On checkbox checked");
+    Input::Replace(Field(properties,"Brightness"),"123",simulator);
+    Input::Require(lv_obj_is_checked(Check(properties->ObjectPropWin()->GetWindow(),"On"))&&Record(editor,7).at("led").at("brightness")==123,"Typing brightness did not preserve focus or synchronize the On checkbox");
+    Toggle(properties,"On",false);Input::Drain(simulator);
     const auto saved=editor.ProjectDocument();editor.ApplyDocument(saved);Input::Drain(simulator);
     Input::Require(Record(editor,5).at("maxLines")==2&&Record(editor,6).at("switch").at("orientation")==2,"New label/switch settings did not survive reload");
     editor.SelectObjectIds({3});Input::Drain(simulator);
     Input::Require(Field(properties,"Accepted characters")&&Record(editor,3).at("textarea").at("accepted").is_null(),"Reset optional whitelist vanished after project reload");
-    std::cout<<"Widget inspector ranges, modes, Toggle undo/refresh, optional null resets, multiline input, max-lines and orientation passed\n";
+    editor.SelectObjectIds({7});Input::Drain(simulator);
+    Input::Require(Record(editor,7).at("led").at("brightness")==LV_LED_BRIGHT_MIN&&!lv_obj_is_checked(Check(properties->ObjectPropWin()->GetWindow(),"On")),"LED off state did not survive project reload");
+    Toggle(properties,"On",true);Input::Drain(simulator);editor.ApplyDocument(editor.ProjectDocument());editor.SelectObjectIds({7});Input::Drain(simulator);
+    Input::Require(Record(editor,7).at("led").at("brightness")==LV_LED_BRIGHT_MAX&&lv_obj_is_checked(Check(properties->ObjectPropWin()->GetWindow(),"On")),"LED on state did not survive project reload");
+    std::cout<<"Widget inspector ranges, modes, Toggle undo/refresh, optional null resets, multiline input, max-lines, orientation and LED On state passed\n";
 }

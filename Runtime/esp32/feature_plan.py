@@ -409,6 +409,42 @@ def _materialize_project_keyboard(document: dict):
         _materialize_keyboard(screen, settings)
 
 
+def _prune_inactive_scale_needles(document: dict) -> None:
+    inactive = set()
+    def prune(value):
+        if isinstance(value, list):
+            for child in value: prune(child)
+        elif isinstance(value, dict):
+            scale = value.get("scale")
+            if isinstance(scale, dict):
+                kind = scale.get("needleType", "line" if scale.get("variant") == "gauge" else "none")
+                if kind not in ("none", "line", "image"):
+                    raise ValueError("Needle type must be none, line or image")
+                if kind != "image" and "needleImage" in scale:
+                    source = scale["needleImage"]
+                    if isinstance(source, dict):
+                        if isinstance(source.get("imageId"), str): inactive.add(source["imageId"])
+                        asset = source.get("asset")
+                        if isinstance(asset, dict) and isinstance(asset.get("projectImage"), str): inactive.add(asset["projectImage"])
+                    scale["needleImage"] = None
+            for key, child in value.items():
+                if key != "images": prune(child)
+    prune(document)
+    if not inactive: return
+    used = set()
+    def references(value):
+        if isinstance(value, list):
+            for child in value: references(child)
+        elif isinstance(value, dict):
+            for key in ("imageId", "projectImage"):
+                if isinstance(value.get(key), str): used.add(value[key])
+            for key, child in value.items():
+                if key != "images": references(child)
+    references(document)
+    if isinstance(document.get("images"), list):
+        document["images"] = [image for image in document["images"] if image.get("id") not in inactive or image.get("id") in used]
+
+
 def _runtime_document(document: dict) -> dict:
     """Discard authoring definitions, keeping concrete widgets and theme tokens.
 
@@ -443,6 +479,7 @@ def _runtime_document(document: dict) -> dict:
         if isinstance(screens, list):
             for screen in screens: page(screen)
     page(result)
+    _prune_inactive_scale_needles(result)
     font_assets.prune_unused(result)
     return result
 
@@ -510,7 +547,12 @@ def analyze_projects(documents: list[dict], *, color_depth=16, default_font=14) 
                     raise ValueError("Widget has multiple type sections at " + path)
                 if sections:
                     kinds.add(sections[0]); need(SECTIONS[sections[0]], path or "widget")
-                    if sections[0] == "scale" and value["scale"].get("variant") == "gauge": need("LINE", "scale gauge needle")
+                    if sections[0] == "scale":
+                        scale = value["scale"]
+                        needle = scale.get("needleType", "line" if scale.get("variant") == "gauge" else "none")
+                        if needle not in ("none", "line", "image"): raise ValueError("Needle type must be none, line or image")
+                        if needle == "line": need("LINE", "scale line needle")
+                        elif needle == "image": need("IMAGE", "scale image needle")
                     if sections[0] == "cal":
                         dropdown = value["cal"].get("header", "arrow") == "dropdown"
                         need("CALENDAR_HEADER_DROPDOWN" if dropdown else "CALENDAR_HEADER_ARROW", "calendar header")

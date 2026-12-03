@@ -170,6 +170,10 @@ namespace
 
 UI::~UI()
 {
+#if LVGL_VERSION_MAJOR >= 9
+    FinishResizeGesture();
+    DestroyResizeCursors();
+#endif
     AppUpdateWindow::Close();
     FigmaImportWindow::Close();
     SquareLineImportWindow::Close();
@@ -215,11 +219,13 @@ std::vector<int> UI::SelectedObjectIds() const {
     return ids;
 }
 void UI::SelectObjectIds(const std::vector<int>& ids) {
+    FinishResizeGesture();
     const auto objects=propertyWindow->GetObjectTree()->GetObjects(); std::vector<lv_obj_t*> selected;
     for(int id:ids)if(id>=0 && size_t(id)<objects.size())selected.push_back(objects[id]);
     propertyWindow->SetSelection(selected);
 }
 void UI::ApplyDocument(json document) {
+    FinishResizeGesture();
     runPreview.Stop();
     Serialization::ProjectScreens::Normalize(document,true);
     // Construct first: invalid documents leave the current project intact.
@@ -470,6 +476,7 @@ void UI::EndEdit() noexcept {
     }catch(const std::exception& e){std::cerr<<"History capture: "<<e.what()<<'\n';}
 }
 void UI::InstallProject(Serialization::LoadedProject restored,int selection) {
+                FinishResizeGesture();
                 auto objects = std::move(restored.objects);
                 std::map<int,lv_obj_t*> importedObjects;
                 for(auto* object:objects)if(auto* data=static_cast<ObjectUserData*>(lv_obj_get_user_data(object)))importedObjects.emplace(static_cast<int>(data->objectID),object);
@@ -593,11 +600,13 @@ void UI::RestoreHistory(const UndoHistory::State& state) {
     catch (...) {restoringHistory=false;restoringScreenFlow=false;throw;}
 }
 bool UI::Undo() {
+    FinishResizeGesture();
     if(fileDialog || restoringHistory || editDepth)return false;
     try {history.Record(CaptureHistory());if(!history.CanUndo())return false;auto target=history.UndoState();RestoreHistory(target);history.DidUndo();history.ReplaceCurrent(CaptureHistory());return true;}
     catch(const std::exception& e){std::cerr<<"Undo: "<<e.what()<<'\n';return false;}
 }
 bool UI::Redo() {
+    FinishResizeGesture();
     if(fileDialog || restoringHistory || editDepth)return false;
     try {history.Record(CaptureHistory());if(!history.CanRedo())return false;auto target=history.RedoState();RestoreHistory(target);history.DidRedo();history.ReplaceCurrent(CaptureHistory());return true;}
     catch(const std::exception& e){std::cerr<<"Redo: "<<e.what()<<'\n';return false;}
@@ -658,6 +667,7 @@ bool UI::HandleShortcut(int key,bool control,bool shift,bool alt) {
 
 void UI::CloseDocument()
 {
+    FinishResizeGesture();
     if(!applyingDocument && !switchingScreen && !restoringHistory) SquareLineImportWindow::Close();
     if(propertyWindow->ShowingProjectProperties())propertyWindow->SetSelectedObject(simWindow->GetDrawSurface());
     CommandPalette::Close();
@@ -739,6 +749,7 @@ void UI::ShowFileDialog(bool save, bool binary, bool cCode, bool microPython, bo
 
 void UI::MenuAction(const std::string& action)
 {
+    FinishResizeGesture();
     if(!InteractionEditor::BeforeAction(action)){CloseMenu();return;}
     if(action!="commands"&&action!="property-search")CommandPalette::Close();
     ProductWindows::Close();
@@ -939,6 +950,19 @@ void UI::MenuAction(const std::string& action)
                     ProductWindows::ExportSuccess(path.u8string(), true);
                     return;
                 }
+                if (exportingBinary)
+                {
+                    Serialization::ProjectDesign::Materialize(document, true);
+                    Serialization::ProjectTries::PruneUnused(document);
+                    if (exportTarget)
+                    {
+                        char target[16];lv_dropdown_get_selected_str(exportTarget, target, sizeof(target));
+                        CGeneration::EmbedLocalImages(document, std::filesystem::u8path(projectPath).parent_path());
+                        auto compatibility = document;
+                        CGeneration::PrepareTarget(compatibility, target, true);
+                        document["runtimeTarget"] = target;
+                    }
+                }
                 auto temporary = path;
                 temporary += ".uicreator-tmp-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
                 try
@@ -947,14 +971,6 @@ void UI::MenuAction(const std::string& action)
                     if (!output) throw std::runtime_error("Cannot open project file for writing");
                     if (exportingBinary)
                     {
-                        Serialization::ProjectDesign::Materialize(document, true);
-                        Serialization::ProjectTries::PruneUnused(document);
-                        if (exportTarget)
-                        {
-                            char target[16];lv_dropdown_get_selected_str(exportTarget, target, sizeof(target));
-                            CGeneration::EmbedLocalImages(document, std::filesystem::u8path(projectPath).parent_path());
-                            document["runtimeTarget"] = target;
-                        }
                         const auto bytes = Serialization::Protobuf::Encode(Serialization::EntityKind::Project, "project", document);
                         output.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
                     }
@@ -1278,6 +1294,8 @@ void UI::FitCanvas()
 }
 bool UI::CanvasEvent(const SDL_Event &event)
 {
+    if (LinePointEvent(event)) return true;
+    if (ResizeEvent(event)) return true;
     if (AppUpdateWindow::ActiveWindow()) {
         if (event.type == SDL_EVENT_KEY_DOWN) return AppUpdateWindow::HandleKey(static_cast<int>(event.key.key));
         if (event.type == SDL_EVENT_TEXT_INPUT || event.type == SDL_EVENT_TEXT_EDITING) return true;
@@ -1432,6 +1450,7 @@ void UI::SelectWidget(lv_obj_t *object, bool toggle)
 }
 void UI::FinishSelectionGesture()
 {
+    FinishResizeGesture();
     const bool moved = groupMoved;
     groupActive = groupMoved = marqueeActive = selectionClick = false;
     groupItems.clear();
@@ -1607,6 +1626,8 @@ void UI::DuplicateSelection()
 }
 void UI::DrawSelection(lv_event_t *event)
 {
+    DrawLinePointHandles(event);
+    DrawResizeHandles(event);
     lv_draw_rect_dsc_t rectangle;
     lv_draw_rect_dsc_init(&rectangle);
     rectangle.bg_opa = LV_OPA_TRANSP;

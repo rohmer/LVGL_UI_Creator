@@ -25,6 +25,9 @@ namespace Serialization
         j["base"] = LVObject::ToJSON(label);
         std::string text(lv_label_get_text(label));
         j["text"] = text;
+#if LVGL_VERSION_MAJOR < 9 || LV_VERSION_CHECK(9,3,0)
+        if(lv_label_get_recolor(label))j["recolor"] = true;
+#endif
 #if LV_VERSION_CHECK(9,6,0)
         j["maxLines"] = lv_label_get_max_lines(label);
 #else
@@ -56,9 +59,15 @@ namespace Serialization
             return nullptr;
 #if LVGL_VERSION_MAJOR >= 9 || defined(LV_RUNTIME_PORTABLE)
         const auto maxLines=WidgetPropertySettings::MaxLines(j);
+        const bool recolor=WidgetPropertySettings::LabelRecolor(j);
+#if LVGL_VERSION_MAJOR == 9 && !LV_VERSION_CHECK(9,3,0)
+        if(recolor)throw std::invalid_argument("Label inline colors require LVGL 9.3 or later, or LVGL 8.3");
+#endif
 #if !LV_VERSION_CHECK(9,6,0)
         if(maxLines>0)throw std::invalid_argument("Label maximum lines requires LVGL 9.6 or later");
 #endif
+#else
+        const bool recolor=j.value("recolor",false);
 #endif
 
 #if LVGL_VERSION_MAJOR >= 9 || defined(LV_RUNTIME_PORTABLE)
@@ -71,6 +80,9 @@ namespace Serialization
         {
             lv_label_set_text(label, j["text"].get<std::string>().c_str());
         }
+#if LVGL_VERSION_MAJOR < 9 || LV_VERSION_CHECK(9,3,0)
+        lv_label_set_recolor(label, recolor);
+#endif
 
 #if LVGL_VERSION_MAJOR >= 9 || defined(LV_RUNTIME_PORTABLE)
         if (j["longmode"].is_number_integer())

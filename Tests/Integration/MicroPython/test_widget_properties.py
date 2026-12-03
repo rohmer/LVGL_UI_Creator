@@ -72,6 +72,12 @@ class Properties(unittest.TestCase):
         self.assertIn(('set_orientation',(2,)),obj.calls)
         obj=Obj();ui._configure(obj,'text','Three lines',{'maxLines':2},0)
         self.assertIn(('set_max_lines',(2,)),obj.calls)
+    def test_led_on_and_off_brightness(self):
+        for brightness in (80, 127, 255):
+            with self.subTest(brightness=brightness):
+                obj=Obj();self.ui()._configure(obj,'led',{'brightness':brightness,'color':0x3399ff},{},0)
+                self.assertIn(('set_brightness',(brightness,)),obj.calls)
+                self.assertIn(('set_color',(0x3399ff,)),obj.calls)
     def test_minimal_calendar_dropdown_selects_required_code_only(self):
         sys.path.insert(0,str(ROOT/'Runtime/esp32'))
         import feature_plan

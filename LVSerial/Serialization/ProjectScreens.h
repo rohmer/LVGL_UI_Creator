@@ -2,6 +2,7 @@
 #include "../../3rdParty/JSON/json.hpp"
 #include "ProjectDesign.h"
 #include "ProjectFonts.h"
+#include "ScaleNeedleSettings.h"
 #include <algorithm>
 #include <map>
 #include <set>
@@ -95,6 +96,7 @@ inline json Canonical(json doc){
 inline json Device(json doc){
     doc=Canonical(std::move(doc));
     ProjectDesign::Materialize(doc,true);
+    ScaleNeedleSettings::PruneInactiveImages(doc);
     ProjectFonts::PruneUnused(doc);
     for(const auto* key:{"deviceTargets","previewProfiles","accessibility","editorSession"})doc.erase(key);
     // Font conversion inputs are authoring metadata. Devices need only the

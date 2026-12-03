@@ -39,6 +39,8 @@ int main(void) {
         CHECK(lv_arc_get_rotation(arc)==90 && lv_arc_get_knob_offset(arc)==15 && lv_arc_get_change_rate(arc)==360 && lv_arc_get_angle_start(arc)==40 && lv_arc_get_angle_end(arc)==200);
         lv_obj_t *bar=ui_get_object(0,7);CHECK(lv_bar_get_min_value(bar)==10 && lv_bar_get_max_value(bar)==90 && lv_bar_get_value(bar)==70 && lv_bar_get_start_value(bar)==25 && lv_bar_get_mode(bar)==LV_BAR_MODE_RANGE && lv_bar_get_orientation(bar)==LV_BAR_ORIENTATION_VERTICAL);
         CHECK(lv_obj_is_checkable(ui_get_object(0,8)) && lv_obj_is_checked(ui_get_object(0,8)));
+        CHECK(lv_led_get_brightness(ui_get_object(0,9))==LV_LED_BRIGHT_MIN);
+        CHECK(lv_led_get_brightness(ui_get_object(0,10))==LV_LED_BRIGHT_MAX);
         lv_refr_now(display);ui_deinit();CHECK(!ui_get_object(0,3));
     }
     lv_display_delete(display);lv_deinit();puts("Generated widget properties rendered, reset and reinitialized successfully");return 0;

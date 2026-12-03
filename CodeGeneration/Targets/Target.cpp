@@ -1,6 +1,9 @@
 #include "Target.h"
 #include "Capabilities.h"
+#include <Serialization/WidgetPropertySettings.h>
 #include <Serialization/Base64.h>
+#include <Serialization/ChartSettings.h>
+#include <Serialization/ImageFitSettings.h>
 #include <fstream>
 #include <lvgl/lvgl.h>
 #include <regex>
@@ -49,12 +52,17 @@ static void Walk(json &value, const json &caps, const std::string &target, bool 
         return;
     if(value.contains("base") && value.contains("text") && value["text"].is_string() && value.value("maxLines",0)>0)
         throw std::invalid_argument("Label maximum lines requires LVGL 9.6 or later");
+    if(value.contains("base") && value.contains("text") && value["text"].is_string() &&
+        (target=="9.1" || target=="9.2") && Serialization::WidgetPropertySettings::LabelRecolor(value))
+        throw std::invalid_argument("Label inline colors require LVGL 9.3 or later, or LVGL 8.3");
     if(value.contains("switch") && (target=="9.1" || target=="9.2" || target=="8.3") && value["switch"].value("orientation",0)!=0)
         throw std::invalid_argument("Explicit switch orientation requires LVGL 9.3 or later");
     if(value.contains("cal") && target=="8.3" && value["cal"].value("header",std::string("arrow"))=="dropdown")
         throw std::invalid_argument("Configurable calendar dropdown headers require LVGL 9.1 or later");
     if(value.contains("scale")) {
         auto& scale=value["scale"];
+        if(target=="8.3" && scale.value("needleType",std::string{})=="image")
+            throw std::invalid_argument("An image scale needle requires LVGL 9.1 or later");
         if(target=="8.3" && (!scale.value("labels",json::array()).empty() || !scale.value("sections",json::array()).empty() || scale.value("postDraw",false) || scale.value("ticksOnTop",false)))
             throw std::invalid_argument("Custom scale labels, sections and draw order require LVGL 9.1 or later");
         if(target=="9.1" && scale.value("ticksOnTop",false))throw std::invalid_argument("Scale ticksOnTop requires LVGL 9.2 or later");
@@ -242,6 +250,10 @@ static void Walk(json &value, const json &caps, const std::string &target, bool 
 void PrepareTarget(json &project, const std::string &target, bool runtime)
 {
     ValidateTarget(target);
+    Serialization::ChartSettings::NormalizeDocument(project);
+    Serialization::ChartSettings::Target(project, target);
+    Serialization::ImageFitSettings::NormalizeDocument(project);
+    Serialization::ImageFitSettings::Target(project, target);
     if (target == "9.6")
         return;
     auto caps = json::parse(TargetCapabilities).at(target);
