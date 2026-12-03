@@ -7,6 +7,7 @@
 #include <SDL3/SDL.h>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <cstring>
 #include <memory>
 #include <set>
@@ -44,20 +45,21 @@ int main(int argc, char** argv)
     try {
         Check(argc == 2, "Expected isolated bundled trie work directory");
         const auto work = fs::u8path(argv[1]); fs::create_directories(work);
-        for (const uint32_t size : {0u, 16u, 256u}) {
+        for (const uint32_t size : {0u, 16u, 64u, 256u, 4096u}) {
             const auto normalized = Serialization::AdvancedKeyboard::Normalize({{"language", "fr-FR"}, {"trieSizeKiB", size}});
             Check(normalized.at("trieSizeKiB") == size, "Supported trie-size option was not preserved");
         }
-        for (const auto& invalid : json::array({-1, 1, 64, 512, 1.5, "16", true}))
+        for (const auto& invalid : json::array({-1, 1, 32, 512, 4097, 8192, 1.5, "16", true}))
             Reject([&] { Serialization::AdvancedKeyboard::Normalize({{"trieSizeKiB", invalid}}); }, "Unsupported trie-size option was accepted");
         const auto& models = BundledTries::Models();
-        Check(models.size() == 16, "Bundled catalog does not contain sixteen supplied models");
+        Check(models.size() == 36, "Bundled catalog does not contain thirty-six supplied models");
         std::set<std::string> languages, identifiers;
         json all = json::array();
         for (const auto& model : models) {
             Check(identifiers.insert(model.id).second, "Catalog IDs are not unique");
             languages.insert(model.language);
-            Check(model.sizeKiB == 16 || model.sizeKiB == 256, "Catalog has an unknown size option");
+            Check(model.sizeKiB == 16 || model.sizeKiB == 64 || model.sizeKiB == 256 || model.sizeKiB == 4096,
+                "Catalog has an unknown size option");
             Check(model.bytes >= 20 && model.bytes <= 16 * 1024 * 1024,
                 "Catalog has an invalid exact payload length");
             Check(model.path.filename() == fs::path(model.language + "-" + std::to_string(model.sizeKiB) + ".ngtr"),
@@ -80,6 +82,12 @@ int main(int argc, char** argv)
             Check(indexSize >= 16 && !std::memcmp(indexBytes, "NGIX", 4) && Read32(indexBytes + 4) == 2 &&
                 Read32(indexBytes + 8) == bytes.size() && Read32(indexBytes + 12) == Read32(bytes.data() + 8),
                 "Bundled radix model produced mismatched NGIX v2 metadata");
+            auto indexPath = model.path; indexPath.replace_extension(".ngix");
+            std::ifstream sidecar(indexPath, std::ios::binary);
+            Check(bool(sidecar), "Bundled lookup index was not staged beside its model");
+            const std::vector<uint8_t> storedIndex((std::istreambuf_iterator<char>(sidecar)), std::istreambuf_iterator<char>());
+            Check(storedIndex.size() == indexSize && !std::memcmp(storedIndex.data(), indexBytes, indexSize),
+                "Bundled lookup index differs from the canonical native index");
             Check(lv_advanced_keyboard_validate_trie(bytes.data(), bytes.size(), index.get(), indexSize),
                 "Bundled NGTR v4 and canonical NGIX v2 failed full native validation");
             std::string imported;
@@ -108,16 +116,17 @@ int main(int argc, char** argv)
             Check(count > 0, "Supplied model has no usable unigram predictions");
             all.push_back(single[0]);
         }
-        Check(languages == std::set<std::string>({"en-US", "es-ES", "fr-FR", "de-DE", "el-GR", "ar-SA", "hi-IN", "zh-CN"}),
+        Check(languages == std::set<std::string>({"en-US", "es-ES", "fr-FR", "de-DE", "el-GR", "ar-SA", "hi-IN", "zh-CN", "pt-PT"}),
             "Bundled corpus locales do not match keyboard locales");
-        Check(BundledTries::Find("es-ES", 16)->sourceName == "esMS16.ngtr" &&
+        Check(BundledTries::Find("es-ES", 16)->sourceName == "esMX16.ngtr" &&
             BundledTries::Find("ar-SA", 16)->sourceName == "arAR16.ngtr" &&
             BundledTries::Find("hi-IN", 16)->sourceName == "hiHI16.ngtr" &&
             BundledTries::Find("el-GR", 16)->sourceName == "elEL16.ngtr" &&
-            BundledTries::Find("zh-CN", 16)->sourceName == "zhZH16.ngtr",
+            BundledTries::Find("zh-CN", 16)->sourceName == "zhZH16.ngtr" &&
+            BundledTries::Find("pt-PT", 16)->sourceName == "ptPT16.ngtr",
             "Original corpus aliases were discarded");
         Check(!BundledTries::Find("bn-BD", 256) &&
-            !BundledTries::Find("en-US", 64), "Catalog fabricated an unavailable model or size");
+            !BundledTries::Find("en-US", 32), "Catalog fabricated an unavailable model or size");
 
         auto damaged = models.front(); damaged.path = work / "changed.ngtr";
         auto bytes = BundledTries::Read(models.front()); bytes.back() ^= 1; Write(damaged.path, bytes);
@@ -127,7 +136,7 @@ int main(int argc, char** argv)
         fs::remove(damaged.path);
         Reject([&] { BundledTries::Read(damaged); }, "Missing bundled model was accepted");
 
-        const auto* selected = BundledTries::Find("zh-CN", 16);
+        const auto* selected = BundledTries::Find("pt-PT", 64);
         json document = {{"canvas", {{"width", 320}, {"height", 240}}}, {"tries", all},
             {"obj", json::array({Keyboard(selected->projectTrieId, selected->sizeKiB, selected->language), Keyboard(selected->projectTrieId, selected->sizeKiB, selected->language)})}};
         Serialization::ProjectTries::PruneUnused(document);
@@ -139,8 +148,8 @@ int main(int argc, char** argv)
             decoded.data.at("tries")[0].at("indexData").is_binary(), "Chosen model and index were not embedded as binary");
         Check(decoded.data.at("obj")[0].at("advancedKeyboard").at("trieSizeKiB") == selected->sizeKiB,
             "Selected trie-size metadata did not round-trip through Protobuf");
-        Check(decoded.data.at("obj")[0].at("advancedKeyboard").at("language") == "zh-CN",
-            "Mandarin model language did not round-trip through Protobuf");
+        Check(decoded.data.at("obj")[0].at("advancedKeyboard").at("language") == "pt-PT",
+            "Portuguese model language did not round-trip through Protobuf");
         Check(wire.size() < selected->bytes * 3 + 4096, "Generated payload bundled the full corpus library");
         auto missing = document;
         missing["obj"][0]["advancedKeyboard"]["trieId"] = "missing-model";
@@ -151,7 +160,7 @@ int main(int argc, char** argv)
         document["obj"] = json::array({Keyboard("builtin-en-us"), Keyboard("")});
         Serialization::ProjectTries::PruneUnused(document);
         Check(!document.contains("tries"), "Built-in/None selections bundled external corpus blobs");
-        std::cout << "Sixteen bundled NGTR v4/NGIX v2 models: validated predictors, exact bytes, aliases, dedup, corruption rejection, and selected-only project embedding passed\n";
+        std::cout << "Thirty-six bundled NGTR v4/NGIX v2 models: validated predictors, exact bytes, aliases, dedup, corruption rejection, and selected-only project embedding passed\n";
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

@@ -384,8 +384,8 @@
       <LanguageModelWords Include="$(AdvancedKeyboardRoot)\tools\NativeTrieGenerator\source\wordlists\*" />
       <LanguageModelExamples Include="$(AdvancedKeyboardRoot)\tools\NativeTrieGenerator\source\examples\*" />
       <LanguageModelNotices Include="$(AdvancedKeyboardRoot)\tools\NativeTrieGenerator\source\README.md;$(AdvancedKeyboardRoot)\tools\NativeTrieGenerator\source\PROVENANCE.md;$(AdvancedKeyboardRoot)\tools\NativeTrieGenerator\source\TrainingModel.md;$(AdvancedKeyboardRoot)\src\RadixFormat.md" />
-      <BundledTrieFiles Include="$(AdvancedKeyboardRoot)\models\bundled\models\*.ngtr" />
-      <BundledTrieNotices Include="$(AdvancedKeyboardRoot)\models\bundled\catalog.json;$(AdvancedKeyboardRoot)\models\bundled\README.md" />
+      <BundledTrieFiles Include="$(AdvancedKeyboardRoot)\models\bundled\models\*.ngtr;$(AdvancedKeyboardRoot)\models\bundled\models\*.ngix" />
+      <BundledTrieNotices Include="$(AdvancedKeyboardRoot)\models\bundled\catalog.json;$(AdvancedKeyboardRoot)\models\bundled\README.md;$(AdvancedKeyboardRoot)\models\bundled\training-provenance.json" />
     </ItemGroup>
     <MakeDir Directories="$(TargetDir)language-models\wordlists;$(TargetDir)language-models\examples;$(TargetDir)language-models\bundled" />
     <Copy SourceFiles="@(LanguageModelWords)" DestinationFolder="$(TargetDir)language-models\wordlists" SkipUnchangedFiles="true" />

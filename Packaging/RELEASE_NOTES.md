@@ -46,6 +46,23 @@
   consumers. Linux ARM64 execution checks use QEMU. macOS packages use ad-hoc
   application signatures; installer PKGs are unsigned and not notarized.
 
+# LVGL UI Creator 0.9.6.3
+
+- Bundle 36 current radix NGTR v4 models and their NGIX v2 indexes: nine
+  languages, including Portuguese, at 16, 64, 256 and 4096 KiB. Preserve the
+  supplied bytes, trained scores, hashes and recorded generation settings.
+- Support all four sizes in keyboard settings and project serialization.
+- Include Corpus Workbench 0.9.6.3 with saved batch recipes, persistent count
+  caches, application branding and a 2,735,326-form Portuguese vocabulary.
+- Retain the shared keyboard spelling highlights, cursor-word replacement and
+  configurable autocorrect confidence from the current dependency.
+- Rebuild Windows x64/x86 and Linux x64/ARM64 installers with the current native
+  tools and device SDKs. Windows parents install their matching Workbench setup
+  automatically; Linux packages contain the native corpus/model tools.
+- Keep release downloads installer-only. SDKs, licenses and tool runtimes are
+  inside the applications; checksums, build logs and validation reports remain
+  separate build evidence.
+
 # LVGL UI Creator 0.9.6.2
 
 ## Property inspector and export completion
