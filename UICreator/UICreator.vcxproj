@@ -70,7 +70,9 @@
     <ClCompile Include="$(AdvancedKeyboardRoot)\tools\ModelCodec\RadixModelBuilder.cpp" />
     <ClCompile Include="LanguageModels\LanguageModelWindow.cpp" />
     <ClCompile Include="KeyboardModels\BundledTries.cpp" />
-    <ClCompile Include="Windows\PropertyWindow.cpp" />
+    <ClCompile Include="Windows\PropertyWindow.cpp">
+      <AdditionalOptions Condition="'$(Configuration)'=='Debug'">/bigobj %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
     <ClCompile Include="Windows\SimWindow.cpp" />
     <ClCompile Include="Windows\ToolTray.cpp" />
     <ClCompile Include="Windows\VariableCreateWindow.cpp" />

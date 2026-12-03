@@ -74,8 +74,9 @@ TEST_CASE("Unsupported target features fail while inactive flags are removed", "
     {
         auto input = json{{"img", {{"scaleX", 256}, {"scaleY", 512}}}};
         CHECK_THROWS(CGeneration::PrepareTarget(input, "8.3"));
-        input["img"]["scaleY"] = 256;
-        input["img"]["innerAlign"] = 11;
+        // Target preparation can normalize settings before rejecting another
+        // property; keep these independent unsupported-feature probes fresh.
+        input = json{{"img", {{"scaleX", 256}, {"scaleY", 256}, {"innerAlign", 11}}}};
         CHECK_THROWS(CGeneration::PrepareTarget(input, "8.3"));
     }
 }

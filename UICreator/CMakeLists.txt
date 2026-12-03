@@ -1,4 +1,10 @@
 file(GLOB_RECURSE creator_sources CONFIGURE_DEPENDS "*.cpp")
+if(MSVC)
+    # The complete inspector exceeds standard COFF section limits in Debug.
+    # Apply to every host compiling this shared source, including editor tests.
+    set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/Windows/PropertyWindow.cpp"
+        APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:Debug>:/bigobj>")
+endif()
 include("${CMAKE_CURRENT_LIST_DIR}/../cmake/AdvancedKeyboardDependency.cmake")
 set(advanced_keyboard_trainer "${ADVKBD_SOURCE_ROOT}/tools/NativeTrieGenerator/source")
 list(FILTER creator_sources EXCLUDE REGEX "/Converters/|/Fonts/Native[^/]*\\.cpp$|/Images/Native[^/]*\\.cpp$|/Utils/ExternalTool\\.cpp$")
