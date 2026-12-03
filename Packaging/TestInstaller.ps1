@@ -202,7 +202,7 @@ function RegistrationSnapshot {
     $state=@{}
     foreach($view in @([Microsoft.Win32.RegistryView]::Registry32,[Microsoft.Win32.RegistryView]::Registry64)){
         $hive=[Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::CurrentUser,$view)
-        try{foreach($application in @('LVGL UI Creator','LVGL UI Creator x64','LVGL UI Creator x86','CorpusWorkbench')){
+        try{foreach($application in @('LVGL UI Creator','LVGL UI Creator x64','LVGL UI Creator x86','PanelForge Studio','PanelForge Studio x64','PanelForge Studio x86','CorpusWorkbench')){
             $item=$hive.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Uninstall\'+$application)
             try{if($item){foreach($name in $item.GetValueNames()){$state['reg/'+$view+'/'+$application+'/'+$name]=[string]$item.GetValue($name)}}}finally{if($item){$item.Dispose()}}
         }
@@ -210,7 +210,7 @@ function RegistrationSnapshot {
         try{if($item){foreach($name in $item.GetValueNames()){$state['reg/'+$view+'/workbench/'+$name]=[string]$item.GetValue($name)}}}finally{if($item){$item.Dispose()}}
         }finally{$hive.Dispose()}
     }
-    foreach($application in @('LVGL UI Creator','LVGL UI Creator x64','LVGL UI Creator x86','Corpus Workbench')){
+    foreach($application in @('LVGL UI Creator','LVGL UI Creator x64','LVGL UI Creator x86','PanelForge Studio','PanelForge Studio x64','PanelForge Studio x86','Corpus Workbench')){
         $shortcuts=Join-Path ([Environment]::GetFolderPath('Programs')) $application
         if(Test-Path -LiteralPath $shortcuts){foreach($file in Get-ChildItem -LiteralPath $shortcuts -File -Recurse){$state['shortcut/'+$file.FullName]=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash}}
     }

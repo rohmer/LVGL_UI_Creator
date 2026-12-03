@@ -93,13 +93,13 @@ UpdateService::CheckResult Available()
     result.message = "A newer release is available.";
     result.release.tag = "1.0.1";
     result.release.version = "1.0.1";
-    result.release.name = "LVGL UI Creator 1.0.1";
-    result.release.url = "https://github.com/rohmer/LVGL_UI_Creator/releases/tag/1.0.1";
+    result.release.name = "PanelForge Studio 1.0.1";
+    result.release.url = "https://github.com/rohmer/PanelForge-Studio/releases/tag/1.0.1";
     result.release.notes = "Update test release notes: advanced widgets and fixes.";
     result.release.target = UpdateService::CurrentTarget();
     result.release.hasAsset = true;
-    result.release.asset = {"LVGL-UI-Creator-1.0.1-update-test.zip",
-        "https://github.com/rohmer/LVGL_UI_Creator/releases/download/1.0.1/LVGL-UI-Creator-1.0.1-update-test.zip",
+    result.release.asset = {"PanelForge-Studio-1.0.1-update-test.zip",
+        "https://github.com/rohmer/PanelForge-Studio/releases/download/1.0.1/PanelForge-Studio-1.0.1-update-test.zip",
         std::string(64, 'a'), 1000};
     return result;
 }

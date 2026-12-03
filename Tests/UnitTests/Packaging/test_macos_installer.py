@@ -275,7 +275,19 @@ class MacOSInstallerTests(unittest.TestCase):
         for field, value in (("draft", False), ("target_commitish", "b" * 40), ("tag_name", "0.9.6.2")):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 transfer.validate_draft(dict(good, **{field: value}), SOURCE)
-        self.assertEqual(transfer.input_names(VERSION, "arm64")[0], "LVGL-UI-Creator-0.9.6.2-macOS-arm64.zip")
+        self.assertEqual(transfer.input_names(VERSION, "arm64")[0], "PanelForge-Studio-0.9.6.2-macOS-arm64.zip")
+
+    def test_brand_changes_keep_upgrade_identifiers_and_normalize_release_tags(self):
+        self.assertEqual(installer.APP_NAME, "PanelForge Studio.app")
+        self.assertEqual(smoke.APP_NAME, installer.APP_NAME)
+        self.assertEqual(installer.IDENTIFIER, "org.lvgl.uicreator.Application")
+        self.assertEqual(transfer.REPOSITORY, "rohmer/PanelForge-Studio")
+        self.assertEqual(smoke.REPOSITORY, transfer.REPOSITORY)
+        for tag in ("1.0.0", "V1.0.0", "v1.0.0", "V1.0.0.1"):
+            self.assertEqual(smoke.release_version(tag), tag.lstrip("vV"))
+        for tag in ("V1.0", "V1.0.0/other", "V../1.0.0", "V1.0.0.1.2", "1.0.0-rc1"):
+            with self.subTest(tag=tag), self.assertRaises(ValueError):
+                smoke.release_version(tag)
 
     def test_artifact_requires_only_flat_regular_input_files(self):
         expected = transfer.input_names(VERSION, "arm64")

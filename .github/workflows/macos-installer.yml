@@ -1,4 +1,4 @@
-name: macOS native installers
+name: PanelForge Studio macOS native installers
 
 on:
   workflow_dispatch:

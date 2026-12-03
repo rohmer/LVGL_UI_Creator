@@ -95,7 +95,7 @@ def validate_macos_installer(path: Path, record: dict, version: str, source_comm
             or installer.get("payloadVerified") is not True or installer.get("installed") is not True
             or installer.get("sourceCommit") != source or installer.get("architecture") != record["architecture"]
             or installer.get("receiptIdentifier") != "org.lvgl.uicreator.Application"
-            or installer.get("installLocation") != "/Applications/LVGL UI Creator.app"
+            or installer.get("installLocation") != "/Applications/PanelForge Studio.app"
             or not checks or any(check.get("exitCode") != 0 for check in checks)):
         raise ValueError(f"Not a matching passed native macOS installer report: {path}")
     return report_path
@@ -144,16 +144,16 @@ def main(argv: list[str] | None = None) -> None:
     for architecture in args.windows_architectures if args.windows_packages is not None else ():
         directory = (args.windows_x86_packages or args.windows_packages) if architecture == "x86" else args.windows_packages
         entries.append((directory, "Windows", architecture, "installer",
-                        f"LVGL-UI-Creator-{args.version}-windows-{architecture}-setup.exe"))
+                        f"PanelForge-Studio-{args.version}-windows-{architecture}-setup.exe"))
     for architecture in args.linux_architectures if args.linux_packages is not None else ():
         entries.append((args.linux_packages, "Linux", architecture, "installer",
-                        f"LVGL-UI-Creator-{args.version}-Linux-{architecture}.deb"))
+                        f"PanelForge-Studio-{args.version}-Linux-{architecture}.deb"))
     for architecture in args.macos_architectures if args.macos_packages is not None else ():
         directory = args.macos_packages / architecture
         if not directory.is_dir():
             directory = args.macos_packages
         entries.append((directory, "macOS", architecture, "installer",
-                        f"LVGL-UI-Creator-{args.version}-macOS-{architecture}.pkg"))
+                        f"PanelForge-Studio-{args.version}-macOS-{architecture}.pkg"))
     corpus_names = set()
     for architecture in args.windows_architectures if args.windows_packages is not None else ():
         source = workbenches[architecture]
@@ -182,7 +182,7 @@ def main(argv: list[str] | None = None) -> None:
         destination = output / filename
         if destination.exists() and sha256(destination) != digest:
             raise FileExistsError(f"Use a new output directory; existing release differs: {destination}")
-        verified.append((source, {"product": "CorpusWorkbench" if filename in corpus_names else "LVGL UI Creator",
+        verified.append((source, {"product": "CorpusWorkbench" if filename in corpus_names else "PanelForge Studio",
                                   "os": system, "architecture": architecture,
                                   "kind": kind, "file": filename,
                                   "bytes": source.stat().st_size, "sha256": digest}))
@@ -190,7 +190,7 @@ def main(argv: list[str] | None = None) -> None:
     corpus_records = {record["architecture"]: record for _, record in verified if record["product"] == "CorpusWorkbench"}
     producers = []
     for source, record in verified:
-        if record["product"] == "LVGL UI Creator" and record["os"] == "Windows":
+        if record["product"] == "PanelForge Studio" and record["os"] == "Windows":
             record["corpusWorkbench"] = validate_parent_producer(source, record, corpus_records[record["architecture"]], args.version)
             producers.append(Path(str(source) + ".manifest.json"))
         elif record["product"] == "CorpusWorkbench":

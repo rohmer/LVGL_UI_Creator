@@ -33,7 +33,7 @@ extern "C"
     } lvgl_runtime_value_t;
     /* Call on the LVGL thread after lv_init and display creation. NULL options use
      * the default display, a 16 MiB input limit, and load the initial screen.
-     * Input accepts Protobuf or LVGL UI Creator XML (when LVSERIAL_USE_XML is
+     * Input accepts Protobuf or PanelForge Studio XML (when LVSERIAL_USE_XML is
      * enabled). XML is detected after an optional UTF-8 BOM and whitespace.
      * Input bytes may be released after load returns. Error is optional. */
     bool lvgl_runtime_load_memory(const void *bytes, size_t size, const lvgl_runtime_options_t *options,

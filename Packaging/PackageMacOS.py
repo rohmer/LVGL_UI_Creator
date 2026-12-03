@@ -19,7 +19,7 @@ import zipfile
 
 from MacOS import macho
 
-APP_NAME = "LVGL UI Creator.app"
+APP_NAME = "PanelForge Studio.app"
 EXECUTABLES = ("UICreator", "UICreatorConverter", "UICreatorViewer", "LVGLCompiler", "UICreatorCodeGen", "UICreatorModelGen")
 RESOURCE_FOLDERS = ("project-creator", "language-models", "python-runtime", "integrations", "fonts")
 SECURITY_FLAGS = {1: "host", 0x100: "hard", 0x200: "kill", 0x400: "expires", 0x2000: "library", 0x10000: "runtime"}
@@ -194,13 +194,13 @@ def prepare_bundle(bundle: Path, version: str, minimum: str) -> None:
         if not (resources / folder).is_dir():
             raise ValueError("Missing macOS helper/resource directory: " + folder)
     icon(resources / "UICreator.png", resources / "UICreator.icns")
-    info = {"CFBundleDevelopmentRegion": "en", "CFBundleDisplayName": "LVGL UI Creator",
+    info = {"CFBundleDevelopmentRegion": "en", "CFBundleDisplayName": "PanelForge Studio",
             "CFBundleExecutable": "UICreator", "CFBundleIdentifier": "org.lvgl.uicreator",
-            "CFBundleInfoDictionaryVersion": "6.0", "CFBundleName": "LVGL UI Creator",
+            "CFBundleInfoDictionaryVersion": "6.0", "CFBundleName": "PanelForge Studio",
             "CFBundlePackageType": "APPL", "CFBundleShortVersionString": version, "CFBundleVersion": version,
             "CFBundleIconFile": "UICreator.icns", "LSMinimumSystemVersion": minimum,
             "LSApplicationCategoryType": "public.app-category.developer-tools", "NSHighResolutionCapable": True,
-            "NSHumanReadableCopyright": "LVGL UI Creator contributors"}
+            "NSHumanReadableCopyright": "PanelForge Studio contributors"}
     (contents / "Info.plist").write_bytes(plistlib.dumps(info, sort_keys=True))
     (contents / "PkgInfo").write_bytes(b"APPL????")
 
@@ -491,7 +491,7 @@ def main() -> None:
                           "sourceRevision", "sourceDirty", "sourceDirectory", "toolchainSignature")})
         if compiler_rt:
             report["compilerRt"] = compiler_rt
-        report["packages"] = archives(bundle, output, f"LVGL-UI-Creator-{metadata['version']}-macOS-{args.architecture}")
+        report["packages"] = archives(bundle, output, f"PanelForge-Studio-{metadata['version']}-macOS-{args.architecture}")
         (output / f"macOS-{args.architecture}.manifest.json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"Verified ad-hoc-signed macOS {args.architecture} app ZIP/TGZ packages: {output}")
 

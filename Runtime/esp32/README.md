@@ -1,6 +1,6 @@
 # ESP32 Protobuf display component
 
-The optional LVGL UI Creator XML input codec uses this same renderer. Add
+The optional PanelForge Studio XML input codec uses this same renderer. Add
 `--enable-xml` when generating the component, enable `CONFIG_LVGL_PB_XML` in
 ESP-IDF menuconfig, or configure the generated component with
 `-DLVGL_PB_ENABLE_XML=ON`. Its separate parser source is omitted from the default

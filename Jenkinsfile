@@ -8,7 +8,7 @@ pipeline {
   stages {
     stage('Checkout') {
       steps {
-        git(url: 'https://github.com/rohmer/LVGL_UI_Creator', branch: 'Dev', poll: true)
+        git(url: 'https://github.com/rohmer/PanelForge-Studio', branch: 'Dev', poll: true)
       }
     }
     stage('error') {

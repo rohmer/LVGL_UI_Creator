@@ -1,4 +1,4 @@
-# Building LVGL UI Creator
+# Building PanelForge Studio
 
 Run commands from the repository root unless stated otherwise. These instructions
 cover the desktop editor, compiler, C and MicroPython exporters, Protobuf viewer, device SDK inputs,
@@ -6,12 +6,12 @@ and the supported release installer formats:
 
 | Target | Build argument | Installer |
 | --- | --- | --- |
-| Windows 64-bit | `x64` | `LVGL-UI-Creator-1.0.0-windows-x64-setup.exe` |
-| Windows 32-bit | `x86` (`x32` is a build alias) | `LVGL-UI-Creator-1.0.0-windows-x86-setup.exe` |
-| Linux x86_64 | `x86_64` | `LVGL-UI-Creator-1.0.0-Linux-x86_64.deb` |
-| Linux ARM64 / Raspberry Pi | `aarch64` | `LVGL-UI-Creator-1.0.0-Linux-arm64.deb` |
-| macOS Intel | `x86_64` | `LVGL-UI-Creator-1.0.0-macOS-x86_64.pkg` |
-| macOS Apple Silicon | `arm64` | `LVGL-UI-Creator-1.0.0-macOS-arm64.pkg` |
+| Windows 64-bit | `x64` | `PanelForge-Studio-1.0.0-windows-x64-setup.exe` |
+| Windows 32-bit | `x86` (`x32` is a build alias) | `PanelForge-Studio-1.0.0-windows-x86-setup.exe` |
+| Linux x86_64 | `x86_64` | `PanelForge-Studio-1.0.0-Linux-x86_64.deb` |
+| Linux ARM64 / Raspberry Pi | `aarch64` | `PanelForge-Studio-1.0.0-Linux-arm64.deb` |
+| macOS Intel | `x86_64` | `PanelForge-Studio-1.0.0-macOS-x86_64.pkg` |
+| macOS Apple Silicon | `arm64` | `PanelForge-Studio-1.0.0-macOS-arm64.pkg` |
 
 Linux packaging can also produce a portable `.tar.gz` for each architecture;
 these archives are not installer-only release assets. ARM64 means
@@ -346,7 +346,7 @@ contains them and can supply a Linux-only build machine without a Windows build:
 
 ```sh
 mkdir -p build/sdk-inputs build/sdk-extracted
-dpkg-deb -x /path/to/LVGL-UI-Creator-1.0.0-Linux-x86_64.deb build/sdk-extracted
+dpkg-deb -x /path/to/PanelForge-Studio-1.0.0-Linux-x86_64.deb build/sdk-extracted
 find build/sdk-extracted/usr/lib/lvgl-ui-creator/sdk -type f \
   \( -name '*.zip' -o -name '*.tar.gz' -o -name '*.sha256' \) \
   -exec cp -t build/sdk-inputs -- {} +
@@ -446,7 +446,7 @@ Linux distributions or 32-bit Raspberry Pi installations are compatible.
 Install on the matching Linux architecture:
 
 ```sh
-sudo apt install ./LVGL-UI-Creator-1.0.0-Linux-x86_64.deb
+sudo apt install ./PanelForge-Studio-1.0.0-Linux-x86_64.deb
 # On 64-bit Raspberry Pi OS, use the Linux-arm64.deb instead.
 lvgl-ui-creator
 ```
@@ -584,7 +584,7 @@ The frontend configures the actual Darwin C, C++, Objective-C and Objective-C++
 compilers and selects the matching Apple Rust target. Host Python runs build
 steps; converter libraries are cross-compiled and linked into the application.
 
-The cross-build archives contain a conventional `LVGL UI Creator.app`, its display library
+The cross-build archives contain a conventional `PanelForge Studio.app`, its display library
 and CLI tools, bundled converters and project resources. Packaging relocates
 private dylibs, checks Mach-O architecture/deployment/load paths, and applies
 ad-hoc signatures. These builds are not Developer ID signed or notarized.
@@ -598,7 +598,7 @@ its architecture manifest. Use CMake/CPack 4.5.1;
 `pkgbuild`, `productbuild`, `pkgutil` and `codesign` come from macOS:
 
 ```sh
-python3 Packaging/MacOSInstaller.py --archive /path/to/LVGL-UI-Creator-1.0.0-macOS-arm64.zip --manifest /path/to/macOS-arm64.manifest.json --version 1.0.0 --architecture arm64 --expected-source-commit FULL_SOURCE_SHA --output build/macos-installer-arm64
+python3 Packaging/MacOSInstaller.py --archive /path/to/PanelForge-Studio-1.0.0-macOS-arm64.zip --manifest /path/to/macOS-arm64.manifest.json --version 1.0.0 --architecture arm64 --expected-source-commit FULL_SOURCE_SHA --output build/macos-installer-arm64
 ```
 
 The command above is the workflow's runner command. Use `x86_64` and its

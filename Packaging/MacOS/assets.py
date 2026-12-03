@@ -46,7 +46,7 @@ def sha256(path: Path) -> str:
 
 @functools.lru_cache(maxsize=64)
 def fetch(url: str) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": "LVGL-UI-Creator-macOS-builder"})
+    request = urllib.request.Request(url, headers={"User-Agent": "PanelForge-Studio-macOS-builder"})
     with urllib.request.urlopen(request, timeout=180) as response:
         return response.read()
 

@@ -11,11 +11,13 @@ foreach(required COMPILER TARGET_VERSION LVGL_SOURCE_DIR LVGL_BUILD_DIR BINARY_D
     endif()
 endforeach()
 file(MAKE_DIRECTORY "${BINARY_DIR}")
+include("${CMAKE_CURRENT_LIST_DIR}/../ChildBuildContext.cmake")
+uicreator_fixture_build_context(parent_options fixture_compiler_emulator)
 find_library(variables_lvgl NAMES lvgl PATHS "${LVGL_BUILD_DIR}" "${LVGL_BUILD_DIR}/Release" NO_DEFAULT_PATH)
 if(NOT variables_lvgl)
     message(FATAL_ERROR "Run LVGLGenerator for ${TARGET_VERSION} first to prepare its LVGL archive")
 endif()
-run_step(generate "${COMPILER}" "${SOURCE_ROOT}/Tests/Integration/CodeGeneration/Variables/project.json"
+run_step(generate ${fixture_compiler_emulator} "${COMPILER}" "${SOURCE_ROOT}/Tests/Integration/CodeGeneration/Variables/project.json"
     --target "${TARGET_VERSION}" --format c --output "${BINARY_DIR}/generated")
 file(READ "${BINARY_DIR}/generated/manifest.json" manifest)
 string(JSON variable_count LENGTH "${manifest}" variables)
@@ -39,7 +41,7 @@ file(READ "${SOURCE_ROOT}/Tests/Integration/CodeGeneration/Variables/project.jso
 foreach(invalid_type "int *" "uint64_t" "int32_t; void injected(void)")
     string(JSON invalid SET "${project}" variables 0 var code cType "\"${invalid_type}\"")
     file(WRITE "${BINARY_DIR}/invalid.json" "${invalid}")
-    execute_process(COMMAND "${COMPILER}" "${BINARY_DIR}/invalid.json" --target "${TARGET_VERSION}" --format c --output "${BINARY_DIR}/invalid-output"
+    execute_process(COMMAND ${fixture_compiler_emulator} "${COMPILER}" "${BINARY_DIR}/invalid.json" --target "${TARGET_VERSION}" --format c --output "${BINARY_DIR}/invalid-output"
         RESULT_VARIABLE result OUTPUT_QUIET ERROR_QUIET)
     if(result EQUAL 0 OR EXISTS "${BINARY_DIR}/invalid-output/ui.c")
         message(FATAL_ERROR "Invalid variable code type was exported: ${invalid_type}")
@@ -47,28 +49,28 @@ foreach(invalid_type "int *" "uint64_t" "int32_t; void injected(void)")
 endforeach()
 string(JSON invalid SET "${project}" variables 0 var code symbol "\"level); injected(); /*\"")
 file(WRITE "${BINARY_DIR}/invalid.json" "${invalid}")
-execute_process(COMMAND "${COMPILER}" "${BINARY_DIR}/invalid.json" --target "${TARGET_VERSION}" --format c --output "${BINARY_DIR}/invalid-output"
+execute_process(COMMAND ${fixture_compiler_emulator} "${COMPILER}" "${BINARY_DIR}/invalid.json" --target "${TARGET_VERSION}" --format c --output "${BINARY_DIR}/invalid-output"
     RESULT_VARIABLE result OUTPUT_QUIET ERROR_QUIET)
 if(result EQUAL 0)
     message(FATAL_ERROR "Executable-looking variable symbol was exported")
 endif()
 string(JSON invalid SET "${project}" variables 0 var bindings 0 direction "\"both\"")
 file(WRITE "${BINARY_DIR}/invalid.json" "${invalid}")
-execute_process(COMMAND "${COMPILER}" "${BINARY_DIR}/invalid.json" --target "${TARGET_VERSION}" --format c --output "${BINARY_DIR}/invalid-output"
+execute_process(COMMAND ${fixture_compiler_emulator} "${COMPILER}" "${BINARY_DIR}/invalid.json" --target "${TARGET_VERSION}" --format c --output "${BINARY_DIR}/invalid-output"
     RESULT_VARIABLE result OUTPUT_QUIET ERROR_QUIET)
 if(result EQUAL 0)
     message(FATAL_ERROR "Invalid variable binding direction was exported")
 endif()
 string(JSON invalid SET "${project}" variables 0 var bindings 3 direction "\"from-widget\"")
 file(WRITE "${BINARY_DIR}/invalid.json" "${invalid}")
-execute_process(COMMAND "${COMPILER}" "${BINARY_DIR}/invalid.json" --target "${TARGET_VERSION}" --format c --output "${BINARY_DIR}/invalid-output"
+execute_process(COMMAND ${fixture_compiler_emulator} "${COMPILER}" "${BINARY_DIR}/invalid.json" --target "${TARGET_VERSION}" --format c --output "${BINARY_DIR}/invalid-output"
     RESULT_VARIABLE result OUTPUT_QUIET ERROR_QUIET)
 if(result EQUAL 0)
     message(FATAL_ERROR "A noninteractive label was accepted as variable input")
 endif()
 
 find_program(variables_ninja ninja REQUIRED)
-run_step(configure "${CMAKE_COMMAND}" -S "${SOURCE_ROOT}/Tests/Integration/CodeGeneration/Variables"
+run_step(configure "${CMAKE_COMMAND}" ${parent_options} -S "${SOURCE_ROOT}/Tests/Integration/CodeGeneration/Variables"
     -B "${BINARY_DIR}" -G Ninja -DCMAKE_BUILD_TYPE=Release
     "-DLVGL_ARCHIVE=${variables_lvgl}" "-DLVGL_SOURCE_DIR=${LVGL_SOURCE_DIR}" "-DGENERATED_DIR=${BINARY_DIR}/generated")
 run_step(build "${CMAKE_COMMAND}" --build "${BINARY_DIR}" --config Release --parallel 3)

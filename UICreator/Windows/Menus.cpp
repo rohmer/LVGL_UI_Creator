@@ -2,6 +2,7 @@
 #include "../Utils/EditorStyle.h"
 #include "../Utils/EditorIcons.h"
 #include "../Utils/ObjectIcons.h"
+#include "../Utils/ProductInfo.h"
 #include <Serialization/RuntimeFeatures.h>
 #include <algorithm>
 #include <array>
@@ -116,7 +117,7 @@ std::vector<UI::MenuItem> UI::MenuItems(const std::string& name) const
     } else if (name == "Export") {
         add("Device Protobuf (.pb)...", "export-protobuf", "", !fileDialog); add("LVGL source project...", "export-c", "", !fileDialog);
         add("MicroPython project...", "export-micropython", "", !fileDialog);
-        add("UI Creator XML (.xml)...", "export-xml", "", LVSERIAL_USE_XML && !fileDialog);
+        add("PanelForge XML (.xml)...", "export-xml", "", LVSERIAL_USE_XML && !fileDialog);
         separator(); add("Create firmware project...", "project-creator", "", !fileDialog);
         add("Build, flash and serial monitor...", "device-tools");
     } else if (name == "Debug") {
@@ -127,7 +128,7 @@ std::vector<UI::MenuItem> UI::MenuItems(const std::string& name) const
     } else if (name == "Help") {
         add("Welcome and examples...", "welcome"); add("Keyboard shortcuts", "shortcuts");
         add("Check for Update", "check-update");
-        separator(); add("Diagnostics report", "diagnostics"); add("About LVGL UI Creator", "about");
+        separator(); add("Diagnostics report", "diagnostics"); add("About PanelForge Studio", "about");
     }
     return items;
 }
@@ -162,7 +163,7 @@ void UI::CreateMenuBar()
         auto* object = button(name, std::string("menu:") + name, std::string(name) == "Language Models" ? 150 : 70);
         menuButtons[name] = object;
     }
-    documentTitle = lv_label_create(bar); lv_label_set_text(documentTitle, "LVGL UI Creator");
+    documentTitle = lv_label_create(bar); lv_label_set_text(documentTitle, ProductInfo::Name);
     lv_obj_set_style_pad_top(documentTitle, 10, 0); lv_obj_set_style_pad_left(documentTitle, 16, 0);
     lv_obj_set_style_text_color(documentTitle, lv_color_hex(EditorStyle::Muted), 0);
     lv_obj_set_width(documentTitle, 0); lv_obj_set_flex_grow(documentTitle, 1);

@@ -72,7 +72,7 @@ def embedded_source(projects: list[dict], embed: bool) -> str:
 def component_cmake(enable_xml=False) -> str:
     return r'''# Generated standalone component. Do not add another LVGL component/library.
 cmake_minimum_required(VERSION 3.24)
-option(LVGL_PB_ENABLE_XML "Enable the LVGL UI Creator XML input codec" @XML_DEFAULT@)
+option(LVGL_PB_ENABLE_XML "Enable the PanelForge Studio XML input codec" @XML_DEFAULT@)
 if(CMAKE_BUILD_EARLY_EXPANSION)
     idf_component_register(REQUIRES esp_timer heap)
     return()
@@ -280,7 +280,7 @@ def make_component(inputs, output: Path, *, color_depth=16, default_font=14, emb
         text_file(stage / "tools/verify_inputs.py", verify_script())
         text_file(stage / "cmake/project_sources.cmake", "set(LVGL_PB_PROJECT_SOURCES\n" + "".join('    "vendor/' + source + '"\n' for source in sources) + ")\n")
         text_file(stage / "features.json", json.dumps(plan, indent=2, ensure_ascii=False) + "\n")
-        text_file(stage / "lvgl-pb-component.json", json.dumps({"generator": "LVGL UI Creator ESP32 component", "formatVersion": 1, "lvgl": "9.6.0"}, indent=2) + "\n")
+        text_file(stage / "lvgl-pb-component.json", json.dumps({"generator": "PanelForge Studio ESP32 component", "formatVersion": 1, "lvgl": "9.6.0"}, indent=2) + "\n")
         text_file(stage / "idf_component.yml", 'description: "Project-specific LVGL Protobuf runtime with bundled LVGL"\nversion: "1.0.0"\ndependencies:\n  idf: ">=5.3"\n')
         backup = None
         if output.exists():
@@ -312,7 +312,7 @@ def main():
     parser.add_argument("--color-depth", type=int, choices=(16, 32), default=16)
     parser.add_argument("--default-font", type=int, choices=(8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48), default=14)
     parser.add_argument("--no-embed", action="store_true", help="Load files through ESP-IDF VFS instead of retaining flash arrays")
-    parser.add_argument("--enable-xml", action="store_true", help="Enable the optional LVGL UI Creator XML input codec")
+    parser.add_argument("--enable-xml", action="store_true", help="Enable the optional PanelForge Studio XML input codec")
     parser.add_argument("--retain-editor-assets", action="store_true", help="Keep redundant original/preview data when device frames exist")
     parser.add_argument("--replace", action="store_true", help="Replace a previously generated component, discarding edits inside it")
     parser.add_argument("--analyze-only", action="store_true", help="Print the feature/source plan without copying sources")

@@ -1,4 +1,4 @@
-# macOS cross builds and native installers
+# PanelForge Studio macOS builds and installers
 
 The macOS build runs on Linux x86-64, including Ubuntu in WSL2 on Windows.
 It downloads an Apple macOS SDK, pinned OSXCross, LLVM, CMake, Rust target
@@ -39,10 +39,10 @@ The default cache is `/var/tmp/lvgl-ui-macos`. Build trees are
 `build.log`, toolchain metadata and a `packages` directory. Packages are named:
 
 ```text
-LVGL-UI-Creator-<version>-macOS-x86_64.zip
-LVGL-UI-Creator-<version>-macOS-x86_64.tar.gz
-LVGL-UI-Creator-<version>-macOS-arm64.zip
-LVGL-UI-Creator-<version>-macOS-arm64.tar.gz
+PanelForge-Studio-<version>-macOS-x86_64.zip
+PanelForge-Studio-<version>-macOS-x86_64.tar.gz
+PanelForge-Studio-<version>-macOS-arm64.zip
+PanelForge-Studio-<version>-macOS-arm64.tar.gz
 ```
 
 Each has a SHA256 sidecar. `macOS-<architecture>.manifest.json` records every
@@ -66,7 +66,7 @@ included in the app archive.
 
 ## Application contents
 
-`LVGL UI Creator.app/Contents/MacOS` contains `UICreator`, `UICreatorViewer`,
+`PanelForge Studio.app/Contents/MacOS` contains `UICreator`, `UICreatorViewer`,
 `LVGLCompiler`, `UICreatorCodeGen` and `UICreatorModelGen`.
 `Contents/Frameworks` contains the protobuf display library and required
 non-system dylibs. `Contents/Resources` contains the application icon,
@@ -78,6 +78,13 @@ FreeType/Brotli and resvg. The separate project helper uses an isolated,
 relocatable CPython 3.11 runtime. No interpreter installation on the user's Mac
 is required. Host Python assembles build and project resources;
 macOS executables are never run by the Linux builder.
+
+The display name and installer files use PanelForge Studio. The existing
+`org.lvgl.uicreator` bundle identifier, `org.lvgl.uicreator.Application` package
+receipt, executable names and settings identifiers remain stable for upgrade
+compatibility. Existing source checkout and build-cache directory names can be
+reused after the repository moves to
+[rohmer/PanelForge-Studio](https://github.com/rohmer/PanelForge-Studio).
 Python project helpers disable bytecode writes so project creation cannot add
 unsigned cache files to the signed application bundle.
 
@@ -107,18 +114,18 @@ of successful verification.
 The Linux checks do not execute the app or establish Gatekeeper acceptance.
 Release assets use native `.pkg` installers: select `arm64` for Apple Silicon
 or `x86_64` for Intel and open the package to install in `/Applications`.
-Older releases and local cross builds can still provide ZIP archives:
+Local cross builds can also provide ZIP archives:
 
 ```sh
-ditto -x -k LVGL-UI-Creator-0.9.6-macOS-arm64.zip .
-ditto "LVGL UI Creator.app" "/Applications/LVGL UI Creator.app"
+ditto -x -k PanelForge-Studio-1.0.0-macOS-arm64.zip .
+ditto "PanelForge Studio.app" "/Applications/PanelForge Studio.app"
 ```
 
 Check Apple's verifier before launching and testing the editor and converters:
 
 ```sh
-codesign --verify --deep --strict --verbose=2 "/Applications/LVGL UI Creator.app"
-open "/Applications/LVGL UI Creator.app"
+codesign --verify --deep --strict --verbose=2 "/Applications/PanelForge Studio.app"
+open "/Applications/PanelForge Studio.app"
 ```
 
 An ad-hoc app downloaded from the internet can still require the user's
@@ -161,7 +168,7 @@ CMake/CPack 4.5.1 and Python 3.12 or newer. The installer check writes to
 
 ```sh
 python3 Packaging/MacOSInstaller.py \
-  --archive /path/to/LVGL-UI-Creator-1.0.0-macOS-arm64.zip \
+  --archive /path/to/PanelForge-Studio-1.0.0-macOS-arm64.zip \
   --manifest /path/to/macOS-arm64.manifest.json \
   --version 1.0.0 --architecture arm64 \
   --expected-source-commit FULL_SOURCE_SHA --output build/macos-installer-arm64

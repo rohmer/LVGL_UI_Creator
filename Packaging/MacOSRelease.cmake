@@ -1,7 +1,7 @@
 # CMake installs a conventional bundle; PackageMacOS.py makes its dependencies
 # relocatable, applies ad-hoc signatures and audits the final ZIP/TGZ payloads.
 find_package(Python3 3.10 COMPONENTS Interpreter REQUIRED)
-set(UICREATOR_MACOS_APP_NAME "LVGL UI Creator.app")
+set(UICREATOR_MACOS_APP_NAME "PanelForge Studio.app")
 set(UICREATOR_MACOS_CONTENTS "${UICREATOR_MACOS_APP_NAME}/Contents")
 set(UICREATOR_MACOS_SDK_DIRECTORY "${PROJECT_BINARY_DIR}/packages" CACHE PATH "Published SDK archives to include in the macOS application")
 option(UICREATOR_MACOS_REQUIRE_SDKS "Require the source SDK archives when packaging macOS" OFF)

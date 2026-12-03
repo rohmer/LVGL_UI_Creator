@@ -1,6 +1,6 @@
 # Importing a Figma design
 
-Use **File → Import Figma design…** in LVGL UI Creator to import Figma frames as
+Use **File → Import Figma design…** in PanelForge Studio to import Figma frames as
 editable screens. Choose an online design link or a local JSON file, select one
 frame or all frames, and set the scale. The import can append screens to the current project or replace the
 project. Review the conversion report before importing; the import is undoable.
@@ -9,7 +9,7 @@ project. Review the conversion report before importing; the import is undoable.
 
 1. In Figma's account settings, create a personal access token with the
    **`file_content:read`** scope. Your account must have access to the design.
-2. Open **File → Import Figma design…** in LVGL UI Creator and choose
+2. Open **File → Import Figma design…** in PanelForge Studio and choose
    **Online Figma link** under **Source**.
 3. Paste the design's `https://www.figma.com/design/...` or `/file/...` link.
    A link containing `node-id` loads that frame or node; a file link lists the
@@ -54,10 +54,10 @@ embedded images. It requires no npm build, API token, server, or network access.
    `Integrations/Figma/manifest.json` from the source checkout. Installed builds
    include it under `integrations/figma` beside the application.
 3. Select one or more frames, components, instances, or groups. Run
-   **LVGL UI Creator export** from the development plugins menu.
+   **PanelForge Studio export** from the development plugins menu.
 4. Choose **Export selected frames**, or export the top-level frames on the
    current page. Frames inside sections are included when exporting the page.
-5. Click **Save Figma import file**. In LVGL UI Creator, use
+5. Click **Save Figma import file**. In PanelForge Studio, use
    **File → Import Figma design…**, keep **Local Figma JSON** selected, and choose
    that file. Click **Load design** to review the import.
 
@@ -96,7 +96,7 @@ The export limits are 10,000 layers, 24 MiB of encoded PNGs, and 48 MiB of JSON.
 Figma font files are not exported. Native text uses the nearest available LVGL
 font size and reports substitutions; add the desired project fonts in the editor
 to refine typography. Figma interactions, prototype links, variables, component
-semantics, and responsive layout rules require configuration in LVGL UI Creator.
+semantics, and responsive layout rules require configuration in PanelForge Studio.
 Imported designs still support the editor's normal C, MicroPython, Protobuf, and
 UI Creator XML export workflows, subject to each exporter's widget support.
 

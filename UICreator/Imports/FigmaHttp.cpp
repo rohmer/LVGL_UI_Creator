@@ -119,7 +119,7 @@ std::string Utf8(const std::wstring& value) {
 }
 HttpResponse Once(const HttpRequest& input, const Url& url, const std::string& token, const std::atomic<bool>* cancel, Clock::time_point deadline, const BodySink* sink) {
     Check(cancel, deadline, sink != nullptr);
-    Internet session(WinHttpOpen(L"LVGL-UI-Creator/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
+    Internet session(WinHttpOpen(L"PanelForge-Studio/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     if(!session.value) NetworkError();
     Require(WinHttpSetTimeouts(session.value, 10000, 10000, 10000, 15000));
     DWORD protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
@@ -299,7 +299,7 @@ HttpResponse Once(const HttpRequest& input, const Url&, const std::string& token
     set(CURLOPT_TIMEOUT_MS, static_cast<long>(std::max<int64_t>(1, remaining)));
     set(CURLOPT_NOSIGNAL, 1L);
     set(CURLOPT_VERBOSE, 0L);
-    set(CURLOPT_USERAGENT, "LVGL-UI-Creator/1.0");
+    set(CURLOPT_USERAGENT, "PanelForge-Studio/1.0");
     set(CURLOPT_HTTPHEADER, headers.get());
     set(CURLOPT_WRITEFUNCTION, &Body);
     set(CURLOPT_WRITEDATA, &state);

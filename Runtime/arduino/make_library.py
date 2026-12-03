@@ -85,18 +85,18 @@ def make_library(inputs, output: Path, *, color_depth=16, default_font=14,
                   f"#define LVGL_PB_COLOR_DEPTH {color_depth}\n")
         text_file(library / "library.properties", '''name=LVGLProtobuf
 version=1.0.0
-author=LVGL UI Creator contributors
-maintainer=LVGL UI Creator contributors
+author=PanelForge Studio contributors
+maintainer=PanelForge Studio contributors
 sentence=Project-specific LVGL 9.6 Protobuf UI runtime for Arduino Nano ESP32.
 paragraph=Bundles the required LVGL, serializers, assets, advanced keyboard and optional prediction modules selected from saved projects.
 category=Display
-url=https://github.com/rohmer/LVGL_UI_Creator
+url=https://github.com/rohmer/PanelForge-Studio
 architectures=esp32
 includes=lvgl_pb_arduino.h
 dot_a_linkage=true
 ''')
         text_file(library / "features.json", json.dumps(plan, indent=2, ensure_ascii=False) + "\n")
-        text_file(library / "lvgl-pb-arduino.json", json.dumps({"formatVersion": 1, "generator": "LVGL UI Creator Arduino library",
+        text_file(library / "lvgl-pb-arduino.json", json.dumps({"formatVersion": 1, "generator": "PanelForge Studio Arduino library",
                   "board": "arduino:esp32:nano_nora", "lvgl": "9.6.0",
                   "files": {path.relative_to(library).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
                             for path in sorted(library.rglob("*")) if path.is_file()}}, indent=2) + "\n")
@@ -120,7 +120,7 @@ def main():
     parser.add_argument("--color-depth", type=int, choices=(16, 32), default=16)
     parser.add_argument("--default-font", type=int, choices=range(8, 49, 2), default=14)
     parser.add_argument("--no-embed", action="store_true")
-    parser.add_argument("--enable-xml", action="store_true", help="Compile the optional LVGL UI Creator XML input codec")
+    parser.add_argument("--enable-xml", action="store_true", help="Compile the optional PanelForge Studio XML input codec")
     parser.add_argument("--retain-editor-assets", action="store_true")
     parser.add_argument("--replace", action="store_true")
     parser.add_argument("--zip", action="store_true")

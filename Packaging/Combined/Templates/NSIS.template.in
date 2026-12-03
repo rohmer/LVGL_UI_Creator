@@ -9,23 +9,25 @@ Unicode true
 !include "x64.nsh"
 
 !define INST_DIR "@CPACK_TEMPORARY_DIRECTORY@"
+; Stable identity lets existing LVGL UI Creator installations upgrade safely.
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\LVGL UI Creator"
 Name "@CPACK_NSIS_PACKAGE_NAME@"
 OutFile "@CPACK_TOPLEVEL_DIRECTORY@/@CPACK_OUTPUT_FILE_NAME@"
 InstallDir "$LOCALAPPDATA\Programs\@CPACK_PACKAGE_INSTALL_DIRECTORY@"
+InstallDirRegKey HKCU "${UNINSTALL_KEY}" "InstallLocation"
 RequestExecutionLevel user
 SetCompressor @CPACK_NSIS_COMPRESSOR@
 ShowInstDetails show
 ShowUninstDetails show
-BrandingText "LVGL UI Creator"
+BrandingText "PanelForge Studio"
 @CPACK_NSIS_INSTALLER_MUI_ICON_CODE@
 @CPACK_NSIS_INSTALLER_ICON_CODE@
 @CPACK_NSIS_MANIFEST_DPI_AWARE_CODE@
 VIProductVersion "@CPACK_UICREATOR_FILE_VERSION@"
-VIAddVersionKey "ProductName" "LVGL UI Creator"
-VIAddVersionKey "FileDescription" "LVGL UI Creator x64 and x86 installer"
+VIAddVersionKey "ProductName" "PanelForge Studio"
+VIAddVersionKey "FileDescription" "PanelForge Studio x64 and x86 installer"
 VIAddVersionKey "FileVersion" "@CPACK_PACKAGE_VERSION@"
-VIAddVersionKey "LegalCopyright" "LVGL UI Creator contributors"
+VIAddVersionKey "LegalCopyright" "PanelForge Studio contributors"
 
 Var Architecture
 Var ArchitectureDialog
@@ -138,6 +140,9 @@ Function .onInit
         ${EndIf}
     ${EndIf}
     ${If} $TestMode == "1"
+        ; Renamed production installs may still live under the previous folder.
+        ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
+        StrCmp $INSTDIR $0 unsafe_test_prefix
         StrCmp $INSTDIR "$LOCALAPPDATA\Programs\@CPACK_PACKAGE_INSTALL_DIRECTORY@" unsafe_test_prefix
         ; Win32 canonicalization also works when the destination does not exist.
         System::Call 'kernel32::GetFullPathNameW(w "$INSTDIR", i ${NSIS_MAX_STRLEN}, w .r0, p 0) i .r1'
@@ -191,9 +196,9 @@ Section "-Registration"
         WriteRegStr HKCU "${UNINSTALL_KEY}" "QuietUninstallString" '$\"$INSTDIR\@CPACK_NSIS_UNINSTALL_NAME@.exe$\" /S'
         WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
         WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
-        CreateDirectory "$SMPROGRAMS\LVGL UI Creator"
-        CreateShortCut "$SMPROGRAMS\LVGL UI Creator\LVGL UI Creator.lnk" "$INSTDIR\UICreator.exe" "" "$INSTDIR\UICreator.exe"
-        CreateShortCut "$SMPROGRAMS\LVGL UI Creator\Uninstall.lnk" "$INSTDIR\@CPACK_NSIS_UNINSTALL_NAME@.exe"
+        CreateDirectory "$SMPROGRAMS\PanelForge Studio"
+        CreateShortCut "$SMPROGRAMS\PanelForge Studio\PanelForge Studio.lnk" "$INSTDIR\UICreator.exe" "" "$INSTDIR\UICreator.exe"
+        CreateShortCut "$SMPROGRAMS\PanelForge Studio\Uninstall.lnk" "$INSTDIR\@CPACK_NSIS_UNINSTALL_NAME@.exe"
     ${EndIf}
 SectionEnd
 
@@ -215,9 +220,9 @@ Section "Uninstall"
         ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
         ${If} $0 == $INSTDIR
             DeleteRegKey HKCU "${UNINSTALL_KEY}"
-            Delete "$SMPROGRAMS\LVGL UI Creator\LVGL UI Creator.lnk"
-            Delete "$SMPROGRAMS\LVGL UI Creator\Uninstall.lnk"
-            RMDir "$SMPROGRAMS\LVGL UI Creator"
+            Delete "$SMPROGRAMS\PanelForge Studio\PanelForge Studio.lnk"
+            Delete "$SMPROGRAMS\PanelForge Studio\Uninstall.lnk"
+            RMDir "$SMPROGRAMS\PanelForge Studio"
         ${EndIf}
     ${EndIf}
     RMDir "$INSTDIR"

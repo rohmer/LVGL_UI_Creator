@@ -64,6 +64,26 @@ class MacOSPackageTests(unittest.TestCase):
         resources.write_bytes(b'resources')
         return path, {1: info, 3: resources}
 
+    def test_panel_forge_bundle_name_preserves_application_identity_and_executables(self):
+        bundle = self.base / package.APP_NAME
+        binaries = bundle / 'Contents/MacOS'
+        resources = bundle / 'Contents/Resources'
+        binaries.mkdir(parents=True)
+        for name in package.EXECUTABLES:
+            (binaries / name).write_bytes(b'native executable fixture')
+        for name in package.RESOURCE_FOLDERS:
+            (resources / name).mkdir(parents=True)
+        with mock.patch.object(package, 'icon'):
+            package.prepare_bundle(bundle, '1.0.0', '13.5')
+        info = plistlib.loads((bundle / 'Contents/Info.plist').read_bytes())
+        self.assertEqual(bundle.name, 'PanelForge Studio.app')
+        self.assertEqual(info['CFBundleDisplayName'], 'PanelForge Studio')
+        self.assertEqual(info['CFBundleName'], 'PanelForge Studio')
+        self.assertEqual(info['CFBundleIdentifier'], 'org.lvgl.uicreator')
+        self.assertEqual(info['CFBundleExecutable'], 'UICreator')
+        self.assertEqual(info['CFBundleShortVersionString'], '1.0.0')
+        self.assertEqual(info['CFBundleVersion'], '1.0.0')
+
     def test_native_metadata_and_complete_signature_seals(self):
         path, external = self.fixture()
         item, = macho.inspect(path)

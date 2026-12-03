@@ -16,7 +16,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-APP_NAME = "LVGL UI Creator.app"
+APP_NAME = "PanelForge Studio.app"
 IDENTIFIER = "org.lvgl.uicreator.Application"
 MANIFEST_MARKER = "var uiCreatorPackageManifest = "
 
@@ -198,8 +198,8 @@ def build(args):
         literal = output / "installer-manifest-literal.json"
         literal.write_text(manifest_literal(manifest) + "\n", encoding="ascii")
         shutil.copyfile(args.source / "LICENSE", resources / "License.txt")
-        (resources / "Welcome.txt").write_text("Install LVGL UI Creator " + args.version + " for " + args.architecture + ".\n")
-        (resources / "ReadMe.txt").write_text("Installs LVGL UI Creator.app in /Applications. Includes the editor, native conversion/export tools and device SDKs.\nThe app is ad-hoc signed. The installer is unsigned and is not Apple-notarized.\n")
+        (resources / "Welcome.txt").write_text("Install PanelForge Studio " + args.version + " for " + args.architecture + ".\n")
+        (resources / "ReadMe.txt").write_text("Installs PanelForge Studio.app in /Applications. Includes the editor, native conversion/export tools and device SDKs.\nThe app is ad-hoc signed. The installer is unsigned and is not Apple-notarized.\n")
         plist = output / "components.plist"
         component_plist(plist)
         directory = output / "cpack-build"
@@ -209,7 +209,7 @@ def build(args):
             "-DTARGET_ARCHITECTURE=" + args.architecture, "-DINSTALLER_OUTPUT=" + str(output),
             "-DINSTALLER_RESOURCES=" + str(resources), "-DCOMPONENT_PLIST=" + str(plist), "-DMINIMUM_MACOS=" + manifest["minimumMacOS"]])
         smoke.run("cpack-productbuild", [cpack, "--config", directory / "CPackConfig.cmake", "-G", "productbuild"], timeout=180)
-        package = output / f"LVGL-UI-Creator-{args.version}-macOS-{args.architecture}.pkg"
+        package = output / f"PanelForge-Studio-{args.version}-macOS-{args.architecture}.pkg"
         if not package.is_file():
             raise ValueError("CPack did not create the expected native installer")
         support.verify_payload(extracted, manifest)

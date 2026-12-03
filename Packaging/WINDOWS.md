@@ -1,4 +1,12 @@
-# Windows builds and installer
+# PanelForge Studio on Windows
+
+PanelForge Studio keeps the existing `UICreator` CMake targets, executable names
+and device SDK APIs so projects and automation continue to work. New installs
+use **PanelForge Studio x64/x86** folders and Start menu entries. Existing
+installations retain their registration identity and install location during
+an upgrade; saved settings, recovery data, corpora and shared Corpus Workbench
+files stay in their existing locations. Corpus Workbench retains its own name
+and independent uninstall entry.
 
 New native builds default to x64. Select `-DUICREATOR_WINDOWS_ARCH=x86` for a
 32-bit application; `x32` is accepted as an alias. Ninja must run in the matching
@@ -80,8 +88,8 @@ and native entries inside SDK ZIPs. A foreign machine type, wrong PE32/PE32+
 format, malformed native file or stale helper runtime stops packaging.
 
 The default output folder is `build/windows-installer/packages`, containing the
-`LVGL-UI-Creator-<version>-windows-x64-setup.exe` and
-`LVGL-UI-Creator-<version>-windows-x86-setup.exe`, each with a `.sha256` sidecar
+`PanelForge-Studio-<version>-windows-x64-setup.exe` and
+`PanelForge-Studio-<version>-windows-x86-setup.exe`, each with a `.sha256` sidecar
 and `.manifest.json`. `installer.manifest.json` catalogs the generated packages
 and their verified payload manifest hashes. Payload input can be
 changed with `-StageRoot`; use `-BuildDirectory` and `-OutputDirectory` for

@@ -37,14 +37,14 @@ constexpr Entry entries[]={
     {"Language Models","Load model into project...","language-model-load"},
     {"Export","Device Protobuf (.pb)...","export-protobuf"},{"Export","LVGL source project...","export-c"},
     {"Export","MicroPython project...","export-micropython"},
-    {"Export","UI Creator XML (.xml)...","export-xml"},
+    {"Export","PanelForge XML (.xml)...","export-xml"},
     {"Export","Create firmware project...","project-creator"},{"Export","Build, flash and serial monitor...","device-tools"},
     {"Debug","Run screen in editor","run-toggle"},{"Debug","Run application from start","run-application"},
     {"Debug","Performance dashboard...","performance"},{"Debug","Validate screen...","validate-screen"},
     {"Debug","Debug current screen","debug-screen"},{"Debug","Stop debug viewer","debug-stop"},
     {"Help","Welcome and examples...","welcome"},{"Help","Keyboard shortcuts","shortcuts"},
     {"Help","Check for Update","check-update"},
-    {"Help","Diagnostics report","diagnostics"},{"Help","About LVGL UI Creator","about"}
+    {"Help","Diagnostics report","diagnostics"},{"Help","About PanelForge Studio","about"}
 };
 constexpr const char* menuNames[]={"File","Edit","View","Assets","Language Models","Export","Debug","Help"};
 bool Hidden(lv_obj_t* object) {for(auto* p=object;p;p=lv_obj_get_parent(p))if(lv_obj_is_hidden(p))return true;return false;}

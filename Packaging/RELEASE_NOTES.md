@@ -1,4 +1,16 @@
-# LVGL UI Creator 1.0.0
+# PanelForge Studio 1.0.0
+
+## PanelForge Studio
+
+- Rename LVGL UI Creator to PanelForge Studio and move the repository to
+  https://github.com/rohmer/PanelForge-Studio while retaining its history and
+  existing releases. Publish matching PanelForge-Studio installers.
+- Update application titles, installer branding, documentation, Figma plugin
+  labels and update discovery. Keep project formats, runtime APIs and saved
+  settings compatible; Corpus Workbench and AdvancedKeyboard keep their names.
+- For the first upgrade from LVGL UI Creator, download the new installer
+  manually; older clients validate the former repository URL. PanelForge's
+  updater supports current and legacy release-package names.
 
 ## Widget events and native code
 

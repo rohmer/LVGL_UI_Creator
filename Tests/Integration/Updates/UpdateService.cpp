@@ -21,8 +21,8 @@ namespace {
 namespace fs = std::filesystem;
 namespace Updates = UpdateService;
 using json = nlohmann::json;
-constexpr const char* Repository = "https://github.com/rohmer/LVGL_UI_Creator";
-constexpr const char* Latest = "https://api.github.com/repos/rohmer/LVGL_UI_Creator/releases/latest";
+constexpr const char* Repository = "https://github.com/rohmer/PanelForge-Studio";
+constexpr const char* Latest = "https://api.github.com/repos/rohmer/PanelForge-Studio/releases/latest";
 constexpr const char* ABC = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 const Updates::Target Windows32{Updates::Platform::Windows, Updates::Architecture::X86};
 const Updates::Target Windows64{Updates::Platform::Windows, Updates::Architecture::X64};
@@ -55,12 +55,12 @@ json Asset(const std::string& name, const std::string& tag = "0.9.5", const std:
             {"digest", sha.empty() ? json(nullptr) : json("sha256:" + sha)}};
 }
 std::string WindowsName(const std::string& version = "0.9.5", const std::string& architecture = "x64") {
-    return "LVGL-UI-Creator-" + version + "-windows-" + architecture + "-setup.exe";
+    return "PanelForge-Studio-" + version + "-windows-" + architecture + "-setup.exe";
 }
 json Release(const std::string& version = "0.9.5", const std::string& tag = {}) {
     const auto releaseTag = tag.empty() ? version : tag;
-    const auto prefix = "LVGL-UI-Creator-" + version;
-    return {{"tag_name", releaseTag}, {"name", "LVGL UI Creator " + version},
+    const auto prefix = "PanelForge-Studio-" + version;
+    return {{"tag_name", releaseTag}, {"name", "PanelForge Studio " + version},
         {"html_url", std::string(Repository) + "/releases/tag/" + releaseTag},
         {"body", "New advanced widgets.\n\nRelease notes are preserved."}, {"draft", false}, {"prerelease", false},
         {"assets", json::array({
@@ -169,8 +169,8 @@ void Releases() {
     const auto source = Release();
     const std::vector<std::pair<Updates::Target, std::string>> selected{
         {Windows32, WindowsName("0.9.5", "x86")}, {Windows64, WindowsName()},
-        {Linux64, "LVGL-UI-Creator-0.9.5-Linux-x86_64.deb"}, {LinuxArm, "LVGL-UI-Creator-0.9.5-Linux-arm64.deb"},
-        {Mac64, "LVGL-UI-Creator-0.9.5-macOS-x86_64.pkg"}, {MacArm, "LVGL-UI-Creator-0.9.5-macOS-arm64.pkg"}};
+        {Linux64, "PanelForge-Studio-0.9.5-Linux-x86_64.deb"}, {LinuxArm, "PanelForge-Studio-0.9.5-Linux-arm64.deb"},
+        {Mac64, "PanelForge-Studio-0.9.5-macOS-x86_64.pkg"}, {MacArm, "PanelForge-Studio-0.9.5-macOS-arm64.pkg"}};
     for (const auto& item : selected) {
         const auto result = Updates::ParseLatest(source.dump(), "0.9.4", item.first);
         CHECK(result.status == Updates::CheckStatus::Available); CHECK(result.release.hasAsset);
@@ -180,10 +180,10 @@ void Releases() {
     }
     CHECK(Updates::ParseLatest(source.dump(), "0.9.5", Windows64).status == Updates::CheckStatus::UpToDate);
     for (const auto& item : std::vector<std::pair<Updates::Target, std::string>>{
-        {Linux64, "LVGL-UI-Creator-0.9.5-Linux-x86_64.tar.gz"},
-        {LinuxArm, "LVGL-UI-Creator-0.9.5-Linux-arm64.tar.gz"},
-        {Mac64, "LVGL-UI-Creator-0.9.5-macOS-x86_64.zip"},
-        {MacArm, "LVGL-UI-Creator-0.9.5-macOS-arm64.zip"}}) {
+        {Linux64, "PanelForge-Studio-0.9.5-Linux-x86_64.tar.gz"},
+        {LinuxArm, "PanelForge-Studio-0.9.5-Linux-arm64.tar.gz"},
+        {Mac64, "PanelForge-Studio-0.9.5-macOS-x86_64.zip"},
+        {MacArm, "PanelForge-Studio-0.9.5-macOS-arm64.zip"}}) {
         auto legacy = source; legacy["assets"] = json::array({Asset(item.second)});
         const auto fallback = Updates::ParseLatest(legacy.dump(), "0.9.4", item.first);
         CHECK(fallback.release.hasAsset && fallback.release.asset.name == item.second);
@@ -196,6 +196,25 @@ void Releases() {
     CHECK(revisionUpdate.status == Updates::CheckStatus::Available && revisionUpdate.release.hasAsset);
     CHECK(revisionUpdate.release.asset.name == WindowsName("0.9.6.1"));
     CHECK(Updates::ParseLatest(revision.dump(), "0.9.6.1", Windows64).status == Updates::CheckStatus::UpToDate);
+    // Historical packages retain their original filenames after the repository
+    // rename. Prefer installers even when a current-brand archive appears first.
+    for (const auto& item:selected) {
+        auto legacy=source;
+        auto oldName=item.second;
+        oldName.replace(0,std::string("PanelForge-Studio-").size(),"LVGL-UI-Creator-");
+        legacy["assets"]=json::array({Asset(oldName)});
+        auto result=Updates::ParseLatest(legacy.dump(),"0.9.4",item.first);
+        CHECK(result.release.hasAsset&&result.release.asset.name==oldName);
+        const std::string oldRepo="https://github.com/rohmer/LVGL_UI_Creator";
+        legacy["html_url"]=oldRepo+"/releases/tag/0.9.5";
+        legacy["assets"][0]["browser_download_url"]=oldRepo+"/releases/download/0.9.5/"+oldName;
+        result=Updates::ParseLatest(legacy.dump(),"0.9.4",item.first);
+        CHECK(result.release.hasAsset&&result.release.asset.name==oldName);
+    }
+    auto mixed=source;
+    mixed["assets"]=json::array({Asset("PanelForge-Studio-0.9.5-macOS-arm64.zip"),
+                                Asset("LVGL-UI-Creator-0.9.5-macOS-arm64.pkg")});
+    CHECK(Updates::ParseLatest(mixed.dump(),"0.9.4",MacArm).release.asset.name=="LVGL-UI-Creator-0.9.5-macOS-arm64.pkg");
     auto missing = source; missing["assets"] = json::array({Asset(WindowsName("0.9.5", "x86"))});
     const auto unavailable = Updates::ParseLatest(missing.dump(), "0.9.4", Windows64);
     CHECK(unavailable.status == Updates::CheckStatus::Available); CHECK(!unavailable.release.hasAsset);
@@ -217,12 +236,12 @@ void MalformedReleases() {
         auto source = SingleRelease(); source[field] = json::object();
         CHECK(!Rejected([&] { Updates::ParseLatest(source.dump(), "0.9.4", Windows64); }).empty());
     }
-    for (const auto* bad : {"http://github.com/rohmer/LVGL_UI_Creator/releases/download/0.9.5/file.exe",
-        "https://github.com.evil.example/rohmer/LVGL_UI_Creator/releases/download/0.9.5/file.exe",
-        "https://github.com@evil.example/rohmer/LVGL_UI_Creator/releases/download/0.9.5/file.exe",
+    for (const auto* bad : {"http://github.com/rohmer/PanelForge-Studio/releases/download/0.9.5/file.exe",
+        "https://github.com.evil.example/rohmer/PanelForge-Studio/releases/download/0.9.5/file.exe",
+        "https://github.com@evil.example/rohmer/PanelForge-Studio/releases/download/0.9.5/file.exe",
         "https://github.com/another/repo/releases/download/0.9.5/file.exe",
-        "https://github.com/rohmer/LVGL_UI_Creator/releases/download/0.9.4/file.exe",
-        "file:///tmp/installer.exe", "https://github.com/rohmer/LVGL_UI_Creator/releases/download/0.9.5/../file.exe"}) {
+        "https://github.com/rohmer/PanelForge-Studio/releases/download/0.9.4/file.exe",
+        "file:///tmp/installer.exe", "https://github.com/rohmer/PanelForge-Studio/releases/download/0.9.5/../file.exe"}) {
         auto source = SingleRelease(); source["assets"][0]["browser_download_url"] = bad;
         CHECK(!Rejected([&] { Parsed(source); }).empty());
     }
@@ -323,6 +342,19 @@ void Downloads(const fs::path& root) {
         FakeServer server; ScopedServer scoped(server);
         server.responses[fallback.checksumUrl] = Response(200, std::string(64, '0') + "  unrelated.zip\n" + ABC + "  " + fallback.asset.name + "\n");
         const auto saved = Updates::Download(fallback, directory); CHECK(Read(saved) == "abc"); CHECK(server.gets.size() == 1);
+    }
+    {
+        const auto directory=root/"legacy-repository";fs::create_directories(directory);
+        const std::string oldName="LVGL-UI-Creator-0.9.5-windows-x64-setup.exe";
+        const std::string oldRepo="https://github.com/rohmer/LVGL_UI_Creator";
+        auto metadata=SingleRelease();metadata["html_url"]=oldRepo+"/releases/tag/0.9.5";
+        metadata["assets"]=json::array({Asset(oldName)});
+        metadata["assets"][0]["browser_download_url"]=oldRepo+"/releases/download/0.9.5/"+oldName;
+        FakeServer server;ScopedServer scoped(server);
+        const auto selected=Parsed(metadata);
+        const auto saved=Updates::Download(selected,directory);
+        CHECK(saved.filename().u8string()==oldName&&Read(saved)=="abc");
+        CHECK(server.streams.size()==1&&server.streams[0].url==selected.asset.url);
     }
     std::cout << "Streamed download, allowlisted CDN redirects, SHA256, progress, file preservation and checksum fallback passed\n";
 }

@@ -18,7 +18,7 @@
 namespace {
 using json=nlohmann::json;
 void Usage(std::ostream& out) {
-    out<<"LVGLCompiler - compile LVGL UI Creator projects for LVGL 9.6\n"
+    out<<"LVGLCompiler - compile PanelForge Studio projects for LVGL 9.6\n"
        <<"Usage: LVGLCompiler project.json|project.pb|project.xml --format c|protobuf|micropython|xml --output path\n"
        <<"  -f, --format FORMAT     c, protobuf (pb alias), micropython, xml (default: c)\n"
        <<"  -o, --output path       Source directory or Protobuf output file\n"

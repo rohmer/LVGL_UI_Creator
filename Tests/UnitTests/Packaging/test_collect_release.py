@@ -60,8 +60,8 @@ class CollectorTests(unittest.TestCase):
 
     def installer(self, platform, architecture, version="1.0.0"):
         folder = self.windows if platform == "Windows" else self.linux
-        name = (f"LVGL-UI-Creator-{version}-windows-{architecture}-setup.exe" if platform == "Windows" else
-                f"LVGL-UI-Creator-{version}-Linux-{architecture}.deb")
+        name = (f"PanelForge-Studio-{version}-windows-{architecture}-setup.exe" if platform == "Windows" else
+                f"PanelForge-Studio-{version}-Linux-{architecture}.deb")
         path = folder / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(self.windows_fixture(name) if platform == "Windows" else ("verified fixture: " + name).encode("ascii"))
@@ -79,7 +79,7 @@ class CollectorTests(unittest.TestCase):
         return path
 
     def macos_installer(self, architecture="arm64"):
-        path = self.macos / architecture / f"LVGL-UI-Creator-1.0.0-macOS-{architecture}.pkg"
+        path = self.macos / architecture / f"PanelForge-Studio-1.0.0-macOS-{architecture}.pkg"
         path.parent.mkdir(parents=True)
         path.write_bytes(b"xar!" + path.name.encode("ascii"))
         self.checksum(path)
@@ -88,7 +88,7 @@ class CollectorTests(unittest.TestCase):
                       bytes=path.stat().st_size, sha256=collector.sha256(path), checks=[dict(exitCode=0)],
                       installer=dict(payloadVerified=True, installed=True, sourceCommit="b" * 40,
                                      architecture=architecture, receiptIdentifier="org.lvgl.uicreator.Application",
-                                     installLocation="/Applications/LVGL UI Creator.app"))
+                                     installLocation="/Applications/PanelForge Studio.app"))
         (path.parent / "installer-report.json").write_text(json.dumps(report))
         return path
 

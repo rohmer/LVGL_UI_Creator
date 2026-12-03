@@ -1,4 +1,4 @@
-param([string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\LVGL UI Creator\1.0.0'))
+param([string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\PanelForge Studio\1.0.0'))
 $ErrorActionPreference = 'Stop'
 $packageDirectory = $PSScriptRoot
 if (-not (Test-Path -LiteralPath (Join-Path $packageDirectory 'UICreator.exe'))) {
@@ -13,10 +13,10 @@ New-Item -ItemType Directory -Force -Path $targetDirectory | Out-Null
 Get-ChildItem -LiteralPath $packageDirectory | Copy-Item -Destination $targetDirectory -Recurse -Force
 $shell = New-Object -ComObject WScript.Shell
 $programsDirectory = [Environment]::GetFolderPath('Programs')
-$shortcut = $shell.CreateShortcut((Join-Path $programsDirectory 'LVGL UI Creator.lnk'))
+$shortcut = $shell.CreateShortcut((Join-Path $programsDirectory 'PanelForge Studio.lnk'))
 $shortcut.TargetPath = Join-Path $targetDirectory 'UICreator.exe'
 $shortcut.WorkingDirectory = $targetDirectory
 $shortcut.IconLocation = Join-Path $targetDirectory 'UICreator.ico'
 $shortcut.Save()
-Write-Output "Installed LVGL UI Creator 1.0.0 in $targetDirectory"
-Write-Output 'Open LVGL UI Creator from the Start menu. Project and recovery data stay in your user profile.'
+Write-Output "Installed PanelForge Studio 1.0.0 in $targetDirectory"
+Write-Output 'Open PanelForge Studio from the Start menu. Project and recovery data stay in your user profile.'

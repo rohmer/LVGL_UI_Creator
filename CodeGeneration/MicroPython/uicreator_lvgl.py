@@ -1,4 +1,4 @@
-"""LVGL UI Creator runtime for lvgl/lv_binding_micropython (LVGL 9.3).
+"""PanelForge Studio runtime for lvgl/lv_binding_micropython (LVGL 9.3).
 
 Create and retain the board's display/input drivers before loading a UI. All
 methods must run on the LVGL/MicroPython owner thread. This module does not

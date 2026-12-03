@@ -6,11 +6,13 @@ function(run_step name)
     endif()
 endfunction()
 file(MAKE_DIRECTORY "${BINARY_DIR}")
+include("${CMAKE_CURRENT_LIST_DIR}/../ChildBuildContext.cmake")
+uicreator_fixture_build_context(parent_options fixture_compiler_emulator)
 find_library(memory_lvgl NAMES lvgl PATHS "${LVGL_BUILD_DIR}" "${LVGL_BUILD_DIR}/Release" NO_DEFAULT_PATH)
 if(NOT memory_lvgl)
     message(FATAL_ERROR "Run LVGLGenerator for ${TARGET_VERSION} first to prepare its LVGL archive")
 endif()
-run_step(generate "${COMPILER}" "${SOURCE_ROOT}/Tests/Integration/CodeGeneration/Memory/project.json"
+run_step(generate ${fixture_compiler_emulator} "${COMPILER}" "${SOURCE_ROOT}/Tests/Integration/CodeGeneration/Memory/project.json"
     --target "${TARGET_VERSION}" --format c --output "${BINARY_DIR}/generated")
 file(READ "${BINARY_DIR}/generated/ui_assets.c" asset_source)
 if(asset_source MATCHES "_frames\\[\\]|_delays\\[\\]")
@@ -22,7 +24,7 @@ if(NOT immutable_buffer_count EQUAL 1)
     message(FATAL_ERROR "Expected one deduplicated image pixel buffer; got ${immutable_buffer_count}")
 endif()
 find_program(memory_ninja ninja REQUIRED)
-run_step(configure "${CMAKE_COMMAND}" -S "${SOURCE_ROOT}/Tests/Integration/CodeGeneration/Memory"
+run_step(configure "${CMAKE_COMMAND}" ${parent_options} -S "${SOURCE_ROOT}/Tests/Integration/CodeGeneration/Memory"
     -B "${BINARY_DIR}" -G Ninja -DCMAKE_BUILD_TYPE=Release
     "-DLVGL_ARCHIVE=${memory_lvgl}" "-DLVGL_SOURCE_DIR=${LVGL_SOURCE_DIR}" "-DGENERATED_DIR=${BINARY_DIR}/generated")
 run_step(build "${CMAKE_COMMAND}" --build "${BINARY_DIR}" --config Release --parallel 3)

@@ -11,7 +11,7 @@ PYTHON_VERSION='3.11.18'
 IMAGE_REQUIREMENTS=[]
 
 def fetch(url):
-    request=urllib.request.Request(url,headers={'User-Agent':'LVGL-UI-Creator-Linux-Builder'})
+    request=urllib.request.Request(url,headers={'User-Agent':'PanelForge-Studio-Linux-Builder'})
     with urllib.request.urlopen(request,timeout=120) as response:return response.read()
 
 def download(url,path,digest):

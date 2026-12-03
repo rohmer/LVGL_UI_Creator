@@ -55,7 +55,7 @@ def publish_directory(stage, destination):
 def manifest():
     return {
         "name": "Raspberry Pi - Linux",
-        "maintainer": "LVGL UI Creator",
+        "maintainer": "PanelForge Studio",
         "uicreatorTemplate": TEMPLATE_ID,
         "hostOperatingsystem": ["Windows", "Linux", "MacOS"],
         "environment": ["CMake", "Linux", "SDL3"],

@@ -1,4 +1,5 @@
 #include "SdlSimulator.h"
+#include "ProductInfo.h"
 
 #if LVGL_VERSION_MAJOR >= 9
 #define SDL_MAIN_HANDLED
@@ -11,7 +12,7 @@
 bool SdlSimulator::Initialize(int width, int height)
 {
 #if defined(__linux__)
-    SDL_SetAppMetadata("LVGL UI Creator", nullptr, "lvgl-ui-creator");
+    SDL_SetAppMetadata(ProductInfo::Name, nullptr, "lvgl-ui-creator");
 #endif
     SDL_SetMainReady();
     lv_init();
@@ -24,7 +25,7 @@ bool SdlSimulator::Initialize(int width, int height)
         auto* simulator = static_cast<SdlSimulator*>(lv_event_get_user_data(event));
         simulator->display = nullptr;
     }, LV_EVENT_DELETE, this);
-    lv_sdl_window_set_title(display, "LVGL UI Creator");
+    lv_sdl_window_set_title(display, ProductInfo::Name);
     if (SDL_GetCurrentVideoDriver() && std::string_view(SDL_GetCurrentVideoDriver()) != "dummy")
     {
         auto* window = lv_sdl_window_get_window(display);

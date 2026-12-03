@@ -161,17 +161,17 @@ int main(int argc, char* argv[])
             legacy["obj"].push_back({{"oid",2},{"par",-1},{"base",json::object()},{"advancedKeyboard",json::object()}});
             editor.ApplyDocument(std::move(legacy));
             const auto original=editor.ProjectDocument();const bool dirty=editor.Dirty();
-            editor.MenuAction("menu:Export");Require(FindText(lv_layer_top(),"UI Creator XML (.xml)..."),"XML export menu entry is missing");
-            editor.MenuAction("export-xml");auto* title=FindText(lv_layer_top(),"Export UI Creator XML");Require(title,"XML export dialog is missing");
+            editor.MenuAction("menu:Export");Require(FindText(lv_layer_top(),"PanelForge XML (.xml)..."),"XML export menu entry is missing");
+            editor.MenuAction("export-xml");auto* title=FindText(lv_layer_top(),"Export PanelForge XML");Require(title,"XML export dialog is missing");
             auto* field=lv_obj_get_child(EditorWindow::Content(lv_obj_get_parent(lv_obj_get_parent(title))),0);
             Require(lv_obj_has_class(field,&lv_textarea_class),"XML export path is not editable");
             lv_textarea_set_text(field,path.u8string().c_str());editor.MenuAction("export-preflight");
             bool ready=false;std::function<void(lv_obj_t*)> status=[&](lv_obj_t* object){
-                if(lv_obj_has_class(object,&lv_label_class)&&std::string(lv_label_get_text(object)).find("Ready for UI Creator XML / LVGL 9.6")==0)ready=true;
+                if(lv_obj_has_class(object,&lv_label_class)&&std::string(lv_label_get_text(object)).find("Ready for PanelForge XML / LVGL 9.6")==0)ready=true;
                 for(uint32_t i=0;i<lv_obj_get_child_count(object);++i)status(lv_obj_get_child(object,i));
             };status(lv_layer_top());Require(ready,"XML preflight rejected supported native widgets");
             editor.MenuAction("confirm-file");Require(std::filesystem::is_regular_file(path),"XML export did not create its file");
-            Require(!FindText(lv_layer_top(),"Export UI Creator XML"),"XML export failed to close its dialog");
+            Require(!FindText(lv_layer_top(),"Export PanelForge XML"),"XML export failed to close its dialog");
             std::ifstream input(path,std::ios::binary);const std::string bytes((std::istreambuf_iterator<char>(input)),{});
             const auto record=Serialization::Xml::Decode(bytes);
             Require(record.kind==Serialization::EntityKind::Project&&record.type=="project","XML export used the wrong entity envelope");
@@ -538,9 +538,9 @@ int main(int argc, char* argv[])
                 Require(!editor.ProjectDocument()["obj"].empty(), "Template action did not create a project");
                 Require(editor.Undo() && editor.ProjectDocument()["obj"].empty(), "Template action undo failed");
             }
-            for(const auto& item : {std::make_pair("about", "About LVGL UI Creator"),
+            for(const auto& item : {std::make_pair("about", "About PanelForge Studio"),
                 std::make_pair("shortcuts", "Keyboard shortcuts"), std::make_pair("diagnostics", "Diagnostics report"),
-                std::make_pair("welcome", "Welcome to LVGL UI Creator")}) {
+                std::make_pair("welcome", "Welcome to PanelForge Studio")}) {
                 editor.MenuAction(item.first); closeDialog(item.second);
                 Require(!editor.Dirty(), "Product information dialog changed the document");
             }
@@ -549,7 +549,7 @@ int main(int argc, char* argv[])
                 auto* label = FindText(lv_layer_top(), name);
                 Require(label, "Welcome example action missing");
                 lv_obj_send_event(lv_obj_get_parent(label), LV_EVENT_CLICKED, nullptr);
-                Require(!FindText(lv_layer_top(), "Welcome to LVGL UI Creator") && editor.Dirty(), "Welcome did not close and insert its example");
+                Require(!FindText(lv_layer_top(), "Welcome to PanelForge Studio") && editor.Dirty(), "Welcome did not close and insert its example");
                 Require(editor.Undo() && editor.ProjectDocument()["obj"].empty(), "Welcome example insertion was not undoable");
             }
             editor.MenuAction("template:dashboard");
@@ -600,7 +600,7 @@ int main(int argc, char* argv[])
             for(const auto& item:panels)Require(!lv_obj_is_hidden(item.first),"Restore-all left a panel hidden");
             auto* tray=windowFor(lv_screen_active(),"Tool Tray");auto* minimize=FindText(EditorWindow::Header(tray),LV_SYMBOL_DOWN);Require(minimize,"Minimize control is missing");lv_obj_send_event(lv_obj_get_parent(minimize),LV_EVENT_CLICKED,nullptr);Require(lv_obj_is_hidden(tray),"Minimize did not hide the tray");editor.MenuAction("view:widgets");
             unsigned visibleTitles=0;std::function<void(lv_obj_t*)> countTitles=[&](lv_obj_t* object){if(lv_obj_get_class(object)==&lv_label_class && std::string(lv_label_get_text(object))=="Tool Tray" && lv_obj_is_visible(object))++visibleTitles;for(uint32_t i=0;i<lv_obj_get_child_count(object);++i)countTitles(lv_obj_get_child(object,i));};lv_obj_update_layout(lv_screen_active());countTitles(lv_screen_active());Require(visibleTitles==1,"View restoration left a minimized icon behind");
-            for(const auto& item:{std::make_pair("open","Open project"),std::make_pair("save","Save project"),std::make_pair("export-c","Export C project"),std::make_pair("export-protobuf","Export device project"),std::make_pair("export-micropython","Export MicroPython project"),std::make_pair("export-xml","Export UI Creator XML"),std::make_pair("about","About LVGL UI Creator"),std::make_pair("font-manager","Project fonts"),std::make_pair("image-manager","Project images"),std::make_pair("font-converter","Add project font"),std::make_pair("image-converter","Image converter"),std::make_pair("project-creator","Create LVGL firmware project")}) {
+            for(const auto& item:{std::make_pair("open","Open project"),std::make_pair("save","Save project"),std::make_pair("export-c","Export C project"),std::make_pair("export-protobuf","Export device project"),std::make_pair("export-micropython","Export MicroPython project"),std::make_pair("export-xml","Export PanelForge XML"),std::make_pair("about","About PanelForge Studio"),std::make_pair("font-manager","Project fonts"),std::make_pair("image-manager","Project images"),std::make_pair("font-converter","Add project font"),std::make_pair("image-converter","Image converter"),std::make_pair("project-creator","Create LVGL firmware project")}) {
                 for(int i=0;i<2;++i){editor.MenuAction(item.first);auto* window=windowFor(lv_layer_top(),item.second);close(window);Require(!FindText(lv_layer_top(),item.second),"Dialog X did not close its window");}
             }
             Require(editor.ProjectDocument()==original,"Closing dialogs changed project data");
@@ -1279,7 +1279,7 @@ int main(int argc, char* argv[])
         Require(selectedDeleted, "Selected simulator widget did not receive its deletion event");
         std::cerr << "Simulator Delete removed its widget\n";
         editor.MenuAction("about");
-        Require(FindText(lv_layer_top(), "About LVGL UI Creator") != nullptr, "Help dialog did not open");
+        Require(FindText(lv_layer_top(), "About PanelForge Studio") != nullptr, "Help dialog did not open");
         editor.MenuAction("cancel-file");
 
         lv_obj_t* fontTarget = nullptr;

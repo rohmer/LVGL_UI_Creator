@@ -21,7 +21,7 @@ def readme(examples):
     return f'''# LVGL Protobuf ESP32 source toolkit
 
 This self-contained toolkit generates an ESP-IDF display component for your own
-LVGL UI Creator Protobuf projects. It includes the pinned LVGL 9.6 source and
+PanelForge Studio Protobuf projects. It includes the pinned LVGL 9.6 source and
 headers, runtime, serializers, nanopb, JSON and bitmap-image support, plus the
 offline analyzer and SPI display example. The original editor repository is not
 needed. Python 3.10+ is required on the build machine; no Python runs on the ESP32.

@@ -1,7 +1,7 @@
 #pragma once
 #include "CodeGeneratorBase.h"
 
-// LVGL UI Creator's own XML representation of the shared project data model.
+// PanelForge Studio's own XML representation of the shared project data model.
 class XmlCodeGenerator final : public CodeGeneratorBase
 {
 public:

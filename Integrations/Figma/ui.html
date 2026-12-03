@@ -21,7 +21,7 @@
   </style>
 </head>
 <body>
-  <h1>Export to LVGL UI Creator</h1>
+  <h1>Export to PanelForge Studio</h1>
   <p class="muted">Keep frames, text, and simple shapes editable. Images and complex artwork become embedded PNG assets.</p>
   <div class="card"><strong id="heading">Current selection</strong><ul id="selection"></ul></div>
   <label><input id="hidden" type="checkbox"> Include hidden layers</label>
@@ -76,7 +76,7 @@
         $("download").href = downloadUrl;
         $("download").download = message.filename;
         $("download").hidden = false;
-        $("status").textContent = "Ready: " + message.frames + " frame(s), " + message.assets + " embedded image(s).\nSave the file, then use File → Import Figma design in LVGL UI Creator." +
+        $("status").textContent = "Ready: " + message.frames + " frame(s), " + message.assets + " embedded image(s).\nSave the file, then use File → Import Figma design in PanelForge Studio." +
           (message.warnings.length ? "\n" + message.warnings.join("\n") : "");
       }
       controls();

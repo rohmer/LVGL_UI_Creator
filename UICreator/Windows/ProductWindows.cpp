@@ -98,7 +98,7 @@ void ProductWindows::Close()
 }
 void ProductWindows::About()
 {
-    auto* content = Create("About LVGL UI Creator", 350);
+    auto* content = Create("About PanelForge Studio", 350);
     Text(content, std::string(ProductInfo::Name) + " " + ProductInfo::Version + "\nNative LVGL visual editor and firmware tools");
     Text(content, "Built with LVGL " + std::to_string(LVGL_VERSION_MAJOR) + "." + std::to_string(LVGL_VERSION_MINOR) + "." + std::to_string(LVGL_VERSION_PATCH) + " and SDL " + std::to_string(SDL_MAJOR_VERSION) + "." + std::to_string(SDL_MINOR_VERSION));
     Text(content, "MIT licensed. Third-party components retain their own licenses; see licenses in the application folder.");
@@ -117,8 +117,8 @@ void ProductWindows::Shortcuts()
 }
 void ProductWindows::Welcome(const std::vector<std::string>& recent, std::function<void(std::string)> action)
 {
-    auto* content = Create("Welcome to LVGL UI Creator", 650);
-    Text(content, std::string("LVGL UI Creator ") + ProductInfo::Version);
+    auto* content = Create("Welcome to PanelForge Studio", 650);
+    Text(content, std::string(ProductInfo::Name) + " " + ProductInfo::Version);
     Text(content, "Design a screen, preview it, and export it to your LVGL firmware project.");
     auto route = [action](std::string command) { Close(); action(std::move(command)); };
     Button(content, "New blank project", [route] { route("new"); });
@@ -200,14 +200,14 @@ std::string ProductWindows::XmlPreflight(const json& document, const std::string
 {
     XmlCodeGenerator generator;generator.SetSourceDirectory(sourceDirectory);generator.SetTargetVersion(target);json summary;
     if(!generator.LoadProject(document)||!generator.Preflight(summary))return "Export blocked: "+generator.GetLastError();
-    return "Ready for UI Creator XML / LVGL "+target+": "+std::to_string(summary.value("sourceBytes",size_t(0)))+
-        " bytes. The file embeds widgets, variables and assets for the UI Creator runtime.";
+    return "Ready for PanelForge XML / LVGL "+target+": "+std::to_string(summary.value("sourceBytes",size_t(0)))+
+        " bytes. The file embeds widgets, variables and assets for the PanelForge runtime.";
 }
 void ProductWindows::XmlExportSuccess(const std::string& path)
 {
     auto* content=Create("Export complete",330);
-    Text(content,"UI Creator XML exported to\n"+path);
-    Text(content,"Load this file with the UI Creator runtime's lvgl_runtime_load_file() or lvgl_runtime_load_memory(). Its typed XML uses the same project model as Protobuf.");
+    Text(content,"PanelForge XML exported to\n"+path);
+    Text(content,"Load this file with the PanelForge runtime's lvgl_runtime_load_file() or lvgl_runtime_load_memory(). Its typed XML uses the same project model as Protobuf.");
     const auto folder=std::filesystem::u8path(path).parent_path().u8string();
     Button(content,"Open output folder",[folder]{OpenFolder(folder);});Button(content,"Close",[]{Close();});
 }

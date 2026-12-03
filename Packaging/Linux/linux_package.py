@@ -426,6 +426,13 @@ def verify(args):
             raise ValueError("Expected one complete desktop application in the package")
         prefix = manifests[0].parents[2]
         app, data = check_manifest(prefix, args.architecture, args.readelf)
+        display_name = None
+        if package.name.startswith("PanelForge-Studio-"):
+            desktop = (prefix / "share/applications/lvgl-ui-creator.desktop").read_text(encoding="utf-8")
+            icon = (prefix / "share/icons/hicolor/scalable/apps/lvgl-ui-creator.svg").read_text(encoding="utf-8")
+            if "Name=PanelForge Studio" not in desktop.splitlines() or "<title>PanelForge Studio</title>" not in icon:
+                raise ValueError("PanelForge Studio desktop or icon branding is absent")
+            display_name = "PanelForge Studio"
         if metadata and metadata["Depends"] != data["abi"]["debianDepends"]:
             raise ValueError("DEB runtime dependency metadata differs from the measured target ELF ABI")
         if args.smoke:
@@ -434,6 +441,8 @@ def verify(args):
         report = {"package":package.name,"sha256":sha256(package),"architecture":args.architecture,
                   "files":len(data["files"]),"abi":data["abi"],"deb":metadata,
                   "smoke":"qemu" if args.smoke and args.emulator else "native" if args.smoke else "not run"}
+        if display_name:
+            report["displayName"] = display_name
         (output / (package.name + ".verification.json")).write_text(json.dumps(report, indent=2) + "\n")
     print(f"PASS: {package.name}: architecture, every file hash, desktop integration" + (", editor/compiler/codegen/viewer and native conversion helpers" if args.smoke else ""))
 

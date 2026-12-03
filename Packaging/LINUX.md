@@ -1,4 +1,4 @@
-# Linux desktop packages
+# PanelForge Studio Linux packages
 
 Linux releases contain the complete editor, compiler, C generator, native
 Protobuf viewer, converters, language model tools, project creator, device SDKs,
@@ -28,13 +28,18 @@ libraries use the same GCC 11, target sysroot, startup objects and binutils as
 the C/C++ build, including ARM64 cross-links. Package rebuilds restore that
 recorded environment instead of using the build host's default `cc`.
 
-The outputs are named `LVGL-UI-Creator-1.0.0-Linux-x86_64.deb` and `.tar.gz`,
-or `LVGL-UI-Creator-1.0.0-Linux-arm64.deb` and `.tar.gz`. A DEB installs the
+The outputs are named `PanelForge-Studio-1.0.0-Linux-x86_64.deb` and `.tar.gz`,
+or `PanelForge-Studio-1.0.0-Linux-arm64.deb` and `.tar.gz`. A DEB installs the
 application below `/usr/lib/lvgl-ui-creator`, launchers in `/usr/bin`, and a
 desktop entry and scalable icon in the standard shared directories. Native
 converter code is linked into the editor and `UICreatorConverter` CLI. The
 portable archive retains the same relative `usr/` layout; after extraction run
 `usr/bin/lvgl-ui-creator` without root privileges.
+
+The application menu displays **PanelForge Studio**. The Debian package ID,
+launcher command, settings and installation directories retain their existing
+names so an upgrade replaces the earlier installation and preserves projects
+and preferences.
 
 The DEB also declares the X11/Wayland libraries SDL loads dynamically and Zenity
 for native file dialogs. Portable archive users need these desktop dependencies
@@ -72,7 +77,7 @@ Verify an artifact without installing it globally:
 
 ```sh
 python3 Packaging/Linux/linux_package.py verify \
-  --package build/linux-x86_64/packages/LVGL-UI-Creator-1.0.0-Linux-x86_64.deb \
+  --package build/linux-x86_64/packages/PanelForge-Studio-1.0.0-Linux-x86_64.deb \
   --architecture x86_64 --output build/linux-package-tests --smoke
 ```
 

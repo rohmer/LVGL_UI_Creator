@@ -73,7 +73,7 @@ foreach($packageArchitecture in $plans){
     if($LASTEXITCODE){throw "$packageArchitecture installer configuration failed."}
     & $cpack --config (Join-Path $packageBuild 'CPackConfig.cmake') -G NSIS -B $OutputDirectory
     if($LASTEXITCODE){throw "CPack NSIS $packageArchitecture packaging failed. Inspect $OutputDirectory/_CPack_Packages"}
-    $stem=if($combined){"LVGL-UI-Creator-$Version-windows-setup"}else{"LVGL-UI-Creator-$Version-windows-$packageArchitecture-setup"}
+    $stem=if($combined){"PanelForge-Studio-$Version-windows-setup"}else{"PanelForge-Studio-$Version-windows-$packageArchitecture-setup"}
     $installer=Join-Path $OutputDirectory ($stem+'.exe')
     $hash=(Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
     [IO.File]::WriteAllText($installer+'.sha256',"$hash  $([IO.Path]::GetFileName($installer))`n",[Text.Encoding]::ASCII)

@@ -224,7 +224,7 @@ class Creator:
         parsed = urllib.parse.urlsplit(url)
         if parsed.scheme != "https":
             raise ValueError("Downloads require HTTPS")
-        headers = {"User-Agent": "LVGL-UI-Creator/1.0"}
+        headers = {"User-Agent": "PanelForge-Studio/1.0"}
         token = os.environ.get("GITHUB_TOKEN")
         if token and parsed.hostname == "api.github.com":
             headers["Authorization"] = "Bearer " + token
@@ -361,11 +361,11 @@ class Creator:
             if builtin_linux:
                 linux_build = raspberry_pi_linux.generate(request, stage, Path(temporary), extract_archive, inside)
                 lvgl_paths = []
-                self.repositories.append({"repository": "LVGL UI Creator Linux toolkit", "ref": "9.6.0", "source": "bundled"})
+                self.repositories.append({"repository": "PanelForge Studio Linux toolkit", "ref": "9.6.0", "source": "bundled"})
             elif builtin_pico:
                 pico_build = raspberry_pi_pico.generate(request, stage, Path(temporary), extract_archive, inside)
                 lvgl_paths = []
-                self.repositories.append({"repository": "LVGL UI Creator Pico toolkit", "ref": "9.6.0", "source": "bundled"})
+                self.repositories.append({"repository": "PanelForge Studio Pico toolkit", "ref": "9.6.0", "source": "bundled"})
             elif source:
                 stage.mkdir()
                 extract_archive(Path(source).read_bytes(), stage)

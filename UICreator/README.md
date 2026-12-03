@@ -1,4 +1,4 @@
-# LVGL UI Creator
+# PanelForge Studio
 
 **Assets > Theme gallery…** provides 14 curated light/dark palettes with live
 previews, shared tokens, project/selection application and undo. **Assets >

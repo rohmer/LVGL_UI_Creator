@@ -38,8 +38,8 @@ namespace
     bool DumpWritten(const wchar_t* path, const wchar_t* id, void*, EXCEPTION_POINTERS*, MDRawAssertionInfo*, bool succeeded)
     {
         wchar_t message[2048];
-        if (succeeded) _snwprintf_s(message, _countof(message), _TRUNCATE, L"LVGL UI Creator crash dump: %s\\%s.dmp\n", path, id);
-        else wcscpy_s(message, L"LVGL UI Creator could not write its crash dump\n");
+        if (succeeded) _snwprintf_s(message, _countof(message), _TRUNCATE, L"PanelForge Studio crash dump: %s\\%s.dmp\n", path, id);
+        else wcscpy_s(message, L"PanelForge Studio could not write its crash dump\n");
         OutputDebugStringW(message);
         // No uploader or crash-generation server is required for local dumps.
         return succeeded;

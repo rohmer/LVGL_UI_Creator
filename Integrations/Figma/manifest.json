@@ -1,5 +1,5 @@
 {
-  "name": "LVGL UI Creator export",
+  "name": "PanelForge Studio export",
   "id": "lvgl-ui-creator-local-export",
   "api": "1.0.0",
   "main": "code.js",

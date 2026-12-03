@@ -1,6 +1,6 @@
 # Raspberry Pi Pico and Pico 2 display SDK
 
-Runtime projects can also load LVGL UI Creator XML: generate with
+Runtime projects can also load PanelForge Studio XML: generate with
 `--enable-xml`, or set `-DLVGL_PB_ENABLE_XML=ON` when configuring an existing
 generated runtime project. The default Protobuf-only build omits the parser.
 Both formats use the same loaders and selected widgets; generate the profile

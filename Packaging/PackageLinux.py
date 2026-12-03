@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create and smoke-test separate Linux desktop packages from a native/cross build."""
+"""Create and smoke-test PanelForge Studio Linux packages from native/cross builds."""
 import argparse
 import hashlib
 import json
@@ -73,7 +73,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="lvgl-ui-cpack-") as temporary:
         execute([cpack,"--config",config,"-C",args.configuration,"-G","DEB;TGZ","-B",temporary],environment)
         for extension in ("deb","tar.gz"):
-            name=f"LVGL-UI-Creator-{release}-Linux-{suffix}.{extension}"
+            name=f"PanelForge-Studio-{release}-Linux-{suffix}.{extension}"
             source=Path(temporary)/name
             partial=output/(name+".partial")
             shutil.copy2(source,partial)
@@ -83,7 +83,7 @@ def main():
     reports=[]
     audit=Path(__file__).parent/"Linux/linux_package.py"
     for extension in ("deb","tar.gz"):
-        artifact=output/f"LVGL-UI-Creator-{release}-Linux-{suffix}.{extension}"
+        artifact=output/f"PanelForge-Studio-{release}-Linux-{suffix}.{extension}"
         digest=sha256(artifact)
         artifact.with_name(artifact.name+".sha256").write_text(f"{digest}  {artifact.name}\n")
         command=[sys.executable,audit,"verify","--package",artifact,"--architecture",architecture,"--readelf",args.readelf,"--output",output/"verification"]

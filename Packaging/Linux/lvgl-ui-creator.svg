@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <title>LVGL UI Creator</title>
+  <title>PanelForge Studio</title>
   <desc>An editable canvas with mint and blue widgets on a deep navy tile.</desc>
   <defs>
     <linearGradient id="tile" x1="24" y1="12" x2="226" y2="248" gradientUnits="userSpaceOnUse">

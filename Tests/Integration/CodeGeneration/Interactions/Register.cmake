@@ -15,6 +15,7 @@ if(UICREATOR_TEST_LVGL_VERSIONS)
                 "-DLVGL_BUILD_DIR=${PROJECT_BINARY_DIR}/version-matrix/${version}"
                 "-DBINARY_DIR=${PROJECT_BINARY_DIR}/interaction-matrix/${version}"
                 "-DSOURCE_ROOT=${PROJECT_SOURCE_DIR}" "-DPARENT_GENERATOR=${CMAKE_GENERATOR}"
+                "-DPARENT_TOOLCHAIN=${CMAKE_TOOLCHAIN_FILE}" "-DPARENT_EMULATOR_SETTINGS=${generator_parent_emulator_settings}"
                 -P "${PROJECT_SOURCE_DIR}/Tests/Integration/CodeGeneration/Interactions/Verify.cmake")
             set_tests_properties("LVGLGeneratorActions${suffix}" PROPERTIES
                 DEPENDS "LVGLGenerator${suffix}" TIMEOUT 120 LABELS "functional;versions;interactions")

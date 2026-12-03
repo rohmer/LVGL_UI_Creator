@@ -18,8 +18,8 @@ import urllib.parse
 import urllib.request
 import zipfile
 
-REPOSITORY = "rohmer/LVGL_UI_Creator"
-APP_NAME = "LVGL UI Creator.app"
+REPOSITORY = "rohmer/PanelForge-Studio"
+APP_NAME = "PanelForge Studio.app"
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -34,6 +34,13 @@ def sha256(path):
 def version_tuple(value):
     parts = tuple(int(part) for part in value.split("."))
     return (parts + (0, 0, 0))[:3]
+
+
+def release_version(tag):
+    match = re.fullmatch(r"[vV]?(\d+\.\d+\.\d+(?:\.\d+)?)", tag)
+    if not match:
+        raise ValueError("Use a numeric release tag with an optional V prefix")
+    return match.group(1)
 
 
 def deployment_version(text):
@@ -147,7 +154,7 @@ class Smoke:
             raise RuntimeError(f"{name} failed ({result.returncode}); see {name}.log")
 
     def download(self, url, path):
-        request = urllib.request.Request(url, headers={"User-Agent": "LVGL-UI-Creator-release-smoke"})
+        request = urllib.request.Request(url, headers={"User-Agent": "PanelForge-Studio-release-smoke"})
         with urllib.request.urlopen(request, timeout=180) as response, path.open("wb") as stream:
             while block := response.read(1024 * 1024):
                 stream.write(block)
@@ -307,24 +314,28 @@ def execute_bundle(smoke, parent, manifest, architecture):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tag", default="0.9.2")
+    parser.add_argument("--tag", default="V1.0.0")
     parser.add_argument("--expected-source-commit", required=True)
     parser.add_argument("--architecture", choices=("x86_64", "arm64"), required=True)
     parser.add_argument("--source", type=Path, default=ROOT, help="Exact package source checkout containing font/LVGL fixtures")
     parser.add_argument("--output", type=Path, default=ROOT / "build/macos-release-smoke")
     args = parser.parse_args()
-    if not re.fullmatch(r"\d+\.\d+\.\d+(?:\.\d+)?", args.tag) or not re.fullmatch(r"[0-9a-f]{40}", args.expected_source_commit):
-        parser.error("Use a numeric release version and full source commit SHA")
+    try:
+        version = release_version(args.tag)
+    except ValueError as error:
+        parser.error(str(error))
+    if not re.fullmatch(r"[0-9a-f]{40}", args.expected_source_commit):
+        parser.error("Use a full source commit SHA")
     if sys.platform != "darwin" or platform.machine() != args.architecture:
         parser.error("Run on a native Mac matching the requested architecture")
     smoke = Smoke(args.output, args.source)
-    result = {"schema": 1, "release": args.tag, "architecture": args.architecture,
+    result = {"schema": 1, "release": version, "tag": args.tag, "architecture": args.architecture,
               "sourceCommit": args.expected_source_commit, "execution": "actual published cross-built binaries on native macOS",
               "gatekeeperAcceptance": "not tested", "notarization": "not requested", "status": "failed"}
     try:
-        stem = f"LVGL-UI-Creator-{args.tag}-macOS-{args.architecture}"
+        stem = f"PanelForge-Studio-{version}-macOS-{args.architecture}"
         request = urllib.request.Request(f"https://api.github.com/repos/{REPOSITORY}/releases/tags/{urllib.parse.quote(args.tag)}",
-            headers={"User-Agent": "LVGL-UI-Creator-release-smoke", "Accept": "application/vnd.github+json"})
+            headers={"User-Agent": "PanelForge-Studio-release-smoke", "Accept": "application/vnd.github+json"})
         with urllib.request.urlopen(request, timeout=60) as response:
             release = json.load(response)
         if release.get("draft") or release.get("tag_name") != args.tag:
@@ -340,7 +351,7 @@ def main():
                 raise ValueError("Published installer differs from GitHub's SHA256 digest")
             sys.path.insert(0, str(ROOT / "Packaging"))
             from MacOSInstaller import inspect_and_install
-            manifest, parent, installation = inspect_and_install(installer, smoke.output, args.tag, args.architecture,
+            manifest, parent, installation = inspect_and_install(installer, smoke.output, version, args.architecture,
                 args.expected_source_commit, smoke)
             execute_bundle(smoke, parent, manifest, args.architecture)
             result.update(status="passed", installer=installation, packageSha256=sha256(installer),
@@ -357,7 +368,7 @@ def main():
         if len(fields) != 2 or fields[1] != archive.name or fields[0].lower() != digest:
             raise ValueError("Published archive SHA256 sidecar differs")
         manifest = json.loads(manifest_path.read_text())
-        if (manifest["architecture"] != args.architecture or manifest["release"] != args.tag
+        if (manifest["architecture"] != args.architecture or manifest["release"] != version
                 or manifest["buildSource"]["sourceRevision"].lower() != args.expected_source_commit.lower()
                 or manifest["buildSource"]["sourceDirty"] is not False):
             raise ValueError("Release provenance does not match the requested clean source commit")

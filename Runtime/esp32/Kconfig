@@ -1,6 +1,6 @@
-menu "LVGL UI Creator display runtime"
+menu "PanelForge Studio display runtime"
     config LVGL_PB_XML
-        bool "Enable LVGL UI Creator XML input"
+        bool "Enable PanelForge Studio XML input"
         default n
         help
             Compile the optional XML input codec alongside Protobuf. XML uses

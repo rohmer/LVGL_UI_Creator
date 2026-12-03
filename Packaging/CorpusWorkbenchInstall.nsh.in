@@ -59,7 +59,7 @@ workbench_child_failed:
     StrCpy $0 "installer returned exit code $0"
 workbench_failed:
     DetailPrint "Corpus Workbench $0. Creator was not replaced."
-    MessageBox MB_ICONSTOP "Corpus Workbench $0. LVGL UI Creator was not replaced. Close Corpus Workbench, check the destination, and run this installer again." /SD IDOK
+    MessageBox MB_ICONSTOP "Corpus Workbench $0. PanelForge Studio was not replaced. Close Corpus Workbench, check the destination, and run this installer again." /SD IDOK
     SetErrorLevel 5
     Quit
 workbench_done:

@@ -11,14 +11,16 @@ foreach(required COMPILER TARGET_VERSION LVGL_SOURCE_DIR LVGL_BUILD_DIR BINARY_D
     endif()
 endforeach()
 file(MAKE_DIRECTORY "${BINARY_DIR}")
+include("${CMAKE_CURRENT_LIST_DIR}/../ChildBuildContext.cmake")
+uicreator_fixture_build_context(parent_options fixture_compiler_emulator)
 find_library(focus_lvgl NAMES lvgl PATHS "${LVGL_BUILD_DIR}" "${LVGL_BUILD_DIR}/Release" NO_DEFAULT_PATH)
 if(NOT focus_lvgl)
     message(FATAL_ERROR "Run LVGLGenerator for ${TARGET_VERSION} first to prepare its LVGL archive")
 endif()
-run_step(generate "${COMPILER}" "${SOURCE_ROOT}/Tests/Integration/CodeGeneration/ScreenFocus/project.json"
+run_step(generate ${fixture_compiler_emulator} "${COMPILER}" "${SOURCE_ROOT}/Tests/Integration/CodeGeneration/ScreenFocus/project.json"
     --target "${TARGET_VERSION}" --format c --output "${BINARY_DIR}/generated")
 find_program(focus_ninja ninja REQUIRED)
-run_step(configure "${CMAKE_COMMAND}" -S "${SOURCE_ROOT}/Tests/Integration/CodeGeneration/ScreenFocus"
+run_step(configure "${CMAKE_COMMAND}" ${parent_options} -S "${SOURCE_ROOT}/Tests/Integration/CodeGeneration/ScreenFocus"
     -B "${BINARY_DIR}" -G Ninja -DCMAKE_BUILD_TYPE=Release
     "-DLVGL_ARCHIVE=${focus_lvgl}" "-DLVGL_SOURCE_DIR=${LVGL_SOURCE_DIR}" "-DGENERATED_DIR=${BINARY_DIR}/generated")
 run_step(build "${CMAKE_COMMAND}" --build "${BINARY_DIR}" --config Release --parallel 3)

@@ -1,12 +1,12 @@
-name: macOS release packages
+name: PanelForge Studio macOS release packages
 
 on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Published release containing Mac installers (legacy ZIPs also supported)
+        description: Published PanelForge Studio release containing Mac installers or app ZIPs
         required: true
-        default: '1.0.0'
+        default: 'V1.0.0'
       expected_source_commit:
         description: Full source commit recorded in both package manifests
         required: true

@@ -1,5 +1,5 @@
-/*! \mainpage LVGL UI Creator main
- * This is the main.c for the LVGL UI Creator
+/*! \mainpage PanelForge Studio main
+ * This is the main.c for the PanelForge Studio
  */
 /**
  * @file main

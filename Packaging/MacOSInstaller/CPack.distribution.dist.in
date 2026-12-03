@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <installer-gui-script minSpecVersion="2">
-  <title>LVGL UI Creator @CPACK_PACKAGE_VERSION@</title>
+  <title>PanelForge Studio @CPACK_PACKAGE_VERSION@</title>
   <welcome file="@CPACK_RESOURCE_FILE_WELCOME_NOPATH@"/>
   <readme file="@CPACK_RESOURCE_FILE_README_NOPATH@"/>
   <license file="@CPACK_RESOURCE_FILE_LICENSE_NOPATH@"/>

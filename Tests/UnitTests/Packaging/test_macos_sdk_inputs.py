@@ -16,8 +16,8 @@ spec = importlib.util.spec_from_file_location("macos_sdk_inputs_test", ROOT / "P
 frontend = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(frontend)
 VERSION = "0.9.6.2"
-PREFIX = "https://github.com/rohmer/LVGL_UI_Creator/releases/download/" + VERSION + "/"
-DEB = "LVGL-UI-Creator-" + VERSION + "-Linux-x86_64.deb"
+PREFIX = "https://github.com/rohmer/PanelForge-Studio/releases/download/" + VERSION + "/"
+DEB = "PanelForge-Studio-" + VERSION + "-Linux-x86_64.deb"
 
 
 def digest(data):
@@ -81,7 +81,7 @@ class MacOSSdkInputTests(unittest.TestCase):
             self.assertEqual(set(manifest["sdkInputs"]), set(frontend.SDK_ARCHIVES))
             self.assertEqual(manifest["installer"]["sha256"], digest(body))
             self.assertEqual(fetch.call_args_list[1].args[0].full_url,
-                             "https://api.github.com/repos/rohmer/LVGL_UI_Creator/releases/tags/" + VERSION)
+                             "https://api.github.com/repos/rohmer/PanelForge-Studio/releases/tags/" + VERSION)
             self.assertFalse(list(destination.rglob("Apple.h")))
 
     def test_manifest_without_sdk_assets_uses_installer_fallback(self):
@@ -90,6 +90,33 @@ class MacOSSdkInputTests(unittest.TestCase):
                 mock.patch.object(frontend, "_download_installer_sdks", return_value={"version": VERSION}) as fallback:
             frontend.download_sdk_inputs(Path(directory), VERSION)
             fallback.assert_called_once()
+
+    def test_v_prefixed_release_tag_keeps_numeric_panel_forge_installer_name(self):
+        body = b'verified DEB bytes'
+        value = release(body)
+        value['tag_name'] = 'V' + VERSION
+        value['assets'][0]['browser_download_url'] = PREFIX.replace('/' + VERSION + '/', '/V' + VERSION + '/') + DEB
+        missing = urllib.error.HTTPError('https://api.github.com', 404, 'not found', {}, None)
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(frontend, '_json_url', side_effect=[missing, value]) as fetch, \
+                mock.patch.object(frontend.urllib.request, 'urlopen', return_value=io.BytesIO(body)), \
+                mock.patch.object(frontend, '_installer_payload', return_value=nullcontext(io.BytesIO(payload()))):
+            manifest = frontend._download_installer_sdks(Path(directory), VERSION, PREFIX)
+            self.assertEqual(manifest['installer']['file'], DEB)
+            self.assertEqual(fetch.call_args_list[1].args[0],
+                             'https://api.github.com/repos/rohmer/PanelForge-Studio/releases/tags/V' + VERSION)
+
+    def test_legacy_installer_filename_remains_readable_after_repository_rename(self):
+        body = b'verified legacy DEB bytes'
+        value = release(body)
+        name = 'LVGL-UI-Creator-' + VERSION + '-Linux-x86_64.deb'
+        value['assets'][0].update(name=name, browser_download_url=PREFIX + name)
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(frontend, '_json_url', return_value=value), \
+                mock.patch.object(frontend.urllib.request, 'urlopen', return_value=io.BytesIO(body)), \
+                mock.patch.object(frontend, '_installer_payload', return_value=nullcontext(io.BytesIO(payload()))):
+            manifest = frontend._download_installer_sdks(Path(directory), VERSION, PREFIX)
+            self.assertEqual(manifest['installer']['file'], name)
 
     def test_existing_legacy_assets_and_all_windows_aliases_remain_supported(self):
         for remote in ("LVGLProtobufDisplay-" + VERSION + "-windows-x64.zip", "LVGLProtobufDisplay-windows-x64.zip", "LVGLProtobufDisplay-windows.zip"):

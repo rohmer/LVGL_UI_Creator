@@ -1,6 +1,6 @@
 # Automatic builds and tests
 
-[Build and test](https://github.com/rohmer/LVGL_UI_Creator/actions/workflows/ci.yml)
+[Build and test](https://github.com/rohmer/PanelForge-Studio/actions/workflows/ci.yml)
 runs after every push, for pull requests, and from **Actions → Build and test →
 Run workflow**. New commits on the same branch cancel an older in-progress run.
 The workflow uses GitHub-hosted runners and needs no repository secrets.

@@ -5,7 +5,7 @@ Use the [ESP32](esp32/README.md), [Arduino Nano ESP32](arduino/README.md),
 to package the renderer for your platform. They share the same Protobuf schema,
 Advanced Keyboard engine, external text-field bindings and imported tries.
 
-The same runtime also loads **LVGL UI Creator XML**, an independent typed
+The same runtime also loads **PanelForge Studio XML**, an independent typed
 representation of the project record. It is not the LVGL Pro XML format.
 `lvgl_runtime_load_memory`, its extended/borrowed variants and the file loader
 detect XML after an optional UTF-8 BOM and leading XML whitespace. XML decodes

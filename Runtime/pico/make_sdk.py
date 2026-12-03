@@ -108,7 +108,7 @@ pico_set_linker_script_var(lvgl_pico_display SCRATCH_Y_LENGTH ${{PICO_STACK_SIZE
 option(LVGL_PICO_USB_STDIO "Use USB CDC logging (requires TinyUSB SDK submodule)" OFF)
 pico_enable_stdio_usb(lvgl_pico_display ${{LVGL_PICO_USB_STDIO}})
 pico_enable_stdio_uart(lvgl_pico_display 1)
-pico_set_program_name(lvgl_pico_display "LVGL UI Creator Pico display")
+pico_set_program_name(lvgl_pico_display "PanelForge Studio Pico display")
 pico_set_program_version(lvgl_pico_display "1.0.0")
 pico_add_extra_outputs(lvgl_pico_display)
 '''
@@ -128,7 +128,7 @@ add_library(lvgl::lvgl ALIAS lvgl_pico_core)
 set(pico_target lvgl_pico_core)
 '''
     else:
-        prefix += '''option(LVGL_PB_ENABLE_XML "Enable the LVGL UI Creator XML input codec" @XML_DEFAULT@)
+        prefix += '''option(LVGL_PB_ENABLE_XML "Enable the PanelForge Studio XML input codec" @XML_DEFAULT@)
 if(LVGL_PB_ENABLE_XML)
     list(APPEND LVGL_PB_PROJECT_SOURCES optional/xml/Xml.cpp)
 endif()
@@ -236,7 +236,7 @@ def generate(inputs, output: Path, *, board="pico", generated_c=None, color_dept
         text_file(embedded / "cmake/project_sources.cmake", "set(LVGL_PB_PROJECT_SOURCES\n" +
                   "".join(f'    "vendor/{source}"\n' for source in plan["sourceFiles"]) + ")\n")
         shutil.copy2(OWN / "README.md", stage / "README.md")
-        text_file(stage / MARKER, json.dumps({"formatVersion": 1, "generator": "LVGL UI Creator Pico SDK",
+        text_file(stage / MARKER, json.dumps({"formatVersion": 1, "generator": "PanelForge Studio Pico SDK",
                   "lvglVersion": "9.6.0", "board": board, "platform": BOARDS[board]["platform"],
                   "outputFormat": "c" if c_project else "protobuf"}, indent=2) + "\n")
         update_profile_manifest(stage)
@@ -270,7 +270,7 @@ def main():
     parser.add_argument("--default-font", type=int, default=14)
     parser.add_argument("--replace", action="store_true")
     parser.add_argument("--zip", action="store_true")
-    parser.add_argument("--enable-xml", action="store_true", help="Enable the optional LVGL UI Creator XML input codec")
+    parser.add_argument("--enable-xml", action="store_true", help="Enable the optional PanelForge Studio XML input codec")
     args = parser.parse_args()
     try:
         print(generate(args.projects, args.output, board=args.board, generated_c=args.generated_c,

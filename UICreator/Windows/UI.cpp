@@ -22,6 +22,7 @@
 #include "../Utils/EditorControls.h"
 #include "../Utils/EditorTextInput.h"
 #include "../Utils/EditorIcons.h"
+#include "../Utils/ProductInfo.h"
 #include "../Imports/FigmaImportWindow.h"
 #include "../Imports/SquareLineImportWindow.h"
 #include "../Utils/EditorSpinbox.h"
@@ -340,7 +341,7 @@ void UI::SessionTick()
     lastSessionTick = now;
     try
     {
-        const auto title = std::filesystem::u8path(projectPath).filename().u8string() + (Dirty() ? " *" : "") + "  |  LVGL UI Creator";
+        const auto title = std::filesystem::u8path(projectPath).filename().u8string() + (Dirty() ? " *" : "") + "  |  " + ProductInfo::Name;
         lv_label_set_text(documentTitle, title.c_str());
         lv_sdl_window_set_title(lv_display_get_default(), title.c_str());
         if (session.Enabled() && now - lastAutosaveTick >= uint64_t(autosaveSeconds) * 1000)
@@ -691,7 +692,7 @@ void UI::ShowFileDialog(bool save, bool binary, bool cCode, bool microPython, bo
     EditorWindow::SetCloseHandler(fileDialog,[this]{MenuAction("cancel-file");});
     lv_obj_set_size(fileDialog, 560, (binary || cCode || microPython || xml) ? 420 : 230);
     lv_obj_center(fileDialog);
-    EditorWindow::SetTitle(fileDialog, xml ? "Export UI Creator XML" : microPython ? "Export MicroPython project" : cCode ? "Export C project" : binary ? "Export device project" : save ? "Save project" : "Open project");
+    EditorWindow::SetTitle(fileDialog, xml ? "Export PanelForge XML" : microPython ? "Export MicroPython project" : cCode ? "Export C project" : binary ? "Export device project" : save ? "Save project" : "Open project");
     auto* content = EditorWindow::Content(fileDialog);
     lv_obj_set_style_pad_all(content, 16, LV_PART_MAIN);
     lv_obj_set_style_pad_row(content, 12, LV_PART_MAIN);
@@ -705,7 +706,7 @@ void UI::ShowFileDialog(bool save, bool binary, bool cCode, bool microPython, bo
     BindEditorControl(propertyWindow->GetKBGroup(), projectPathField);
     fileStatus = lv_label_create(content);
     lv_obj_set_width(fileStatus, LV_PCT(100));
-    lv_label_set_text(fileStatus, xml ? "Self-contained UI Creator XML file (.xml)" : microPython ? "Output folder for MicroPython scripts and assets" : cCode ? "Output folder for C sources, headers, and assets" : binary ? "Device Protobuf file path (.pb)" : save ? "Editor project file path (.json)" : "Project file path (.json, .pb or .xml)");
+    lv_label_set_text(fileStatus, xml ? "Self-contained PanelForge XML file (.xml)" : microPython ? "Output folder for MicroPython scripts and assets" : cCode ? "Output folder for C sources, headers, and assets" : binary ? "Device Protobuf file path (.pb)" : save ? "Editor project file path (.json)" : "Project file path (.json, .pb or .xml)");
     exportTarget = nullptr;
     if (binary || cCode || xml)
     {

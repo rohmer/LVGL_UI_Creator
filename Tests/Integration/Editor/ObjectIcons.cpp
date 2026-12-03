@@ -147,7 +147,7 @@ void CheckPalette(UI& editor,SdlSimulator& simulator,const std::filesystem::path
     for(int id:{0,30,31,32,33,35,36,37,38,39})insert(unsigned(Category(id)),ObjectIcons::Widget(id));
     insert(4,ObjectIcons::Preset(LV_BOOTSTRAP_CARD));insert(5,ObjectIcons::Preset(LV_BOOTSTRAP_DASHBOARD));
     for(const auto& alias:std::vector<std::pair<const char*,int>>{{"Admin dashboard",LV_BOOTSTRAP_DASHBOARD},{"Sign-in form",LV_BOOTSTRAP_SIGN_IN},{"Component gallery",LV_BOOTSTRAP_COMPONENT_GALLERY}}){
-        editor.MenuAction("welcome");auto* dialog=Input::WindowFromTitle("Welcome to LVGL UI Creator");Input::Require(dialog,"Welcome dialog is missing");
+        editor.MenuAction("welcome");auto* dialog=Input::WindowFromTitle("Welcome to PanelForge Studio");Input::Require(dialog,"Welcome dialog is missing");
         auto* caption=Input::FindLabel(dialog,alias.first);Input::Require(caption,"Welcome template shortcut is missing");
         Input::Click(IconChild(lv_obj_get_parent(caption),ObjectIcons::Preset(alias.second)),simulator);
         Input::Require(editor.ProjectDocument()!=clean,"Welcome template icon did not route to its native recipe");Input::Require(editor.Undo()&&editor.ProjectDocument()==clean,"Welcome icon insertion lost its undo transaction");

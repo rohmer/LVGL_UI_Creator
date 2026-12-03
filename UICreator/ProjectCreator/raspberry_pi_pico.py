@@ -20,7 +20,7 @@ def manifests():
         number, chip = ("1", "RP2040") if board == "pico" else ("2", "RP2350")
         result.append({
             "name": "Raspberry Pi Pico " + number,
-            "maintainer": "LVGL UI Creator", "uicreatorTemplate": identity,
+            "maintainer": "PanelForge Studio", "uicreatorTemplate": identity,
             "hostOperatingsystem": ["Windows", "Linux", "MacOS"],
             "environment": ["CMake", "Pico SDK"],
             "hardware": {"chipVendor": "Raspberry Pi", "manufacturer": "Raspberry Pi",

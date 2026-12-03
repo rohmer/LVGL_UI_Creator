@@ -64,7 +64,7 @@ def source_identity(source: Path) -> dict:
 
 
 def _json_url(url: str, limit: int = 4 * 1024 * 1024) -> dict:
-    request = urllib.request.Request(url, headers={"User-Agent": "LVGL-UI-Creator-macOS"})
+    request = urllib.request.Request(url, headers={"User-Agent": "PanelForge-Studio-macOS"})
     with urllib.request.urlopen(request, timeout=60) as response:
         data = response.read(limit + 1)
     if len(data) > limit:
@@ -85,7 +85,7 @@ def _verified_download(url: str, path: Path, size: int, digest: str, limit: int)
         return
     temporary = None
     try:
-        request = urllib.request.Request(url, headers={"User-Agent": "LVGL-UI-Creator-macOS"})
+        request = urllib.request.Request(url, headers={"User-Agent": "PanelForge-Studio-macOS"})
         with tempfile.NamedTemporaryFile(dir=path.parent, prefix="." + path.name + ".", suffix=".download", delete=False) as stream:
             temporary = Path(stream.name)
             count = 0
@@ -197,13 +197,22 @@ def _copy_installer_sdks(stream, destination: Path, version: str) -> dict:
 
 
 def _download_installer_sdks(destination: Path, version: str, prefix: str) -> dict:
-    release = _json_url("https://api.github.com/repos/rohmer/LVGL_UI_Creator/releases/tags/" + version)
-    if release.get("tag_name") != version or release.get("draft") is not False or not isinstance(release.get("assets"), list):
+    release = None
+    for tag in (version, "V" + version, "v" + version):
+        try:
+            release = _json_url("https://api.github.com/repos/rohmer/PanelForge-Studio/releases/tags/" + tag)
+            break
+        except urllib.error.HTTPError as error:
+            if error.code != 404 or tag == "v" + version:
+                raise
+    if release.get("tag_name") not in (version, "V" + version, "v" + version) or release.get("draft") is not False or not isinstance(release.get("assets"), list):
         raise ValueError("Published Linux installer release identity differs")
-    name = "LVGL-UI-Creator-" + version + "-Linux-x86_64.deb"
-    matches = [asset for asset in release["assets"] if isinstance(asset, dict) and asset.get("name") == name]
+    names = ("PanelForge-Studio-" + version + "-Linux-x86_64.deb", "LVGL-UI-Creator-" + version + "-Linux-x86_64.deb")
+    matches = [asset for asset in release["assets"] if isinstance(asset, dict) and asset.get("name") in names]
     if len(matches) != 1:
         raise ValueError("Published release has no unique Linux x64 installer containing the device SDKs")
+    name = matches[0]["name"]
+    prefix = "https://github.com/rohmer/PanelForge-Studio/releases/download/" + release["tag_name"] + "/"
     asset = matches[0]
     digest = asset.get("digest", "")
     if (not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest)
@@ -230,7 +239,7 @@ def download_sdk_inputs(base: Path, version: str) -> Path:
     destination.mkdir(parents=True, exist_ok=True)
     if (destination / "release-inputs.json").is_symlink():
         raise ValueError("SDK cache metadata must not be a symbolic link")
-    prefix = "https://github.com/rohmer/LVGL_UI_Creator/releases/download/" + version + "/"
+    prefix = "https://github.com/rohmer/PanelForge-Studio/releases/download/" + version + "/"
     try:
         manifest = _json_url(prefix + "release.json", 1024 * 1024)
     except urllib.error.HTTPError as error:

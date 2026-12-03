@@ -27,8 +27,9 @@
 namespace UpdateService {
 namespace {
 using json = nlohmann::json;
-constexpr const char* Repository = "https://github.com/rohmer/LVGL_UI_Creator";
-constexpr const char* Latest = "https://api.github.com/repos/rohmer/LVGL_UI_Creator/releases/latest";
+constexpr const char* Repository = "https://github.com/rohmer/PanelForge-Studio";
+constexpr const char* LegacyRepository = "https://github.com/rohmer/LVGL_UI_Creator";
+constexpr const char* Latest = "https://api.github.com/repos/rohmer/PanelForge-Studio/releases/latest";
 constexpr uint64_t MaximumDownload = uint64_t(2) * 1024 * 1024 * 1024;
 struct Version {
     // A missing revision is zero: 0.9.6 and 0.9.6.0 have equal precedence.
@@ -110,17 +111,26 @@ std::string Encode(const std::string& value) {
 }
 std::string DownloadUrl(const std::string& tag, const std::string& name) { return std::string(Repository) + "/releases/download/" + Encode(tag) + "/" + Encode(name); }
 std::string ReleaseUrl(const std::string& tag) { return std::string(Repository) + "/releases/tag/" + Encode(tag); }
+bool ReleaseAddress(const std::string& url,const std::string& tag) {
+    return url==ReleaseUrl(tag)||url==std::string(LegacyRepository)+"/releases/tag/"+Encode(tag);
+}
+bool DownloadAddress(const std::string& url,const std::string& tag,const std::string& name) {
+    return url==DownloadUrl(tag,name)||url==std::string(LegacyRepository)+"/releases/download/"+Encode(tag)+"/"+Encode(name);
+}
 std::vector<std::string> PackageNames(const std::string& version, Target target) {
-    const auto prefix = "LVGL-UI-Creator-" + version;
+    const auto prefix = "PanelForge-Studio-" + version;
+    const auto legacy = "LVGL-UI-Creator-" + version;
     if(target.platform == Platform::Windows) {
-        if(target.architecture == Architecture::X64) return {prefix + "-windows-x64-setup.exe"};
-        if(target.architecture == Architecture::X86) return {prefix + "-windows-x86-setup.exe"};
+        if(target.architecture == Architecture::X64) return {prefix + "-windows-x64-setup.exe",legacy + "-windows-x64-setup.exe"};
+        if(target.architecture == Architecture::X86) return {prefix + "-windows-x86-setup.exe",legacy + "-windows-x86-setup.exe"};
     } else if(target.platform == Platform::Linux && target.architecture != Architecture::X86) {
         const auto arch = target.architecture == Architecture::Arm64 ? "arm64" : "x86_64";
-        return {prefix + "-Linux-" + arch + ".deb", prefix + "-Linux-" + arch + ".tar.gz"};
+        return {prefix + "-Linux-" + arch + ".deb",legacy + "-Linux-" + arch + ".deb",
+                prefix + "-Linux-" + arch + ".tar.gz",legacy + "-Linux-" + arch + ".tar.gz"};
     } else if(target.platform == Platform::MacOS && target.architecture != Architecture::X86) {
         const auto name = prefix + "-macOS-" + (target.architecture == Architecture::Arm64 ? "arm64" : "x86_64");
-        return {name + ".pkg", name + ".zip"};
+        const auto oldName=legacy+"-macOS-"+(target.architecture == Architecture::Arm64 ? "arm64" : "x86_64");
+        return {name + ".pkg",oldName + ".pkg",name + ".zip",oldName + ".zip"};
     }
     return {};
 }
@@ -296,7 +306,7 @@ CheckResult ParseLatest(const std::string& response,const std::string& currentVe
         release.version=version.normalized;
         release.target=target;
         release.url=data.at("html_url").get<std::string>();
-        if(release.url!=ReleaseUrl(release.tag)) throw std::runtime_error("GitHub returned a release link for an unexpected repository.");
+        if(!ReleaseAddress(release.url,release.tag)) throw std::runtime_error("GitHub returned a release link for an unexpected repository.");
         release.name=data.value("name",release.version);
         release.notes=data.contains("body")&&!data.at("body").is_null() ? data.at("body").get<std::string>() : std::string{};
         if(!IsNewerVersion(release.version,currentVersion)) return {CheckStatus::UpToDate,std::move(release),"You are running the latest version."};
@@ -309,7 +319,7 @@ CheckResult ParseLatest(const std::string& response,const std::string& currentVe
                 if(item.value("state",std::string("uploaded"))!="uploaded") continue;
                 release.asset.name=name;
                 release.asset.url=item.at("browser_download_url").get<std::string>();
-                if(release.asset.url!=DownloadUrl(release.tag,name)) throw std::runtime_error("The release package has an unexpected download address.");
+                if(!DownloadAddress(release.asset.url,release.tag,name)) throw std::runtime_error("The release package has an unexpected download address.");
                 if(!item.at("size").is_number_unsigned() && (!item.at("size").is_number_integer() || item.at("size").get<int64_t>()<=0)) throw std::runtime_error("The release package has an invalid size.");
                 release.asset.size=item.at("size").get<uint64_t>();
                 if(!release.asset.size || release.asset.size>MaximumDownload) throw std::runtime_error("The release package exceeds the supported download size.");
@@ -325,7 +335,7 @@ CheckResult ParseLatest(const std::string& response,const std::string& currentVe
         for(const auto& item:assets) if(item.value("name",std::string{})=="SHA256SUMS") {
             if(!release.checksumUrl.empty()) throw std::runtime_error("GitHub returned duplicate checksum lists.");
             release.checksumUrl=item.at("browser_download_url").get<std::string>();
-            if(release.checksumUrl!=DownloadUrl(release.tag,"SHA256SUMS")) throw std::runtime_error("The release checksums have an unexpected download address.");
+            if(!DownloadAddress(release.checksumUrl,release.tag,"SHA256SUMS")) throw std::runtime_error("The release checksums have an unexpected download address.");
         }
         auto message="A newer version is available.";
         if(!release.hasAsset) message="A newer version is available, but it has no download for this platform and architecture.";
@@ -346,12 +356,12 @@ std::filesystem::path Download(const Release& release,const std::filesystem::pat
     const auto version=ParseVersion(release.tag);
     const auto names=PackageNames(version.normalized,release.target);
     if(!release.hasAsset || version.normalized!=release.version || !version.prerelease.empty() ||
-        std::find(names.begin(),names.end(),release.asset.name)==names.end() || release.asset.url!=DownloadUrl(release.tag,release.asset.name) ||
-        release.url!=ReleaseUrl(release.tag) || !release.asset.size || release.asset.size>MaximumDownload)
+        std::find(names.begin(),names.end(),release.asset.name)==names.end() || !DownloadAddress(release.asset.url,release.tag,release.asset.name) ||
+        !ReleaseAddress(release.url,release.tag) || !release.asset.size || release.asset.size>MaximumDownload)
         throw std::runtime_error("This release package does not match the selected platform and architecture.");
     auto expected=Lower(release.asset.sha256);
     if(expected.empty()) {
-        if(release.checksumUrl!=DownloadUrl(release.tag,"SHA256SUMS")) throw std::runtime_error("The release has no valid checksum list.");
+        if(!DownloadAddress(release.checksumUrl,release.tag,"SHA256SUMS")) throw std::runtime_error("The release has no valid checksum list.");
         const auto response=FigmaOnline::Get(Request(release.checksumUrl,4u*1024u*1024u),cancel);
         RequireStatus(response,true);
         expected=Checksum(response.body,release.asset.name);

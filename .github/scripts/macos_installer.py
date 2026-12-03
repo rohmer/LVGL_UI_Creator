@@ -17,7 +17,7 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
-REPOSITORY = "rohmer/LVGL_UI_Creator"
+REPOSITORY = "rohmer/PanelForge-Studio"
 API = "https://api.github.com/repos/" + REPOSITORY
 MAX_DOWNLOAD = 2 * 1024 * 1024 * 1024
 
@@ -35,7 +35,7 @@ def api_request(url):
         raise ValueError("Use the workflow token to read private transfer inputs")
     return urllib.request.Request(url, headers={"Authorization": "Bearer " + token,
         "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "LVGL-UI-Creator-macOS-installer"})
+        "User-Agent": "PanelForge-Studio-macOS-installer"})
 
 
 def api_json(url):
@@ -63,7 +63,7 @@ def download(url, destination, digest, size=None):
         if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
             raise ValueError("Unsafe transfer asset redirect") from error
         response = urllib.request.urlopen(urllib.request.Request(location,
-            headers={"User-Agent": "LVGL-UI-Creator-macOS-installer"}), timeout=180)
+            headers={"User-Agent": "PanelForge-Studio-macOS-installer"}), timeout=180)
     value, count = hashlib.sha256(), 0
     with response, destination.open("xb") as stream:
         while block := response.read(1024 * 1024):
@@ -79,7 +79,7 @@ def download(url, destination, digest, size=None):
 def input_names(version, architecture):
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:\.\d+)?", version) or architecture not in ("x86_64", "arm64"):
         raise ValueError("Use a numeric release and supported architecture")
-    return (f"LVGL-UI-Creator-{version}-macOS-{architecture}.zip", f"macOS-{architecture}.manifest.json")
+    return (f"PanelForge-Studio-{version}-macOS-{architecture}.zip", f"macOS-{architecture}.manifest.json")
 
 
 def validate_draft(release, source):
