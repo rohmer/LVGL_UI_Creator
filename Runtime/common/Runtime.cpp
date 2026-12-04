@@ -618,7 +618,8 @@ bool RefreshSettings(lvgl_runtime& runtime)
         }catch(const std::exception& error){variable.settings_blocked=true;runtime.error=error.what();ok=false;}
         catch(...){variable.settings_blocked=true;runtime.error="Persistent settings provider read failed";ok=false;}
     }
-    if(ok)runtime.error.clear();return ok;
+    if(ok)runtime.error.clear();
+    return ok;
 }
 bool FlushSettings(lvgl_runtime& runtime,bool all,Variable* completed,bool timer)
 {
@@ -670,7 +671,8 @@ bool FlushSettings(lvgl_runtime& runtime,bool all,Variable* completed,bool timer
         }catch(const std::exception& error){runtime.error=error.what();ok=false;}
         catch(...){runtime.error="Persistent settings provider commit failed";ok=false;}
     }
-    if(ok)runtime.error.clear();return ok;
+    if(ok)runtime.error.clear();
+    return ok;
 }
 void SettingsTimer(lv_timer_t* timer)
 {
