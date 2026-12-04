@@ -44,6 +44,8 @@
   project reload and undo/redo retain authored layout.
 - Extend regression coverage for persistent settings, Clock/font memory, generated
   LVGL code, minimal runtimes, docking, canvas menus, native dialogs and clipboard.
+- Make private generated-C helpers inline so small exports, including Clock-only
+  screens, compile cleanly with strict unused-function warnings enabled.
 
 # PanelForge Studio 1.0.1
 
