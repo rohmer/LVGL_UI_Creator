@@ -80,7 +80,7 @@ events in Python.
 Pointer events need **Accept pointer input on this widget**. The editor shows
 that control beside pointer bindings, which is useful for labels, images and
 containers that normally ignore clicks. It does not enable a deliberately
-disabled widget. Input, focus and ready events on an advanced Text box are
+disabled widget. Input, focus and ready events on an advanced Value spinner are
 routed through its editable Entry; the outer frame's pointer setting remains
 unchanged.
 

@@ -107,6 +107,7 @@ class UI:
         self._section_styles = []
         self._images = {}
         self._image_data = {}
+        self._clock_font = None
         self._timers = []
         self._keyboards = []
         self._textareas = []
@@ -242,6 +243,10 @@ class UI:
         for style in self._section_styles:
             style.reset()
         self._section_styles = []
+        # Font buffers outlive every label that references their glyph data.
+        if self._clock_font is not None:
+            lv.binfont_destroy(self._clock_font[1])
+            self._clock_font = None
         self._resources = []
         self._images.clear()
         self._image_data.clear()
@@ -270,6 +275,21 @@ class UI:
         if result is None:
             raise ValueError("Font is not enabled in the MicroPython firmware: " + name)
         return result
+
+    def _compact_clock_font(self, asset):
+        if asset != "clock_font.bin":
+            raise ValueError("Compact clock font was not included; enable it before exporting")
+        if self._clock_font is None:
+            loader = getattr(lv, "binfont_create_from_buffer", None)
+            if loader is None or not hasattr(lv, "binfont_destroy"):
+                raise RuntimeError("Compact clocks require LV_USE_FS_MEMFS and the LVGL binary-font loader")
+            with open(self.asset_root + "/" + asset, "rb") as source:
+                buffer = bytearray(source.read())
+            font = loader(buffer, len(buffer))
+            if font is None:
+                raise MemoryError("Could not load the compact clock font")
+            self._clock_font = (buffer, font)
+        return self._clock_font[1]
 
     def _image(self, value):
         if value is None or value == {}:
@@ -438,7 +458,7 @@ class UI:
         for unsupported in ("advancedKeyboard", "textBox", "layerView"):
             if unsupported in record:
                 raise ValueError("Widget is not supported by the upstream MicroPython binding: " + unsupported)
-        for kind in ("radioGroup", "checkboxButton", "labeledCheckbox", "datePicker", "menu"):
+        for kind in ("radioGroup", "checkboxButton", "labeledCheckbox", "datePicker", "menu", "clock"):
             if kind in record:
                 if self._advanced is None:
                     from uicreator_advanced import Controls
@@ -484,6 +504,21 @@ class UI:
         if self._advanced is None:
             raise ValueError("This UI has no advanced controls")
         self._advanced.set(obj, value)
+
+    def set_clock_format(self, obj, use_24_hour=False, show_date=False):
+        if self._advanced is None:
+            raise ValueError("This UI has no clocks")
+        self._advanced.clock_format(obj, use_24_hour, show_date)
+
+    def refresh_clock(self, obj):
+        if self._advanced is None:
+            raise ValueError("This UI has no clocks")
+        self._advanced.clock_refresh(obj)
+
+    def set_clock_compact_font(self, obj, enabled):
+        if self._advanced is None:
+            raise ValueError("This UI has no clocks")
+        self._advanced.clock_compact_font(obj, enabled)
 
     def open_date_picker(self, obj):
         if self._advanced is None:

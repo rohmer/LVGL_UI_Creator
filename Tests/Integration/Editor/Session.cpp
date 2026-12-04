@@ -1,4 +1,5 @@
 #define SDL_MAIN_HANDLED
+#include "NativeProjectDialogTest.h"
 #include "../../../UICreator/Utils/SdlSimulator.h"
 #include "../../../UICreator/Utils/EditorSession.h"
 #include "../../../UICreator/Utils/EditorWindow.h"
@@ -20,13 +21,6 @@ lv_obj_t* Find(lv_obj_t* object, const char* text)
         if (auto* found = Find(lv_obj_get_child(object, i), text)) return found;
     return nullptr;
 }
-lv_obj_t* Field(lv_obj_t* object)
-{
-    if (lv_obj_check_type(object, &lv_textarea_class)) return object;
-    for (uint32_t i = 0; i < lv_obj_get_child_count(object); ++i)
-        if (auto* found = Field(lv_obj_get_child(object, i))) return found;
-    return nullptr;
-}
 void Click(const char* text)
 {
     auto* trayTitle=Find(lv_screen_active(), "Tool Tray");Require(trayTitle,"Tool Tray missing");
@@ -46,6 +40,7 @@ int main(int argc, char** argv)
         std::filesystem::create_directories(root);
         // A stale snapshot emulates an interrupted previous editor process.
         SdlSimulator simulator;Require(simulator.Initialize(1440, 960), "SDL initialization failed");
+        NativeProjectDialogTest::Picker picker;
         UI editor(simulator.GetKeyboard());
         Click("Bar");
         const auto original = editor.ProjectDocument();
@@ -64,10 +59,8 @@ int main(int argc, char** argv)
         Require(Find(lv_layer_top(), "Save your changes?"), "New project did not protect unsaved work");
         editor.MenuAction("cancel-file");
         Require(editor.ProjectDocument() == original, "Cancel changed the project");
-        editor.MenuAction("new");editor.MenuAction("save-pending");
-        auto* field = Field(lv_layer_top());Require(field, "Save path field missing");
-        const auto saved = (root / "saved.json").u8string();lv_textarea_set_text(field, saved.c_str());
-        editor.MenuAction("confirm-file");
+        const auto saved = (root / "saved.json").u8string(); picker.Select(std::filesystem::u8path(saved));
+        editor.MenuAction("new");editor.MenuAction("save-pending"); picker.Check();
         Require(editor.ProjectDocument()["obj"].empty() && !editor.Dirty(), "Save and continue did not create a clean project");
         Require(std::filesystem::exists(root / "saved.json") && !std::filesystem::exists(root / "recovery.json"), "Saving did not clear the recovery snapshot");
         Require(!editor.RecentProjects().empty() && editor.RecentProjects().front() == saved, "Recent project list did not update");

@@ -231,17 +231,17 @@ void ToolTray::initializeWidgetButtons(lv_obj_t* parent, int category)
     int width = lv_obj_get_width_fit(parent) / 3 - 5;
     int height = 61;
 
-    std::string bNames[40] = {
+    std::string bNames[41] = {
         "Arc", "Bar", "Button", "Button matrix", "Calendar", "Canvas", "Check box",
         "Chart", "Container", "Drop down list", "Gauge", "Image", "Image button", "Keyboard", "Label", "LED",
         "Line", "Line meter", "Message box", "Page", "Preloader", "Roller", "Slider", "Spinbox", "Switch",
-        "Table", "Tabview", "Text area", "Tile view", "Window", "Text box", "Layer view", "Barcode", "QR code",
-        "", "Radio Group", "Checkbox", "Checkbox nested in Label", "Date Picker", "Menu"
+        "Table", "Tabview", "Text area", "Tile view", "Window", "Value spinner", "Layer view", "Barcode", "QR code",
+        "", "Radio Group", "Checkbox", "Checkbox nested in Label", "Date Picker", "Menu", "Clock"
     };
     int xCtr = 0;
     int yCtr = 0;
 
-    for (int i = 0; i < 40; i++)
+    for (int i = 0; i < 41; i++)
     {
         if (i == 34) continue; // Reserved for imported legacy Advanced Keyboard records.
         const bool isAdvanced = i == 3 || i == 4 || i == 5 || i == 7 || i == 10 ||
@@ -325,7 +325,7 @@ void ToolTray::create_obj_cb(lv_obj_t* obj, EditorEventCode ev)
         if(Serialization::AdvancedControls::Type(parent)) { parent=lv_obj_get_parent(parent); compositeSibling=true; }
 #endif
         int x = 0, y = 0;
-        if (tt->lastWidget != nullptr)
+        if (tt->lastWidget != nullptr && lv_obj_get_parent(tt->lastWidget) == parent)
         {
             x = lv_obj_get_x(tt->lastWidget) + 10;
             y = lv_obj_get_y(tt->lastWidget) + 10;
@@ -518,7 +518,10 @@ void ToolTray::BindWidget(lv_obj_t* object, bool ownsUserData)
     EditorDrag::Attach(object, object, [](lv_obj_t* widget) {
         auto* data = static_cast<ObjectUserData*>(lv_obj_get_user_data(widget));
         data->toolTray->propertyWindow->SetSelectedObject(widget);
-    }, true);
+    }, true, [](lv_obj_t* widget,lv_point_t point) {
+        auto* data=static_cast<ObjectUserData*>(lv_obj_get_user_data(widget));
+        if(data&&data->toolTray&&data->toolTray->onWidgetDropped)data->toolTray->onWidgetDropped(widget,point);
+    });
 #endif
     SetEditorEventCallback<updateProperties>(object);
 }

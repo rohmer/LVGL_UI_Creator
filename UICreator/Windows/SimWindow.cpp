@@ -198,7 +198,7 @@ void MeasureRuntimeKeyboard(RuntimeKeyboardMemory& profile,lv_obj_t* canvas,lv_g
     throw std::invalid_argument("Advanced Keyboard is unavailable in this LVGL build");
 #endif
 }
-struct MemoryHint {lv_obj_t *label=nullptr,*popup=nullptr;};
+struct MemoryHint {lv_obj_t *label=nullptr,*popup=nullptr;size_t widgets=0,fonts=0;};
 void HideMemoryHint(MemoryHint* hint)
 {
     if(!hint->popup)return;
@@ -223,7 +223,7 @@ void MemoryHintEvent(lv_event_t* event)
         lv_obj_set_style_text_color(hint->popup,lv_color_hex(EditorStyle::Text),0);
         lv_obj_set_clickable(hint->popup,false);lv_obj_set_scrollable(hint->popup,false);
         auto* text=lv_label_create(hint->popup);lv_obj_set_width(text,LV_PCT(100));lv_label_set_long_mode(text,LV_LABEL_LONG_MODE_WRAP);
-        lv_label_set_text(text,"LVGL widget instances plus unique used bitmap-font structures, glyphs, bitmap, Unicode and kerning tables. Includes the largest configured keyboard layout and fonts for every enabled language; shared fonts count once per screen. Excludes prediction tries/engine workspace, source TTFs, allocator overhead, text/style/image buffers, opaque external font data, temporary menus and rendering memory. Sizes use the current native LVGL build.");
+        lv_label_set_text_fmt(text,"LVGL widget instances plus unique used bitmap-font resources.\n\nWidget instances: %zu bytes (including the screen)\nShared font resources: %zu bytes\nTotal: %zu bytes\n\nFonts include glyphs, bitmaps, Unicode and kerning tables, counted once per screen. Built-in font tables normally live in flash or read-only memory. Includes the largest configured keyboard layout and fonts for every enabled language. Excludes prediction workspace, source TTFs, allocator overhead, widget-specific state/timers, text/style/image buffers, opaque external font data, temporary menus and rendering memory. Sizes use the current native LVGL build.",hint->widgets,hint->fonts,hint->widgets+hint->fonts);
         lv_obj_update_layout(hint->popup);lv_area_t anchor{};lv_obj_get_coords(hint->label,&anchor);
         const int width=lv_obj_get_width(hint->popup),height=lv_obj_get_height(hint->popup);
         const int x=std::clamp(anchor.x1,4,(std::max)(4,lv_display_get_horizontal_resolution(display)-width-4));
@@ -308,7 +308,15 @@ void SimWindow::RefreshMemoryUsage()
         runtimeKeyboardMemory->attempted=false;
         runtimeKeyboardMemory->fonts.clear();
     }
-    const auto bytes=widgets+fontMemory->End();
+    const auto fonts=fontMemory->End();
+    const auto bytes=widgets+fonts;
+    for(uint32_t i=0;i<lv_obj_get_event_count(memoryLabel);++i) {
+        auto* event=lv_obj_get_event_dsc(memoryLabel,i);
+        if(lv_event_dsc_get_cb(event)==MemoryHintEvent) {
+            auto* hint=static_cast<MemoryHint*>(lv_event_dsc_get_user_data(event));
+            hint->widgets=widgets;hint->fonts=fonts;break;
+        }
+    }
     if (bytes == memoryBytes && unavailable == memoryEstimateUnavailable) return;
     memoryBytes = bytes;
     memoryEstimateUnavailable=unavailable;

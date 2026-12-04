@@ -57,6 +57,12 @@
     <ClCompile Include="Windows\PropertyWindows\BtnmProperties.cpp" />
     <ClCompile Include="Windows\PropertyWindows\BtnProperties.cpp" />
     <ClCompile Include="Windows\PropertyWindows\PropertyControls.cpp" />
+    <ClCompile Include="Windows\PropertyWindows\PersistentSettingsProperties.cpp" />
+    <ClCompile Include="Utils\EditorDocking.cpp" />
+    <ClCompile Include="Windows\Clipboard.cpp" />
+    <ClInclude Include="Utils\EditorDocking.h" />
+    <ClInclude Include="Windows\PropertyWindows\PersistentSettingsProperties.h" />
+    <ClInclude Include="Utils\PersistentSettingsBinding.h" />
     <ClCompile Include="Windows\ToolBar.cpp" />
     <ClCompile Include="Windows\UI.cpp" />
     <ClCompile Include="Windows\CanvasResize.cpp" />
@@ -451,6 +457,7 @@
     <ClCompile Include="Utils\EditorTextInput.cpp" />
     <ClCompile Include="Utils\LanguageModelSmoke.cpp" />
     <ClCompile Include="Utils\NativeFileDialog.cpp" />
+    <ClCompile Include="Utils\WidgetClipboard.cpp" />
     <ClCompile Include="Utils\ObjectIcons.cpp" />
     <ClInclude Include="Utils\EditorFocus.h" />
     <ClInclude Include="Utils\EditorIcons.h" />
@@ -458,6 +465,7 @@
     <ClInclude Include="Utils\EditorTextInput.h" />
     <ClInclude Include="Utils\LanguageModelSmoke.h" />
     <ClInclude Include="Utils\NativeFileDialog.h" />
+    <ClInclude Include="Utils\WidgetClipboard.h" />
     <ClInclude Include="Utils\ObjectIcons.h" />
     <ClInclude Include="Utils\NativeFileDialogUI.h" />
   </ItemGroup>

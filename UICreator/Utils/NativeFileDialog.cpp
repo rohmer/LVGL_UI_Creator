@@ -5,8 +5,19 @@
 #include <cstring>
 #include <cstdlib>
 #include <cwchar>
+#include <limits>
 #include <stdexcept>
-#ifndef _WIN32
+#include <utility>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <shobjidl.h>
+#else
 #include <fcntl.h>
 #include <poll.h>
 #include <spawn.h>
@@ -20,6 +31,7 @@ namespace NativeFileDialog {
 Result ShowMac(const Options& options);
 #endif
 namespace {
+thread_local ShowOverride showOverride;
 std::string Utf8(const wchar_t* source) {
     std::string output;if(!source)return output;
     while(*source){uint32_t value=uint32_t(*source++);
@@ -33,6 +45,127 @@ std::string Utf8(const wchar_t* source) {
     }return output;
 }
 Result Failure(std::string error,Status status=Status::Failed){return {status,{},std::move(error)};}
+#ifdef _WIN32
+std::wstring Wide(const std::string& text) {
+    if(text.find('\0')!=std::string::npos)throw std::invalid_argument("File selection options contain an invalid NUL character.");
+    if(text.empty())return {};
+    if(text.size()>size_t((std::numeric_limits<int>::max)()))throw std::invalid_argument("File selection text is too long.");
+    const int count=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text.data(),static_cast<int>(text.size()),nullptr,0);
+    if(!count)throw std::invalid_argument("File selection options must contain valid UTF-8 text.");
+    std::wstring result(count,L'\0');
+    MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text.data(),static_cast<int>(text.size()),result.data(),count);
+    return result;
+}
+Result WindowsFailure(const char* action,HRESULT code) {
+    wchar_t* message=nullptr;
+    const auto count=FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER|FORMAT_MESSAGE_FROM_SYSTEM|FORMAT_MESSAGE_IGNORE_INSERTS,
+        nullptr,static_cast<DWORD>(code),0,reinterpret_cast<wchar_t*>(&message),0,nullptr);
+    std::string detail=count&&message?Utf8(message):"Windows error "+std::to_string(static_cast<unsigned long>(code));
+    if(message)LocalFree(message);
+    while(!detail.empty()&&(detail.back()=='\r'||detail.back()=='\n'||detail.back()==' '))detail.pop_back();
+    return Failure(std::string(action)+": "+detail);
+}
+template<class T> struct Com {
+    T* pointer=nullptr;
+    ~Com(){if(pointer)pointer->Release();}
+    T** Put(){return &pointer;}
+    T* operator->()const{return pointer;}
+};
+struct Apartment {
+    HRESULT status=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE);
+    ~Apartment(){if(SUCCEEDED(status))CoUninitialize();}
+};
+Result ShowWindows(const Options& options) {
+    try {
+        Apartment apartment;
+        if(FAILED(apartment.status))return WindowsFailure("Cannot initialize file selection on the UI thread",apartment.status);
+        Com<IFileDialog> dialog;
+        auto status=CoCreateInstance(options.mode==Mode::Save?__uuidof(FileSaveDialog):__uuidof(FileOpenDialog),nullptr,
+            CLSCTX_INPROC_SERVER,IID_PPV_ARGS(dialog.Put()));
+        if(FAILED(status))return WindowsFailure("Cannot create file selection",status);
+        DWORD flags=0;status=dialog->GetOptions(&flags);
+        if(FAILED(status))return WindowsFailure("Cannot configure file selection",status);
+        flags|=FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST|FOS_NOCHANGEDIR;
+        if(options.mode==Mode::Folder)flags|=FOS_PICKFOLDERS;
+        else if(options.mode==Mode::Save)flags|=FOS_OVERWRITEPROMPT|FOS_NOREADONLYRETURN;
+        else {flags|=FOS_FILEMUSTEXIST;if(options.multiple)flags|=FOS_ALLOWMULTISELECT;}
+        status=dialog->SetOptions(flags);
+        if(FAILED(status))return WindowsFailure("Cannot configure file selection",status);
+        const auto title=Wide(options.title);
+        if(!title.empty()&&FAILED(status=dialog->SetTitle(title.c_str())))return WindowsFailure("Cannot set the file selection title",status);
+        std::vector<std::wstring> names,patterns;
+        std::vector<COMDLG_FILTERSPEC> filters;
+        if(options.mode!=Mode::Folder&&!options.filters.empty()) {
+            names.reserve(options.filters.size());patterns.reserve(options.filters.size());filters.reserve(options.filters.size());
+            for(const auto& filter:options.filters) {
+                names.push_back(Wide(filter.name));std::string pattern;
+                for(const auto& item:filter.patterns){if(!pattern.empty())pattern+=';';pattern+=item;}
+                patterns.push_back(Wide(pattern.empty()?"*":pattern));
+            }
+            for(size_t i=0;i<names.size();++i)filters.push_back({names[i].c_str(),patterns[i].c_str()});
+            status=dialog->SetFileTypes(static_cast<UINT>(filters.size()),filters.data());
+            if(FAILED(status))return WindowsFailure("Cannot configure file selection types",status);
+            status=dialog->SetFileTypeIndex(static_cast<UINT>((std::min)(options.initialFilter,filters.size()-1)+1));
+            if(FAILED(status))return WindowsFailure("Cannot choose the file selection type",status);
+        }
+        if(options.mode==Mode::Save&&!options.defaultExtension.empty()) {
+            const auto extension=Wide(options.defaultExtension);
+            status=dialog->SetDefaultExtension(extension.c_str());
+            if(FAILED(status))return WindowsFailure("Cannot set the default file extension",status);
+        }
+        if(!options.initial.empty()) {
+            std::error_code error;
+            const auto initial=std::filesystem::absolute(options.initial,error);
+            if(!error) {
+                const bool directory=std::filesystem::is_directory(initial,error);
+                const auto folder=directory?initial:initial.parent_path();
+                if(!folder.empty()&&std::filesystem::is_directory(folder,error)) {
+                    Com<IShellItem> item;
+                    status=SHCreateItemFromParsingName(folder.c_str(),nullptr,IID_PPV_ARGS(item.Put()));
+                    if(SUCCEEDED(status))status=dialog->SetFolder(item.pointer);
+                    if(FAILED(status))return WindowsFailure("Cannot set the initial file selection folder",status);
+                }
+                if(!directory&&options.mode!=Mode::Folder&&!initial.filename().empty()) {
+                    status=dialog->SetFileName(initial.filename().c_str());
+                    if(FAILED(status))return WindowsFailure("Cannot set the initial file name",status);
+                }
+            }
+        }
+        auto* owner=options.owner?static_cast<HWND>(options.owner):GetActiveWindow();
+        if(owner&&!IsWindow(owner))return Failure("File selection received an invalid owner window.");
+        status=dialog->Show(owner);
+        if(status==HRESULT_FROM_WIN32(ERROR_CANCELLED))return {Status::Cancelled,{},{}};
+        if(FAILED(status))return WindowsFailure("File selection failed",status);
+        Result result{Status::Selected,{},{}};
+        if(!filters.empty()) {
+            UINT selected=0;
+            if(SUCCEEDED(dialog->GetFileTypeIndex(&selected))&&selected&&selected<=filters.size())result.selectedFilter=selected-1;
+        }
+        auto append=[&result](IShellItem* item)->HRESULT {
+            PWSTR text=nullptr;const auto code=item->GetDisplayName(SIGDN_FILESYSPATH,&text);
+            if(FAILED(code))return code;
+            if(!text||!*text){CoTaskMemFree(text);return E_FAIL;}
+            try {result.paths.emplace_back(text);}catch(...){CoTaskMemFree(text);throw;}
+            CoTaskMemFree(text);return S_OK;
+        };
+        if(options.mode==Mode::Open&&options.multiple) {
+            Com<IFileOpenDialog> open;status=dialog->QueryInterface(IID_PPV_ARGS(open.Put()));
+            if(FAILED(status))return WindowsFailure("Cannot read selected files",status);
+            Com<IShellItemArray> items;status=open->GetResults(items.Put());
+            if(FAILED(status))return WindowsFailure("Cannot read selected files",status);
+            DWORD count=0;status=items->GetCount(&count);
+            if(FAILED(status))return WindowsFailure("Cannot count selected files",status);
+            for(DWORD i=0;i<count;++i){Com<IShellItem> item;status=items->GetItemAt(i,item.Put());if(SUCCEEDED(status))status=append(item.pointer);if(FAILED(status))return WindowsFailure("Cannot read a selected file path",status);}
+        } else {
+            Com<IShellItem> item;status=dialog->GetResult(item.Put());
+            if(SUCCEEDED(status))status=append(item.pointer);
+            if(FAILED(status))return WindowsFailure("Cannot read the selected path",status);
+        }
+        if(result.paths.empty())return Failure("File selection returned no path.");
+        return result;
+    } catch(const std::exception& error) {return Failure(error.what());}
+}
+#endif
 #if !defined(_WIN32) && !defined(__APPLE__)
 struct Pipe {int read=-1,write=-1;~Pipe(){if(read>=0)close(read);if(write>=0)close(write);}bool Open(){int descriptors[2];if(pipe(descriptors)!=0)return false;read=descriptors[0];write=descriptors[1];fcntl(read,F_SETFD,FD_CLOEXEC);fcntl(write,F_SETFD,FD_CLOEXEC);return true;}void CloseWrite(){close(write);write=-1;}};
 struct Execution {int exit=-1,spawnError=0;bool truncated=false;std::string output,error;};
@@ -86,9 +219,22 @@ Options FromWindows(bool save,bool folder,const wchar_t* title,const wchar_t* fi
         options.filters.push_back(std::move(next));
     }return options;
 }
+ShowOverride SetShowOverrideForTesting(ShowOverride replacement) {
+    auto previous=std::move(showOverride);showOverride=std::move(replacement);return previous;
+}
 Result Show(const Options& options) {
+    const auto override=showOverride;
+    if(override)return override(options);
+    auto invalid=[](const std::string& text){return text.find('\0')!=std::string::npos;};
+    if(invalid(options.title)||invalid(options.defaultExtension)||
+        options.initial.native().find(std::filesystem::path::value_type{})!=std::filesystem::path::string_type::npos)
+        return Failure("File selection options contain an invalid NUL character.");
+    for(const auto& filter:options.filters) {
+        if(invalid(filter.name))return Failure("File selection options contain an invalid NUL character.");
+        for(const auto& pattern:filter.patterns)if(invalid(pattern))return Failure("File selection options contain an invalid NUL character.");
+    }
 #ifdef _WIN32
-    (void)options;return Failure("Use the existing native Windows file dialog.",Status::Unavailable);
+    return ShowWindows(options);
 #elif defined(__APPLE__)
     return ShowMac(options);
 #else

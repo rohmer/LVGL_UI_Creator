@@ -178,6 +178,7 @@ class AdvancedProperties
                     static const char* formats[] = {"yyyy-mm-dd", "dd/mm/yyyy", "mm/dd/yyyy"};
                     value = formats[lv_dropdown_get_selected(field)];
                 }
+                else if (binding->path == "/clock/showDate") value = lv_dropdown_get_selected(field) == 1;
                 else if (!binding->choices.empty()) value = binding->choices.at(lv_dropdown_get_selected(field));
                 else if (lv_obj_get_class(field) == &lv_checkbox_class) value = lv_obj_has_state(field, LV_STATE_CHECKED);
                 else
@@ -312,6 +313,7 @@ class AdvancedProperties
         else if (path == "/textBox/inputMode") options = TextInputModeControl::Options;
         else if (path == "/scale/needleType") options = "None\nLine\nImage";
         else if (path == "/datePicker/format") options = "YYYY-MM-DD\nDD/MM/YYYY\nMM/DD/YYYY";
+        else if (path == "/clock/showDate") options = "Time only\nTime and date";
         else if (path == "/datePicker/firstDay")
         { options = "Sunday\nMonday\nTuesday\nWednesday\nThursday\nFriday\nSaturday"; choices = {0, 1, 2, 3, 4, 5, 6}; }
         else if (path == "/radioGroup/selected")
@@ -393,7 +395,7 @@ class AdvancedProperties
         else if (path == "/keyboard/mode") { options = "Lowercase\nUppercase\nSpecial\nNumbers\nUser 1\nUser 2\nUser 3\nUser 4"; choices = {0, 1, 2, 3, 4, 5, 6, 7}; }
         else if (path == "/barcode/encoding") { options = "Code 128 GS1\nCode 128 raw"; choices = {0, 1}; }
         else if (path == "/barcode/direction") { options = "Horizontal\nVertical"; choices = {LV_DIR_HOR, LV_DIR_VER}; }
-        if (value.is_boolean())
+        if (value.is_boolean() && options.empty())
         {
             control = lv_checkbox_create(parent);
             lv_checkbox_set_text(control, title.c_str());
@@ -419,6 +421,7 @@ class AdvancedProperties
                     const auto format = value.get<std::string>();
                     lv_dropdown_set_selected(control, format == "dd/mm/yyyy" ? 1 : format == "mm/dd/yyyy" ? 2 : 0);
                 }
+                else if (path == "/clock/showDate") lv_dropdown_set_selected(control, value.get<bool>() ? 1 : 0);
                 else
                 {
                     const auto selected = std::find(choices.begin(), choices.end(), value.get<int>());
@@ -548,6 +551,18 @@ class AdvancedProperties
                 const auto record = Serialization::ObjectSerializer::SerializeObject(owner);
                 const auto pointer = json::json_pointer(path);
                 auto values = record.contains(pointer) && record.at(pointer).is_object() ? record.at(pointer) : json::object();
+                if(stylesOnly)for(const auto* kind:{"textBox","layerView"}) {
+                    const std::string prefix=std::string("/")+kind+"/styles/";
+                    if(path.compare(0,prefix.size(),prefix)!=0)continue;
+                    const auto part=path.substr(prefix.size());
+                    const auto partPointer=json::json_pointer(std::string("/")+kind+"/partBases/"+part);
+                    if(!record.contains(partPointer))continue;
+                    const auto& saved=record.at(partPointer);
+                    if(!Serialization::HasNativeStyleSnapshot(saved))continue;
+                    values=json::object();
+                    for(const auto& style:saved.at("nativeStyles"))
+                        if(style.value("selector",0u)==0)values=style.value("values",json::object());
+                }
                 return stylesOnly ? json{{"nativeStyles", json::array({{{"selector", 0}, {"values", values}}})}} : values;
             },
             [window, owner, path, stylesOnly](const json& base) {
@@ -558,7 +573,23 @@ class AdvancedProperties
                     auto values = json::object();
                     for (const auto& style : base.value("nativeStyles", json::array()))
                         if (style.value("selector", 0u) == 0) values = style.value("values", json::object());
-                    record[json::json_pointer(path)] = std::move(values);
+                    record[json::json_pointer(path)] = values;
+                    // Composite widgets expose legacy main-style controls as
+                    // well as complete part bases. Keep their explicit main
+                    // selector in sync; other state/part selectors stay intact.
+                    for(const auto* kind:{"textBox","layerView"}) {
+                        const std::string prefix=std::string("/")+kind+"/styles/";
+                        if(path.compare(0,prefix.size(),prefix)!=0)continue;
+                        const auto part=path.substr(prefix.size());
+                        if(part.empty() || part.find('/')!=std::string::npos)continue;
+                        auto& section=record.at(kind);
+                        if(!section.contains("partBases") || !section["partBases"].contains(part))continue;
+                        auto& snapshot=section["partBases"][part]["nativeStyles"];
+                        if(!snapshot.is_array())snapshot=json::array();
+                        bool found=false;
+                        for(auto& style:snapshot)if(style.value("selector",0u)==0) {style["values"]=values;found=true;break;}
+                        if(!found)snapshot.push_back({{"selector",0},{"values",values}});
+                    }
                 }
                 else record[json::json_pointer(path)] = base;
                 Apply(window, owner, record);
@@ -637,6 +668,12 @@ class AdvancedProperties
             return;
         }
         if (key == "data" && path != "/barcode/data" && path != "/qrcode/data") return;
+        for(const auto* kind:{"textBox","layerView"}) {
+            const std::string prefix=std::string("/")+kind+"/styles/";
+            if(path.compare(0,prefix.size(),prefix)==0 && path.find('/',prefix.size())==std::string::npos && value.is_object()) {
+                BaseGroup(window,parent,path,Name(key),true);return;
+            }
+        }
         if (path.rfind("/scale/sections/", 0) == 0 && (key == "Main" || key == "Indicator" || key == "Items"))
         {
             BaseGroup(window, parent, path, Name(key), true);
@@ -944,6 +981,7 @@ public:
         auto* content = Column(panel->GetWindow());
         panel->AddObjectToWindow(content);
         if(record.contains("advancedKeyboard"))KeyboardControls(window,content,record.at("advancedKeyboard"));
+        if(record.contains("clock"))EditorStyle::Help(content,"Updates every 30 seconds using the device's local clock. Uses the current font by default. Enable the compact clock font to use a small built-in font containing only clock characters. Dates use YYYY-MM-DD.");
         if (record.contains("datePicker"))
         {
             auto* hint = lv_label_create(content);
@@ -964,6 +1002,9 @@ public:
                 if(section.key()=="advancedKeyboard" && (field.key()=="language" || field.key()=="rightToLeft" || field.key()=="trieId" || field.key()=="trieSizeKiB" || field.key()=="targetOid" || field.key()=="hideOnDefocus" || field.key()=="multiLanguage" || field.key()=="languages"))continue;
                 const auto path = "/" + section.key() + "/" + field.key();
                 if (section.key() == "datePicker" && field.key() == "format") Field(window, content, path, "Date format", field.value());
+                else if (section.key() == "clock" && field.key() == "use24Hour") Field(window, content, path, "24-hour time", field.value());
+                else if (section.key() == "clock" && field.key() == "showDate") Field(window, content, path, "Display", field.value());
+                else if (section.key() == "clock" && field.key() == "useCompactFont") Field(window, content, path, "Use compact clock font", field.value());
                 else if (section.key() == "radioGroup" && field.key() == "selected") Field(window, content, path, "Selected option", field.value());
                 else if (section.key() == "menu" && field.key() == "selected") Field(window, content, path, "Selected item", field.value());
                 else Build(window, content, path, field.key(), field.value(), record);

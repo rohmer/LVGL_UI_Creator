@@ -363,10 +363,21 @@ namespace Serialization
             state.record = record;
             if (record.contains("partBases") && Changed(old, record, "partBases"))
                 for (const auto& part : record["partBases"].items())
-                    if (auto* object = Part(root, part.key())) LVObject::FromJSON(part.value(), object);
+                    if (auto* object = Part(root, part.key())) {
+                        LVObject::FromJSON(part.value(), object);
+                        // Part coordinates describe the resolved layout. The
+                        // explicit snapshot owns local overrides, so restoring
+                        // a part must not freeze its computed x/y/width as style.
+                        if(HasNativeStyleSnapshot(part.value()))
+                            NativeStyles::RemoveMissingLocalProperties(object,part.value().at("nativeStyles"));
+                    }
             if (record.contains("styles"))
                 for (const auto& part : record["styles"].items())
                     if (auto* object = Part(root, part.key()))
+                        // Legacy resolved styles include inherited theme values.
+                        // Modern part bases already restore explicit selectors.
+                        if(!incoming.contains("partBases") || !incoming["partBases"].contains(part.key()) ||
+                            !HasNativeStyleSnapshot(incoming["partBases"][part.key()]))
                         if (!old.contains("styles") || !old["styles"].contains(part.key()) || old["styles"][part.key()] != part.value())
                             Style::Apply(object, part.value(), LV_PART_MAIN);
             lv_label_set_text(state.parts.at("Title"), record.at("title").get<std::string>().c_str());

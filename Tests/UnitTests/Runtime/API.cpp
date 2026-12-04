@@ -10,6 +10,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <map>
 using namespace Serialization;
 namespace
 {
@@ -19,6 +20,7 @@ json Empty()
     return {
         {"runtimeTarget", lvgl_runtime_backend()}, {"obj", json::array()}, {"canvas", {{"width", 320}, {"height", 240}}}, {"variables", json::array()}};
 }
+
 Handle Load(const json &document, bool optimized = true, const lvgl_runtime_options_t *options = nullptr)
 {
     auto bytes = Protobuf::Encode(EntityKind::Project, "project", document, optimized);
@@ -47,6 +49,244 @@ json Var(std::string name, int type, json value, int history = 2)
     return {{"var", {{"name", name}, {"dataType", type}, {"default", value}, {"history", history}}}};
 }
 } // namespace
+
+namespace {
+struct SettingsFake {
+    struct Stored {lvgl_settings_value_t value{};std::string text;};
+    std::map<std::string,Stored> values;
+    unsigned reads=0,writes=0,commits=0;
+    bool read_error=false,write_error=false,commit_error=false,reenter=false,destroy_on_read=false;
+    lvgl_runtime_t* runtime=nullptr;
+    static lvgl_settings_result_t Read(void* context,const char* store,const char* key,lvgl_settings_type_t,lvgl_settings_value_t* output) {
+        auto& fake=*static_cast<SettingsFake*>(context);++fake.reads;
+        if(fake.destroy_on_read){lvgl_runtime_destroy(fake.runtime);return LVGL_SETTINGS_MISSING;}
+        if(fake.reenter) {
+            CHECK_FALSE(lvgl_runtime_refresh_settings(fake.runtime));
+            CHECK_FALSE(lvgl_runtime_ensure_screen(fake.runtime,0));
+            CHECK_FALSE(lvgl_runtime_show_screen(fake.runtime,0));
+        }
+        if(fake.read_error)return LVGL_SETTINGS_ERROR;
+        const auto found=fake.values.find(std::string(store)+"/"+key);
+        if(found==fake.values.end())return LVGL_SETTINGS_MISSING;
+        *output=found->second.value;
+        if(output->type==LVGL_SETTINGS_STRING||output->type==LVGL_SETTINGS_DATE||output->type==LVGL_SETTINGS_TIME)
+            output->string_value=found->second.text.c_str();
+        return LVGL_SETTINGS_OK;
+    }
+    static lvgl_settings_result_t Write(void* context,const char* store,const char* key,const lvgl_settings_value_t* value) {
+        auto& fake=*static_cast<SettingsFake*>(context);++fake.writes;
+        if(fake.write_error)return LVGL_SETTINGS_ERROR;
+        auto& stored=fake.values[std::string(store)+"/"+key];stored.value=*value;
+        if(value->type==LVGL_SETTINGS_STRING||value->type==LVGL_SETTINGS_DATE||value->type==LVGL_SETTINGS_TIME)
+            stored.text=value->string_value;
+        return LVGL_SETTINGS_OK;
+    }
+    static lvgl_settings_result_t Commit(void* context,const char*) {
+        auto& fake=*static_cast<SettingsFake*>(context);++fake.commits;
+        return fake.commit_error?LVGL_SETTINGS_ERROR:LVGL_SETTINGS_OK;
+    }
+    static const lvgl_settings_provider_t* Provider() {
+        static const lvgl_settings_provider_t callbacks{Read,Write,Commit};return &callbacks;
+    }
+};
+json SettingVar(const char* name,int type,json value,const char* settingType,const char* save="manual") {
+    auto result=Var(name,type,std::move(value));
+    result["var"]["persistentSetting"]={{"provider","esp-os"},{"store","default"},{"key",name},{"type",settingType},{"save",save},{"debounceMs",500}};
+    return result;
+}
+json SettingsDocument(json variables) {
+    auto document=Empty();int id=0;
+    for(auto& variable:variables) {
+        const bool text=variable.at("var").at("dataType")==0;
+        document["obj"].push_back({{"oid",id},{"par",-1},{"base",json::object()},
+            {text?"textarea":"slider",text?json{{"text",""}}:json{{"min",0},{"max",1000},{"value",0}}}});
+        variable["var"]["bindings"]=json::array({{{"oid",id++},{"property",text?"text":"value"},{"direction","two-way"}}});
+    }
+    document["variables"]=std::move(variables);return document;
+}
+void SetSetting(lvgl_runtime_t* runtime,const char* name,int64_t number) {
+    lvgl_runtime_value_t value{};value.type=LVGL_RUNTIME_INTEGER;value.integer_value=number;
+    REQUIRE(lvgl_runtime_set_variable(runtime,name,&value));
+}
+void SetSettingText(lvgl_runtime_t* runtime,const char* name,const char* text) {
+    lvgl_runtime_value_t value{};value.type=LVGL_RUNTIME_STRING;value.string_value=text;
+    REQUIRE(lvgl_runtime_set_variable(runtime,name,&value));
+}
+}
+
+TEST_CASE("Runtime persistent settings load without echo and retain failed writes", "[runtime][settings]") {
+    auto document=SettingsDocument(json::array({SettingVar("volume",1,10,"int64"),SettingVar("missing",1,20,"int64")}));
+    auto runtime=Load(document);SettingsFake fake;fake.runtime=runtime.get();
+    auto& stored=fake.values["default/volume"];stored.value.type=LVGL_SETTINGS_INT64;stored.value.integer_value=40;
+    REQUIRE(lvgl_runtime_set_settings_provider(runtime.get(),SettingsFake::Provider(),&fake));
+    lvgl_runtime_value_t value{};REQUIRE(lvgl_runtime_get_variable(runtime.get(),"volume",&value));CHECK(value.integer_value==40);
+    CHECK(fake.writes==0);CHECK(fake.commits==0);CHECK(lvgl_runtime_settings_pending_count(runtime.get())==0);
+    SetSetting(runtime.get(),"volume",40);CHECK(lvgl_runtime_settings_pending_count(runtime.get())==0);
+    SetSetting(runtime.get(),"volume",41);SetSetting(runtime.get(),"missing",21);
+    CHECK(lvgl_runtime_settings_pending_count(runtime.get())==2);
+    const auto reads=fake.reads;fake.read_error=true;
+    REQUIRE(lvgl_runtime_refresh_settings(runtime.get()));CHECK(fake.reads==reads);
+    fake.read_error=false;
+    CHECK_FALSE(lvgl_runtime_set_settings_provider(runtime.get(),nullptr,nullptr));
+    fake.write_error=true;CHECK_FALSE(lvgl_runtime_commit_settings(runtime.get()));
+    CHECK(lvgl_runtime_settings_pending_count(runtime.get())==2);CHECK(fake.commits==0);
+    fake.write_error=false;fake.commit_error=true;CHECK_FALSE(lvgl_runtime_commit_settings(runtime.get()));
+    const auto writes=fake.writes;CHECK(lvgl_runtime_settings_pending_count(runtime.get())==2);
+    fake.commit_error=false;REQUIRE(lvgl_runtime_commit_settings(runtime.get()));
+    CHECK(fake.writes==writes);CHECK(fake.commits==2);CHECK(lvgl_runtime_settings_pending_count(runtime.get())==0);
+    CHECK(lvgl_runtime_set_settings_provider(runtime.get(),nullptr,nullptr));
+}
+
+TEST_CASE("Runtime failed settings reads block writes until refresh", "[runtime][settings]") {
+    auto document=SettingsDocument(json::array({SettingVar("volume",1,10,"int64")}));
+    auto runtime=Load(document);SettingsFake fake;fake.runtime=runtime.get();fake.read_error=true;
+    CHECK_FALSE(lvgl_runtime_set_settings_provider(runtime.get(),SettingsFake::Provider(),&fake));
+    SetSetting(runtime.get(),"volume",33);CHECK_FALSE(lvgl_runtime_commit_settings(runtime.get()));
+    CHECK(fake.writes==0);CHECK(fake.commits==0);CHECK(lvgl_runtime_settings_pending_count(runtime.get())==1);
+    fake.read_error=false;fake.reenter=true;REQUIRE(lvgl_runtime_refresh_settings(runtime.get()));
+    REQUIRE(lvgl_runtime_commit_settings(runtime.get()));
+    CHECK(fake.values.at("default/volume").value.integer_value==33);
+}
+TEST_CASE("Runtime validates storage before saving edits made before provider attachment", "[runtime][settings]") {
+    auto document=SettingsDocument(json::array({SettingVar("volume",1,10,"int64")}));
+    auto runtime=Load(document);SettingsFake fake;SetSetting(runtime.get(),"volume",33);
+    fake.read_error=true;CHECK_FALSE(lvgl_runtime_set_settings_provider(runtime.get(),SettingsFake::Provider(),&fake));
+    CHECK_FALSE(lvgl_runtime_commit_settings(runtime.get()));CHECK(fake.writes==0);
+    fake.read_error=false;fake.values["default/volume"].value.type=LVGL_SETTINGS_BOOL;
+    CHECK_FALSE(lvgl_runtime_set_settings_provider(runtime.get(),SettingsFake::Provider(),&fake));
+    CHECK_FALSE(lvgl_runtime_commit_settings(runtime.get()));CHECK(fake.writes==0);
+    fake.values["default/volume"].value.type=LVGL_SETTINGS_INT64;fake.values["default/volume"].value.integer_value=75;
+    REQUIRE(lvgl_runtime_refresh_settings(runtime.get()));lvgl_runtime_value_t value{};
+    REQUIRE(lvgl_runtime_get_variable(runtime.get(),"volume",&value));CHECK(value.integer_value==33);
+    REQUIRE(lvgl_runtime_commit_settings(runtime.get()));CHECK(fake.values["default/volume"].value.integer_value==33);
+}
+TEST_CASE("Runtime load-only settings never save programmatic variable changes", "[runtime][settings]") {
+    for(bool hasBinding:{true,false}) {
+        auto document=SettingsDocument(json::array({SettingVar("volume",1,10,"int64")}));
+        if(hasBinding)document["variables"][0]["var"]["bindings"][0]["direction"]="to-widget";
+        else document["variables"][0]["var"]["bindings"]=json::array();
+        auto runtime=Load(document);SettingsFake fake;
+        fake.values["default/volume"].value.type=LVGL_SETTINGS_INT64;fake.values["default/volume"].value.integer_value=75;
+        REQUIRE(lvgl_runtime_set_settings_provider(runtime.get(),SettingsFake::Provider(),&fake));
+        SetSetting(runtime.get(),"volume",33);CHECK(lvgl_runtime_settings_pending_count(runtime.get())==0);
+        REQUIRE(lvgl_runtime_commit_settings(runtime.get()));CHECK(fake.writes==0);CHECK(fake.commits==0);
+        CHECK(fake.values["default/volume"].value.integer_value==75);
+    }
+}
+TEST_CASE("Runtime missing settings restore authored defaults without overwriting pending edits", "[runtime][settings]") {
+    auto document=SettingsDocument(json::array({SettingVar("name",0,"Authored name","string"),SettingVar("volume",1,10,"int64")}));
+    auto runtime=Load(document);SettingsFake fake;
+    fake.values["default/name"].value.type=LVGL_SETTINGS_STRING;fake.values["default/name"].text="Stored name";
+    fake.values["default/volume"].value.type=LVGL_SETTINGS_INT64;fake.values["default/volume"].value.integer_value=75;
+    REQUIRE(lvgl_runtime_set_settings_provider(runtime.get(),SettingsFake::Provider(),&fake));fake.values.clear();
+    REQUIRE(lvgl_runtime_refresh_settings(runtime.get()));lvgl_runtime_value_t value{};
+    REQUIRE(lvgl_runtime_get_variable(runtime.get(),"name",&value));CHECK(std::string(value.string_value)=="Authored name");
+    REQUIRE(lvgl_runtime_get_variable(runtime.get(),"volume",&value));CHECK(value.integer_value==10);
+    CHECK(lvgl_runtime_settings_pending_count(runtime.get())==0);CHECK(fake.writes==0);CHECK(fake.commits==0);
+    fake.read_error=true;CHECK_FALSE(lvgl_runtime_refresh_settings(runtime.get()));SetSetting(runtime.get(),"volume",33);
+    fake.read_error=false;REQUIRE(lvgl_runtime_refresh_settings(runtime.get()));
+    REQUIRE(lvgl_runtime_get_variable(runtime.get(),"volume",&value));CHECK(value.integer_value==33);
+    REQUIRE(lvgl_runtime_commit_settings(runtime.get()));CHECK(fake.values["default/volume"].value.integer_value==33);
+}
+TEST_CASE("Runtime calendar settings validate provider reads and final saves", "[runtime][settings]") {
+    auto document=SettingsDocument(json::array({SettingVar("date",0,"2000-01-01","date"),SettingVar("time",0,"12:00:00","time")}));
+    auto runtime=Load(document);SettingsFake fake;
+    REQUIRE(lvgl_runtime_set_settings_provider(runtime.get(),SettingsFake::Provider(),&fake));lvgl_runtime_value_t value{};
+    auto& date=fake.values["default/date"];date.value.type=LVGL_SETTINGS_DATE;
+    for(const char* invalid:{"2024-2-29","2023-02-29","1900-02-29","0000-01-01","2024-04-31","2024-13-01","202a-02-29",""}) {
+        date.text=invalid;CHECK_FALSE(lvgl_runtime_refresh_settings(runtime.get()));
+        REQUIRE(lvgl_runtime_get_variable(runtime.get(),"date",&value));CHECK(std::string(value.string_value)=="2000-01-01");
+    }
+    SetSettingText(runtime.get(),"date","2024-");CHECK_FALSE(lvgl_runtime_commit_settings(runtime.get()));CHECK(fake.writes==0);
+    date.text="2000-02-29";REQUIRE(lvgl_runtime_refresh_settings(runtime.get()));
+    CHECK_FALSE(lvgl_runtime_commit_settings(runtime.get()));CHECK(fake.writes==0);
+    REQUIRE(lvgl_runtime_get_variable(runtime.get(),"date",&value));CHECK(std::string(value.string_value)=="2024-");
+    SetSettingText(runtime.get(),"date","2024-02-29");REQUIRE(lvgl_runtime_commit_settings(runtime.get()));CHECK(fake.writes==1);
+    auto& time=fake.values["default/time"];time.value.type=LVGL_SETTINGS_TIME;
+    for(const char* invalid:{"24:00:00","23:60:00","23:59:60","12:00","x1:59:59",""}) {
+        time.text=invalid;CHECK_FALSE(lvgl_runtime_refresh_settings(runtime.get()));
+        REQUIRE(lvgl_runtime_get_variable(runtime.get(),"time",&value));CHECK(std::string(value.string_value)=="12:00:00");
+    }
+    time.text="23:59:59";REQUIRE(lvgl_runtime_refresh_settings(runtime.get()));
+    SetSettingText(runtime.get(),"time","23:");CHECK_FALSE(lvgl_runtime_commit_settings(runtime.get()));CHECK(fake.writes==1);
+    SetSettingText(runtime.get(),"time","01:02:03");REQUIRE(lvgl_runtime_commit_settings(runtime.get()));CHECK(fake.writes==2);
+}
+TEST_CASE("Runtime destruction from a settings callback is safely deferred", "[runtime][settings][lifetime]") {
+    auto* previous=lv_screen_active();auto document=SettingsDocument(json::array({SettingVar("volume",1,10,"int64")}));
+    auto owner=Load(document);SettingsFake fake;fake.runtime=owner.release();fake.destroy_on_read=true;
+    CHECK_FALSE(lvgl_runtime_set_settings_provider(fake.runtime,SettingsFake::Provider(),&fake));
+    for(int iteration=0;iteration<3;++iteration){lv_tick_inc(25);lv_timer_handler();}
+    CHECK(lv_screen_active()==previous);
+}
+
+TEST_CASE("Runtime settings slider peers persist once after editing", "[runtime][settings]") {
+    auto document=Empty();document["obj"]=json::array({
+        {{"oid",0},{"par",-1},{"base",json::object()},{"slider",{{"min",0},{"max",100},{"value",0}}}},
+        {{"oid",1},{"par",-1},{"base",json::object()},{"slider",{{"min",0},{"max",100},{"value",0}}}}});
+    auto variable=SettingVar("volume",1,10,"int64","on-edit");
+    variable["var"]["bindings"]=json::array({{{"oid",0},{"property","value"},{"direction","two-way"}},{{"oid",1},{"property","value"},{"direction","two-way"}}});
+    document["variables"]=json::array({variable});auto runtime=Load(document);SettingsFake fake;
+    REQUIRE(lvgl_runtime_set_settings_provider(runtime.get(),SettingsFake::Provider(),&fake));
+    auto* first=lvgl_runtime_object(runtime.get(),0,0);auto* peer=lvgl_runtime_object(runtime.get(),0,1);
+    lv_slider_set_value(first,75,LV_ANIM_OFF);lv_obj_send_event(first,LV_EVENT_VALUE_CHANGED,nullptr);
+    CHECK(lv_slider_get_value(peer)==75);CHECK(fake.writes==0);CHECK(lvgl_runtime_settings_pending_count(runtime.get())==1);
+    lv_obj_send_event(first,LV_EVENT_RELEASED,nullptr);
+    CHECK(fake.writes==1);CHECK(fake.commits==1);CHECK(lvgl_runtime_settings_pending_count(runtime.get())==0);
+}
+TEST_CASE("Runtime write-only settings never load over widget values", "[runtime][settings]") {
+    auto document=Empty();document["obj"]=json::array({
+        {{"oid",0},{"par",-1},{"base",json::object()},{"slider",{{"min",0},{"max",100},{"value",15}}}}});
+    auto variable=SettingVar("volume",1,10,"int64","on-edit");
+    variable["var"]["bindings"]=json::array({{{"oid",0},{"property","value"},{"direction","from-widget"}}});
+    document["variables"]=json::array({variable});auto runtime=Load(document);SettingsFake fake;fake.read_error=true;
+    REQUIRE(lvgl_runtime_set_settings_provider(runtime.get(),SettingsFake::Provider(),&fake));
+    CHECK(fake.reads==0);auto* slider=lvgl_runtime_object(runtime.get(),0,0);CHECK(lv_slider_get_value(slider)==15);
+    lv_slider_set_value(slider,75,LV_ANIM_OFF);lv_obj_send_event(slider,LV_EVENT_VALUE_CHANGED,nullptr);
+    lv_obj_send_event(slider,LV_EVENT_RELEASED,nullptr);CHECK(fake.writes==1);CHECK(fake.commits==1);
+}
+
+TEST_CASE("Runtime settings strings are copied and unsigned overflow is visible", "[runtime][settings]") {
+    auto document=SettingsDocument(json::array({SettingVar("name",0,"Default","string"),SettingVar("counter",1,0,"uint64")}));
+    auto runtime=Load(document);SettingsFake fake;
+    fake.values["default/name"].value.type=LVGL_SETTINGS_STRING;fake.values["default/name"].text="Stored name";
+    fake.values["default/counter"].value.type=LVGL_SETTINGS_UINT64;fake.values["default/counter"].value.unsigned_value=123;
+    REQUIRE(lvgl_runtime_set_settings_provider(runtime.get(),SettingsFake::Provider(),&fake));
+    fake.values["default/name"].text="Reused provider buffer";
+    lvgl_runtime_value_t value{};REQUIRE(lvgl_runtime_get_variable(runtime.get(),"name",&value));CHECK(std::string(value.string_value)=="Stored name");
+    fake.values["default/counter"].value.unsigned_value=UINT64_MAX;
+    CHECK_FALSE(lvgl_runtime_refresh_settings(runtime.get()));CHECK(std::strlen(lvgl_runtime_error(runtime.get()))>0);
+    REQUIRE(lvgl_runtime_get_variable(runtime.get(),"counter",&value));CHECK(value.integer_value==123);
+    SetSetting(runtime.get(),"counter",456);CHECK_FALSE(lvgl_runtime_commit_settings(runtime.get()));
+    fake.values["default/counter"].value.unsigned_value=123;
+    REQUIRE(lvgl_runtime_refresh_settings(runtime.get()));REQUIRE(lvgl_runtime_commit_settings(runtime.get()));
+    CHECK(fake.values["default/counter"].value.unsigned_value==456);
+}
+TEST_CASE("Runtime settings debounce batches stores and survives lazy screen creation", "[runtime][settings][lazy]") {
+    auto document=Empty();document.erase("obj");document.erase("canvas");
+    document["screens"]=json::array({
+        {{"canvas",{{"width",320},{"height",240}}},{"obj",json::array({{{"oid",8},{"par",-1},{"base",json::object()},{"slider",{{"min",0},{"max",100},{"value",0}}}}})}},
+        {{"canvas",{{"width",320},{"height",240}}},{"obj",json::array({{{"oid",7},{"par",-1},{"base",json::object()},{"textarea",{{"text","Default"}}}}})}}});
+    auto text=SettingVar("name",0,"Default","string","debounced");
+    text["var"]["bindings"]=json::array({{{"screen",1},{"oid",7},{"property","text"},{"direction","two-way"}}});
+    auto volume=SettingVar("volume",1,10,"int64","debounced");
+    volume["var"]["bindings"]=json::array({{{"screen",0},{"oid",8},{"property","value"},{"direction","two-way"}}});
+    document["variables"]=json::array({text,volume});
+    auto bytes=Protobuf::Encode(EntityKind::Project,"project",document);
+    lvgl_runtime_t* pointer=nullptr;char error[512]{};
+    REQUIRE(lvgl_runtime_load_memory_ex(bytes.data(),bytes.size(),nullptr,LVGL_RUNTIME_LAZY_SCREENS,&pointer,error,sizeof error));
+    Handle runtime(pointer,lvgl_runtime_destroy);SettingsFake fake;
+    fake.values["default/name"].value.type=LVGL_SETTINGS_STRING;fake.values["default/name"].text="Loaded before screen exists";
+    REQUIRE(lvgl_runtime_set_settings_provider(runtime.get(),SettingsFake::Provider(),&fake));
+    CHECK(lvgl_runtime_screen(runtime.get(),1)==nullptr);
+    REQUIRE(lvgl_runtime_show_screen(runtime.get(),1));
+    auto* entry=lvgl_runtime_object(runtime.get(),1,7);REQUIRE(entry);
+    CHECK(std::string(lv_textarea_get_text(entry))=="Loaded before screen exists");
+    lv_textarea_set_text(entry,"Changed"); // Native value-changed event marks the shared model.
+    SetSetting(runtime.get(),"volume",25);
+    lv_tick_inc(250);lv_timer_handler();CHECK(fake.writes==0);
+    lv_tick_inc(251);lv_timer_handler();CHECK(fake.writes==2);CHECK(fake.commits==1);
+    CHECK(lvgl_runtime_settings_pending_count(runtime.get())==0);
+}
 TEST_CASE("Runtime validates project envelopes and hierarchies", "[runtime][validation]")
 {
     auto original = Empty();

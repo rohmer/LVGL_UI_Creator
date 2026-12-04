@@ -151,6 +151,7 @@
     <ClCompile Include="Style.cpp" />
     <ClCompile Include="Project.cpp" />
     <ClCompile Include="Protobuf.cpp" />
+    <ClCompile Include="PersistentSettings.cpp" />
     <ClCompile Include="AllObjects.cpp" />
   </ItemGroup>
   <ItemGroup>

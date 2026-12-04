@@ -117,7 +117,7 @@ or `x86_64` for Intel and open the package to install in `/Applications`.
 Local cross builds can also provide ZIP archives:
 
 ```sh
-ditto -x -k PanelForge-Studio-1.0.1-macOS-arm64.zip .
+ditto -x -k PanelForge-Studio-1.0.2-macOS-arm64.zip .
 ditto "PanelForge Studio.app" "/Applications/PanelForge Studio.app"
 ```
 
@@ -168,9 +168,9 @@ CMake/CPack 4.5.1 and Python 3.12 or newer. The installer check writes to
 
 ```sh
 python3 Packaging/MacOSInstaller.py \
-  --archive /path/to/PanelForge-Studio-1.0.1-macOS-arm64.zip \
+  --archive /path/to/PanelForge-Studio-1.0.2-macOS-arm64.zip \
   --manifest /path/to/macOS-arm64.manifest.json \
-  --version 1.0.1 --architecture arm64 \
+  --version 1.0.2 --architecture arm64 \
   --expected-source-commit FULL_SOURCE_SHA --output build/macos-installer-arm64
 ```
 

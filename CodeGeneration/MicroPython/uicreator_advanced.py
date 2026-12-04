@@ -76,10 +76,14 @@ class Controls:
 
     def get(self, root):
         kind, data = self._find(root)
+        if kind == "clock":
+            return data["parts"]["Label"].get_text()
         return data["selected"] if kind in ("radioGroup", "menu") else data["date"] if kind == "datePicker" else data["checked"]
 
     def validate(self, root, value):
         kind, data = self._find(root)
+        if kind == "clock":
+            raise ValueError("Clock time comes from the device clock; configure its format instead")
         if kind == "radioGroup":
             if not isinstance(value, int) or isinstance(value, bool) or value < -1 or value >= len(data["options"]) or (value >= 0 and data["options"][value].get("disabled", False)):
                 raise ValueError("Radio selection must identify an enabled option")
@@ -151,9 +155,12 @@ class Controls:
         data = dict(settings)
         data["parts"] = {}
         root = lv.obj(parent)
-        self._column(root)
+        if kind != "clock":
+            self._column(root)
         self.entries.append((root, kind, data))
-        if kind == "radioGroup":
+        if kind == "clock":
+            self._clock(root, data)
+        elif kind == "radioGroup":
             self._radio(root, data)
         elif kind in ("checkboxButton", "labeledCheckbox"):
             self._checkbox(root, data, kind == "labeledCheckbox")
@@ -162,6 +169,98 @@ class Controls:
         else:
             self._menu(root, data)
         return root
+
+    def _clock(self, root, data):
+        import time as clock_time
+        data.setdefault("use24Hour", False)
+        data.setdefault("showDate", False)
+        data.setdefault("useCompactFont", False)
+        if type(data["use24Hour"]) is not bool or type(data["showDate"]) is not bool or type(data["useCompactFont"]) is not bool:
+            raise ValueError("Clock format options must be booleans")
+        root.remove_flag(lv.obj.FLAG.SCROLLABLE)
+        label = lv.label(root)
+        label.set_width(lv.pct(100))
+        label.set_height(lv.SIZE_CONTENT)
+        label.set_style_text_align(lv.TEXT_ALIGN.CENTER, 0)
+        label.center()
+        data["parts"].update(Label=label, Display=label)
+        if data["useCompactFont"]:
+            label.set_style_text_font(self.owner._compact_clock_font(data.get("compactFontAsset")), 0)
+        data["alive"] = True
+        data["lastText"] = None
+        data["timer"] = None
+
+        def update(timer=None):
+            if not data["alive"]:
+                return
+            try:
+                stamp = clock_time.localtime()
+                year, month, day, hour, minute = stamp[:5]
+                if not 1 <= year <= 9999 or not 1 <= month <= 12 or not 1 <= day <= _days(year, month) or not 0 <= hour <= 23 or not 0 <= minute <= 59:
+                    raise ValueError("Clock source returned an invalid local time")
+                text = "%02d:%02d" % (hour, minute) if data["use24Hour"] else "%d:%02d %s" % (hour % 12 or 12, minute, "AM" if hour < 12 else "PM")
+                if data["showDate"]:
+                    text += "\n%04d-%02d-%02d" % (year, month, day)
+            except (OSError, ValueError, TypeError, IndexError, OverflowError):
+                text = "--:--" + ("\n---- -- --" if data["showDate"] else "")
+            if text != data["lastText"]:
+                label.set_text(text)
+                data["lastText"] = text
+
+        def deleting(event):
+            data["alive"] = False
+            timer, data["timer"] = data["timer"], None
+            # UI.deinit deletes and clears its timers before deleting screens.
+            # An independently deleted clock cancels its own timer immediately.
+            if timer in self.owner._timers:
+                self.owner._timers.remove(timer)
+                timer.delete()
+            for callback in (update, deleting):
+                if callback in self.owner._callbacks:
+                    self.owner._callbacks.remove(callback)
+            self.entries[:] = [entry for entry in self.entries if entry[0] != root]
+
+        data["update"] = update
+        update()
+        self.owner._callbacks.append(update)
+        self.owner._on(root, deleting, lv.EVENT.DELETE)
+
+        try:
+            data["timer"] = lv.timer_create(update, 30000, None)
+            if data["timer"] is None:
+                raise MemoryError("Unable to create the clock refresh timer")
+            self.owner._timers.append(data["timer"])
+        except Exception:
+            root.delete()
+            raise
+
+    def clock_format(self, root, use_24_hour=False, show_date=False):
+        kind, data = self._find(root)
+        if kind != "clock":
+            raise ValueError("Object is not a clock")
+        if type(use_24_hour) is not bool or type(show_date) is not bool:
+            raise ValueError("Clock format options must be booleans")
+        data["use24Hour"], data["showDate"] = use_24_hour, show_date
+        data["update"]()
+
+    def clock_refresh(self, root):
+        kind, data = self._find(root)
+        if kind != "clock":
+            raise ValueError("Object is not a clock")
+        data["update"]()
+
+    def clock_compact_font(self, root, enabled):
+        kind, data = self._find(root)
+        if kind != "clock":
+            raise ValueError("Object is not a clock")
+        if type(enabled) is not bool:
+            raise ValueError("Compact font selection must be a boolean")
+        label = data["parts"]["Label"]
+        if enabled:
+            label.set_style_text_font(self.owner._compact_clock_font(data.get("compactFontAsset")), 0)
+        elif data["useCompactFont"]:
+            label.remove_local_style_prop(lv.STYLE.TEXT_FONT, 0)
+        data["useCompactFont"] = enabled
 
     def _radio(self, root, data):
         title = lv.label(root)
@@ -244,6 +343,10 @@ class Controls:
                 popup, data["popup"] = data["popup"], None
                 popup.delete()
         self.owner._on(root, deleting, lv.EVENT.DELETE)
+        def inherit_font(event):
+            if data["popup"] is not None:
+                data["popup"].set_style_text_font(root.get_style_text_font(lv.PART.MAIN), lv.PART.MAIN)
+        self.owner._on(root, inherit_font, lv.EVENT.STYLE_CHANGED)
 
     def close_date(self, root):
         kind, data = self._find(root)
@@ -311,6 +414,7 @@ class Controls:
             self.owner._on(matrix, select, lv.EVENT.VALUE_CHANGED)
         initial = data["date"] or data.get("minDate") or "2026-01-01"
         data["year"], data["month"], unused = _date(initial)
+        data["popup"].set_style_text_font(root.get_style_text_font(lv.PART.MAIN), lv.PART.MAIN)
         self._calendar(root)
         data["popup"].remove_flag(lv.obj.FLAG.HIDDEN)
         data["popup"].move_to_index(-1)

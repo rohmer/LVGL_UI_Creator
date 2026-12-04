@@ -64,6 +64,13 @@ public:
     std::vector<std::string> RunEventTrace() const { return runPreview.EventTrace(); }
     bool HandleShortcut(int key, bool control, bool shift = false, bool alt = false);
     void MenuAction(const std::string& action);
+    bool CanClipboardAction(const std::string& action) const;
+    void SetClipboardWriterForTesting(std::function<bool(const std::string&)> writer) { clipboardWriter = std::move(writer); }
+#if LVGL_VERSION_MAJOR >= 9
+    void OpenCanvasContextMenu(int x, int y);
+#endif
+    bool CanUndockSelection() const;
+    void UndockSelection();
     bool Dirty() const;
     void EnableSessionPersistence(const std::filesystem::path& directory = EditorSession::DefaultDirectory());
     void FlushSession();
@@ -138,6 +145,7 @@ private:
     };
     std::vector<MenuFrame> menuFrames;
     std::string menuName;
+    bool canvasContextMenu = false;
     bool swallowMenuText = false;
     std::vector<MenuItem> MenuItems(const std::string& name) const;
     void ShowMenuPanel(const std::string& name, int x, int y, size_t depth, lv_obj_t* anchor = nullptr);
@@ -154,6 +162,8 @@ private:
     void MarkSaved(bool remember = true);
     void RememberProject();
     void OpenProjectPath(const std::string& path);
+    bool ShowNativeProjectDialog(bool save);
+    bool SaveProject(bool saveAs);
     bool GuardDestructive(const std::string& action);
     void ShowSessionPrompt(bool recovery);
     void ShowPreferences();
@@ -167,9 +177,15 @@ private:
     bool CanvasEvent(const SDL_Event& event);
     void SelectWidget(lv_obj_t* object, bool toggle);
     void DuplicateSelection();
+    void ClipboardAction(const std::string& action);
+    lv_obj_t* ClipboardTextTarget(const std::string& action) const;
+    void RenewClipboardIdentity();
+    std::string clipboardProjectToken;
+    std::function<bool(const std::string&)> clipboardWriter;
     void AlignSelection(const std::string& alignment);
     bool SelectionEvent(const SDL_Event& event);
-    void FinishSelectionGesture();
+    void FinishSelectionGesture(bool drop = false);
+    bool DockWidgetsAt(const std::vector<lv_obj_t*>& objects,lv_point_t point);
     void DrawSelection(lv_event_t* event);
     bool ResizeEvent(const SDL_Event& event);
     void FinishResizeGesture(bool cancel = false);
@@ -227,11 +243,12 @@ private:
     lv_obj_t* runButton = nullptr;
     lv_timer_t* workspaceTimer = nullptr;
     int workspaceWidth = 0, workspaceHeight = 0;
-    void OpenMenu(const std::string& name, int x);
+    void OpenMenu(const std::string& name, int x, int y = 36, bool context = false);
     void ShowFileDialog(bool save, bool binary = false, bool cCode = false, bool microPython = false, bool xml = false);
     void CloseDocument();
     lv_obj_t* menuPopup = nullptr;
     lv_obj_t* fileDialog = nullptr;
+    bool nativeProjectDialogOpen = false;
     lv_obj_t* projectPathField = nullptr;
     lv_obj_t* fileStatus = nullptr;
     std::string projectPath = "project.json";

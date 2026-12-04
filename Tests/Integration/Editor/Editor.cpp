@@ -5,6 +5,10 @@
 #include "ProjectKeyboard.h"
 #include "LanguageModels.h"
 #include "Menus.h"
+#include "CanvasContextMenu.h"
+#include "NativeProjectDialogTest.h"
+#include "NativeProjectDialogs.h"
+#include "Clipboard.h"
 #include "RunMode.h"
 #include "DesignTools.h"
 #include "Interactions.h"
@@ -25,10 +29,15 @@
 #include "Updates.h"
 #include "ThemeGallery.h"
 #include "Variables.h"
+#include "PersistentSettings.h"
+#include "CompositeDelete.h"
+#include "Clock.h"
+#include "WidgetFonts.h"
 #include "WidgetProperties.h"
 #include "CommonProperties.h"
 #include "CompoundProperties.h"
 #include "ContainerResize.h"
+#include "Docking.h"
 #include "LinePoints.h"
 #include "TextNumericProperties.h"
 #include "WidgetChoices.h"
@@ -142,13 +151,21 @@ int main(int argc, char* argv[])
     {
         SdlSimulator simulator;
         Require(simulator.Initialize(1440, 960), "SDL initialization failed");
+        NativeProjectDialogTest::Picker nativePicker;
         UI editor(simulator.GetKeyboard());
+        if (argc == 2 && std::string(argv[1]) == "--native-project-dialogs") { CheckNativeProjectDialogs(editor, simulator); return 0; }
+        if ((argc == 2 || argc == 3) && std::string(argv[1]) == "--context-menu") {
+            CheckCanvasContextMenu(editor, simulator, argc == 3 ? std::filesystem::u8path(argv[2]) : std::filesystem::path{}); return 0;
+        }
         if (argc == 2 && std::string(argv[1]) == "--scale-needles") { CheckScaleNeedleEditor(editor, simulator); return 0; }
         if (argc == 2 && std::string(argv[1]) == "--widget-choices") { CheckWidgetChoices(editor, simulator); return 0; }
         if (argc == 2 && std::string(argv[1]) == "--line-points") { CheckLinePoints(editor, simulator); return 0; }
         if (argc == 2 && std::string(argv[1]) == "--text-numeric-properties") { CheckTextNumericProperties(editor, simulator); return 0; }
         if (argc == 2 && std::string(argv[1]) == "--container-resize") {
             CheckContainerResize(editor, simulator); return 0;
+        }
+        if (argc == 2 && std::string(argv[1]) == "--docking") {
+            CheckDocking(editor, simulator); return 0;
         }
         if (argc == 2 && std::string(argv[1]) == "--widget-properties") {
             CheckWidgetProperties(editor, simulator); return 0;
@@ -188,14 +205,11 @@ int main(int argc, char* argv[])
             const auto record=Serialization::Xml::Decode(bytes);
             Require(record.kind==Serialization::EntityKind::Project&&record.type=="project","XML export used the wrong entity envelope");
             Require(editor.ProjectDocument()==original&&editor.Dirty()==dirty,"XML export changed the editor document or saved state");
-            editor.MenuAction("open");title=FindText(lv_layer_top(),"Open project");Require(title,"Open dialog is missing");
-            field=lv_obj_get_child(EditorWindow::Content(lv_obj_get_parent(lv_obj_get_parent(title))),0);lv_textarea_set_text(field,path.u8string().c_str());editor.MenuAction("confirm-file");
+            nativePicker.Select(path); editor.MenuAction("open"); nativePicker.Check();
             Require(!FindText(lv_layer_top(),"Open project")&&editor.ProjectDocument()["obj"].size()==original["obj"].size(),"XML import lost widgets");
             Require(!editor.Dirty(),"Opening an XML project marked it unsaved");
-            editor.MenuAction("save");title=FindText(lv_layer_top(),"Save project");Require(title,"Saving an XML device project must offer an editor JSON path");
-            field=lv_obj_get_child(EditorWindow::Content(lv_obj_get_parent(lv_obj_get_parent(title))),0);
-            Require(std::filesystem::u8path(lv_textarea_get_text(field)).extension()==".json","Save would write JSON into the XML source file");
-            editor.MenuAction("cancel-file");
+            nativePicker.Cancel(); const auto pickerCalls=nativePicker.calls.size(); editor.MenuAction("save"); nativePicker.Check();
+            Require(nativePicker.calls.size()==pickerCalls+1&&nativePicker.calls.back().initial.extension()==".json","Saving an XML device project must offer an editor JSON path");
             Require(std::ifstream(path,std::ios::binary).good(),"Opening or saving removed the XML source");
             std::cout<<"Owned XML editor menu, preflight, Advanced Keyboard export, import and safe editor Save path passed\n";return 0;
         }
@@ -259,6 +273,7 @@ int main(int argc, char* argv[])
             std::cout<<"File browser lists matching files and folders exactly once\n";return 0;
         }
         simulator.SetShortcutHandler([&](int key,bool control,bool shift,bool alt){return editor.HandleShortcut(key,control,shift,alt);});
+        if(argc==2 && std::string(argv[1])=="--clipboard") {CheckWidgetClipboard(editor,simulator);return 0;}
         lv_obj_update_layout(lv_screen_active());
         if(argc==2&&std::string(argv[1])=="--tft-settings") {CheckTftSettings(editor,simulator);return 0;}
         if(argc==2&&std::string(argv[1])=="--screen-memory") {CheckScreenMemory(editor,simulator);return 0;}
@@ -382,10 +397,8 @@ int main(int argc, char* argv[])
             auto* fontChoice=field(lv_screen_active(),"Font");lv_dropdown_set_selected(fontChoice,0);lv_obj_send_event(fontChoice,LV_EVENT_VALUE_CHANGED,nullptr);
             editor.MenuAction("font-manager");manager=window("Project fonts");managerBody=EditorWindow::Content(manager);click(managerBody,"Remove unused font");
             Require(std::string(lv_label_get_text(lv_obj_get_child(managerBody,-1))).find("in use")!=std::string::npos,"A font used on another screen was removed");close(manager);
-            const auto saved=work/"fonts.json";editor.MenuAction("save-as");auto* saveWindow=window("Save project");
-            lv_textarea_set_text(lv_obj_get_child(EditorWindow::Content(saveWindow),0),saved.u8string().c_str());editor.MenuAction("confirm-file");Require(std::filesystem::is_regular_file(saved),"Saving a project font failed");
-            std::filesystem::remove(source);editor.MenuAction("new");editor.MenuAction("open");auto* openWindow=window("Open project");
-            lv_textarea_set_text(lv_obj_get_child(EditorWindow::Content(openWindow),0),saved.u8string().c_str());editor.MenuAction("confirm-file");Require(!FindText(lv_layer_top(),"Open project"),"Opening a saved font project failed");
+            const auto saved=work/"fonts.json"; nativePicker.Select(saved); editor.MenuAction("save-as"); Require(std::filesystem::is_regular_file(saved),"Saving a project font failed");
+            std::filesystem::remove(source); editor.MenuAction("new"); nativePicker.Select(saved); editor.MenuAction("open"); nativePicker.Check(); Require(!FindText(lv_layer_top(),"Open project"),"Opening a saved font project failed");
             Require(editor.SelectScreen(1),"Saved font screen was not restored");Require(lv_obj_get_style_text_font(label(),LV_PART_MAIN)->line_height==updatedHeight,"A saved font required the original source file");
             Require(editor.ProjectDocument()["fonts"][0]["font"]["dsc"].value("bitmapFmt",0)>0,"Save/load lost compressed font data");
             // References outside the visible canvas must also protect assets.
@@ -409,6 +422,10 @@ int main(int argc, char* argv[])
         if(argc==3&&std::string(argv[1])=="--updates") {CheckUpdatesEditor(editor,simulator,std::filesystem::u8path(argv[2]));return 0;}
         if(argc==3&&std::string(argv[1])=="--theme-gallery") {CheckThemeGallery(editor,simulator,std::filesystem::u8path(argv[2]));return 0;}
         if(argc==3&&std::string(argv[1])=="--variables") {CheckVariablesEditor(editor,simulator,std::filesystem::u8path(argv[2]));return 0;}
+        if(argc==3&&std::string(argv[1])=="--persistent-settings") {CheckPersistentSettingsEditor(editor,simulator,std::filesystem::u8path(argv[2]));return 0;}
+        if(argc==2&&std::string(argv[1])=="--composite-delete") {CheckCompositeDelete(editor,simulator);return 0;}
+        if(argc==3&&std::string(argv[1])=="--clock") {CheckClockEditor(editor,simulator,std::filesystem::u8path(argv[2]));return 0;}
+        if(argc==2&&std::string(argv[1])=="--widget-fonts") {CheckWidgetFonts(editor,simulator);return 0;}
         if(argc==2&&std::string(argv[1])=="--polish-core") {CheckPolishCore(editor,simulator);return 0;}
         if(argc==3&&std::string(argv[1])=="--visual-baselines") {ExportVisualRegressionFixtures(editor,simulator,std::filesystem::u8path(argv[2]));return 0;}
         if((argc==2||argc==3)&&(std::string(argv[1])=="--visual-authoring"||std::string(argv[1])=="--workflow-problems"||std::string(argv[1])=="--performance")){
@@ -612,7 +629,8 @@ int main(int argc, char* argv[])
             for(const auto& item:panels)Require(!lv_obj_is_hidden(item.first),"Restore-all left a panel hidden");
             auto* tray=windowFor(lv_screen_active(),"Tool Tray");auto* minimize=FindText(EditorWindow::Header(tray),LV_SYMBOL_DOWN);Require(minimize,"Minimize control is missing");lv_obj_send_event(lv_obj_get_parent(minimize),LV_EVENT_CLICKED,nullptr);Require(lv_obj_is_hidden(tray),"Minimize did not hide the tray");editor.MenuAction("view:widgets");
             unsigned visibleTitles=0;std::function<void(lv_obj_t*)> countTitles=[&](lv_obj_t* object){if(lv_obj_get_class(object)==&lv_label_class && std::string(lv_label_get_text(object))=="Tool Tray" && lv_obj_is_visible(object))++visibleTitles;for(uint32_t i=0;i<lv_obj_get_child_count(object);++i)countTitles(lv_obj_get_child(object,i));};lv_obj_update_layout(lv_screen_active());countTitles(lv_screen_active());Require(visibleTitles==1,"View restoration left a minimized icon behind");
-            for(const auto& item:{std::make_pair("open","Open project"),std::make_pair("save","Save project"),std::make_pair("export-c","Export C project"),std::make_pair("export-protobuf","Export device project"),std::make_pair("export-micropython","Export MicroPython project"),std::make_pair("export-xml","Export PanelForge XML"),std::make_pair("about","About PanelForge Studio"),std::make_pair("font-manager","Project fonts"),std::make_pair("image-manager","Project images"),std::make_pair("font-converter","Add project font"),std::make_pair("image-converter","Image converter"),std::make_pair("project-creator","Create LVGL firmware project")}) {
+            for(const auto* action:{"open","save-as"}) for(int i=0;i<2;++i) { nativePicker.Cancel(); const auto count=nativePicker.calls.size(); editor.MenuAction(action); Require(nativePicker.calls.size()==count+1,"Project action did not invoke its native dialog"); nativePicker.Check(); }
+            for(const auto& item:{std::make_pair("export-c","Export C project"),std::make_pair("export-protobuf","Export device project"),std::make_pair("export-micropython","Export MicroPython project"),std::make_pair("export-xml","Export PanelForge XML"),std::make_pair("about","About PanelForge Studio"),std::make_pair("font-manager","Project fonts"),std::make_pair("image-manager","Project images"),std::make_pair("font-converter","Add project font"),std::make_pair("image-converter","Image converter"),std::make_pair("project-creator","Create LVGL firmware project")}) {
                 for(int i=0;i<2;++i){editor.MenuAction(item.first);auto* window=windowFor(lv_layer_top(),item.second);close(window);Require(!FindText(lv_layer_top(),item.second),"Dialog X did not close its window");}
             }
             Require(editor.ProjectDocument()==original,"Closing dialogs changed project data");
@@ -1071,7 +1089,7 @@ int main(int argc, char* argv[])
             else if (std::string(argv[1]) == "--capture-slider") Click("Slider");
             else if (std::string(argv[1]) == "--capture-advanced") { Click("Advanced\nWidgets"); Click("Chart"); }
             else if (std::string(argv[1]) == "--capture-dialogs") { Click("Dialogs"); Click("Message box"); }
-            else if (std::string(argv[1]) == "--capture-custom-text") { Click("Custom"); Click("Text box"); }
+            else if (std::string(argv[1]) == "--capture-custom-text") { Click("Custom"); Click("Value spinner"); }
             else if (std::string(argv[1]) == "--capture-custom-layers") { Click("Custom"); Click("Layer view"); }
             for (int frame = 0; frame < 20; ++frame) { SDL_Delay(16); simulator.ProcessEvents(); }
             auto* display = lv_display_get_default();
@@ -1226,7 +1244,7 @@ int main(int argc, char* argv[])
             }
         }
         Click("Custom");
-        for (const auto* widget : {"Text box", "Layer view"})
+        for (const auto* widget : {"Value spinner", "Layer view"})
         {
             Click("Screen");
             const auto count = lv_obj_get_child_count(surface);
@@ -1234,18 +1252,18 @@ int main(int argc, char* argv[])
             Require(lv_obj_get_child_count(surface) == count + 1, "Custom palette button did not create a widget");
             auto* object = lv_obj_get_child(surface, -1);
             const auto* type = Serialization::CustomWidgets::Type(object);
-            Require(type != nullptr && std::string(type) == (std::string(widget) == "Text box" ? "textBox" : "layerView"), "Custom widget type was not retained");
+            Require(type != nullptr && std::string(type) == (std::string(widget) == "Value spinner" ? "textBox" : "layerView"), "Custom widget type was not retained");
             auto* properties = static_cast<ObjectUserData*>(lv_obj_get_user_data(object))->toolTray->GetPropertyWindow();
             auto* title = EditorInputTest::FindField(properties->ObjectPropWin()->GetWindow(), "Title");
             Require(title != nullptr, "Custom title editor is missing");
             lv_textarea_set_text(title, "Custom title");
             Require(Serialization::CustomWidgets::ToJSON(object)[type]["title"] == "Custom title", "Custom property edit did not reach its widget");
-            if (std::string(widget) == "Text box")
+            if (std::string(widget) == "Value spinner")
             {
                 auto* plus = Serialization::CustomWidgets::Part(object, "Plus");
-                Require(lv_obj_get_class(Serialization::CustomWidgets::Part(object, "Entry")) == &lv_textarea_class, "Text box has no real textarea");
+                Require(lv_obj_get_class(Serialization::CustomWidgets::Part(object, "Entry")) == &lv_textarea_class, "Value spinner has no real textarea");
                 lv_obj_send_event(plus, LV_EVENT_CLICKED, nullptr);
-                Require(Serialization::CustomWidgets::ToJSON(object)[type]["value"] == 1, "Text box increment button did not work");
+                Require(Serialization::CustomWidgets::ToJSON(object)[type]["value"] == 1, "Value spinner increment button did not work");
             }
             else
             {
@@ -1422,12 +1440,7 @@ int main(int argc, char* argv[])
         std::cerr << "C export confirm action returned\n";
         Require(FindText(lv_layer_top(), "Export C project") == nullptr, "C export reported an error");
         Require(std::filesystem::exists(cDirectory / "ui.c") && std::filesystem::exists(cDirectory / "ui_assets.c"), "C export did not write its source files");
-        editor.MenuAction("save");
-        auto* dialogTitle = FindText(lv_layer_top(), "Save project");
-        auto* dialog = lv_obj_get_parent(lv_obj_get_parent(dialogTitle));
-        auto* pathField = lv_obj_get_child(EditorWindow::Content(dialog), 0);
-        lv_textarea_set_text(pathField, path.u8string().c_str());
-        editor.MenuAction("confirm-file");
+        nativePicker.Select(path); editor.MenuAction("save-as"); nativePicker.Check();
         Require(std::filesystem::exists(path), "File menu did not save the project");
         {
             std::ifstream savedFile(path);
@@ -1441,12 +1454,7 @@ int main(int argc, char* argv[])
         editor.MenuAction("new");
         std::cerr << "Saved and cleared the project\n";
         Require(lv_obj_get_child_count(surface) == 0, "New project did not clear simulator widgets");
-        editor.MenuAction("open");
-        auto* reopenTitle = FindText(lv_layer_top(), "Open project");
-        Require(reopenTitle != nullptr, "Open project dialog did not appear");
-        auto* reopenField = lv_obj_get_child(EditorWindow::Content(lv_obj_get_parent(lv_obj_get_parent(reopenTitle))), 0);
-        lv_textarea_set_text(reopenField, path.u8string().c_str());
-        editor.MenuAction("confirm-file");
+        nativePicker.Select(path); editor.MenuAction("open"); nativePicker.Check();
         std::cerr << "Reopened the project\n";
         Require(lv_obj_get_child_count(surface) == before - 1, "File menu did not restore all saved widgets");
         Require(FindText(lv_screen_active(), "temperature") != nullptr, "Variables were not restored");
@@ -1474,11 +1482,7 @@ int main(int argc, char* argv[])
         editor.MenuAction("confirm-file");
         Require(std::filesystem::exists(binaryPath), "Device Protobuf project was not exported");
         editor.MenuAction("new");
-        editor.MenuAction("open");
-        auto* openTitle = FindText(lv_layer_top(), "Open project");
-        auto* openField = lv_obj_get_child(EditorWindow::Content(lv_obj_get_parent(lv_obj_get_parent(openTitle))), 0);
-        lv_textarea_set_text(openField, binaryPath.u8string().c_str());
-        editor.MenuAction("confirm-file");
+        nativePicker.Select(binaryPath); editor.MenuAction("open"); nativePicker.Check();
         Require(lv_obj_get_child_count(surface) == before - 2, "Protobuf project did not restore all widgets");
         // Duplicating resource-backed widgets must reuse the catalogs and bindings.
         {

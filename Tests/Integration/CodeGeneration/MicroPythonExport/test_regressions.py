@@ -308,7 +308,7 @@ class Suite:
             add('malformed-image', lambda d: d['screens'][0]['obj'].append(
                 {'oid': 30, 'par': -1, 'base': {}, 'img': {'asset': {'name': 'broken.png', 'sourceData': 'bm90IGEgcG5n'}}}), 'image')
             add('text-box', lambda d: d['screens'][0]['obj'].append(
-                {'oid': 30, 'par': -1, 'base': {}, 'textBox': {}}), 'Text box')
+                {'oid': 30, 'par': -1, 'base': {}, 'textBox': {}}), 'Value spinner')
             add('layer-view', lambda d: d['screens'][0]['obj'].append(
                 {'oid': 30, 'par': -1, 'base': {}, 'layerView': {}}), 'Layer view')
             add('native-inline-callback', lambda d: d['screens'][0]['obj'][0]['base'].update(events=[

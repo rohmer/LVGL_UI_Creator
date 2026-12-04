@@ -1,9 +1,9 @@
 # Menu and action icons
 
-This catalog supplies 87 vector descriptors for menus, toolbars and window
+This catalog supplies 90 vector descriptors for menus, toolbars and window
 controls. Each entry has an `action.*` key, a concise label, explicit action
 aliases, and either original geometry or an intentional reuse of an object
-icon. The 97 exact action bindings include all eight menu headings, all four
+icon. The 101 exact action bindings include all eight menu headings, all four
 submenu headings, screen/start-screen controls and generic window actions.
 Dynamic `recent:<path>` actions share the recent-project descriptor. Empty or
 unknown actions return no icon; the catalog has no generic fallback.
@@ -11,7 +11,7 @@ unknown actions return no icon; the catalog has no generic fallback.
 Icons use the existing 32-unit object-icon geometry and primary/accent/blue/muted
 palette. Runtime drawing uses the same native LVGL rectangles, lines, circles,
 arcs and triangles. There are no icon fonts, bitmap assets or runtime SVG loads.
-The original 84-entry add-object catalog and its enumeration remain separate.
+The 90-entry add-object catalog and its enumeration remain separate.
 
 `EditorIcons::Set` decorates existing editor buttons, preserving their caption as
 child zero and their callbacks. Icon-only controls retain descriptive hover

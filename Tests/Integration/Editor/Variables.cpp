@@ -1,5 +1,6 @@
 #include "Variables.h"
 #include "EditorInputTest.h"
+#include "NativeProjectDialogTest.h"
 #include "../../../UICreator/Windows/UI.h"
 #include "../../../UICreator/Windows/ToolBar.h"
 #include "../../../UICreator/Utils/EditorIcons.h"
@@ -106,13 +107,12 @@ void AddBinding(UI& editor,SdlSimulator& simulator,bool selected,const char* scr
     Input::Require(!Input::WindowFromTitle("Add widget connection"),"A valid variable connection was not saved");
 }
 void SaveOpen(UI& editor,SdlSimulator& simulator,const std::filesystem::path& path){
-    const auto expected=editor.ProjectDocument();editor.MenuAction("save-as");auto* dialog=Input::WindowFromTitle("Save project");Input::Require(dialog,"Save project dialog did not open");
-    Input::Replace(Input::FindClass(EditorWindow::Content(dialog),&lv_textarea_class),path.u8string(),simulator);Click(dialog,"Save",simulator);
+    NativeProjectDialogTest::Picker picker; const auto expected=editor.ProjectDocument();
+    picker.Select(path); editor.MenuAction("save-as"); Input::Drain(simulator);
     Input::Require(!Input::WindowFromTitle("Save project")&&!editor.Dirty(),"Variable project was not saved cleanly");
     json saved;{std::ifstream input(path);input>>saved;}Input::Require(saved.at("variables")==expected.at("variables"),"JSON save lost variable connections or code metadata");
     editor.MenuAction("new");Input::Require(editor.ProjectDocument().at("variables").empty(),"New project retained the previous variables");
-    editor.MenuAction("open");dialog=Input::WindowFromTitle("Open project");Input::Require(dialog,"Open project dialog did not open");
-    Input::Replace(Input::FindClass(EditorWindow::Content(dialog),&lv_textarea_class),path.u8string(),simulator);Click(dialog,"Open",simulator);
+    picker.Select(path); editor.MenuAction("open"); Input::Drain(simulator); picker.Check();
     Input::Require(!Input::WindowFromTitle("Open project")&&editor.ProjectDocument().at("variables")==expected.at("variables"),"Reopening JSON lost variable metadata");
     const auto reopened=editor.ProjectDocument();
     for(const auto& record:reopened.at("variables")){

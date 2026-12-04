@@ -3,12 +3,21 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/Targets/Compat8.h" COMPAT8_SOURCE)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS Targets/Compat9.h Targets/Compat8.h)
 configure_file(Targets/CompatSource.h.in "${CMAKE_CURRENT_BINARY_DIR}/include/Targets/CompatSource.h" @ONLY)
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
+set(settings_source_header "${CMAKE_CURRENT_BINARY_DIR}/include/PersistentSettingsSource.h")
+add_custom_command(OUTPUT "${settings_source_header}"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/EmbedPersistentSettings.py"
+        "${PROJECT_SOURCE_DIR}/Runtime" "${settings_source_header}"
+    DEPENDS EmbedPersistentSettings.py
+        "${PROJECT_SOURCE_DIR}/Runtime/include/lvgl_persistent_settings.h"
+        "${PROJECT_SOURCE_DIR}/Runtime/esp32/include/lvgl_persistent_settings_espos.hpp" VERBATIM)
 set(advanced_controls_source "${PROJECT_SOURCE_DIR}/LVSerial/Serialization/AdvancedControlsRuntime.h")
 set(advanced_controls_header "${CMAKE_CURRENT_BINARY_DIR}/include/AdvancedControlsSource.h")
 add_custom_command(OUTPUT "${advanced_controls_header}"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/EmbedAdvancedControls.py"
         "${advanced_controls_source}" "${advanced_controls_header}"
-    DEPENDS EmbedAdvancedControls.py "${advanced_controls_source}" VERBATIM)
+    DEPENDS EmbedAdvancedControls.py "${advanced_controls_source}"
+        "${PROJECT_SOURCE_DIR}/LVSerial/Serialization/ClockFont.h"
+        "${PROJECT_SOURCE_DIR}/LVSerial/Serialization/ClockFont.bin" VERBATIM)
 set(UICREATOR_MICROPYTHON_EXECUTABLE "" CACHE FILEPATH "MicroPython executable built with the official LVGL binding, for native export smoke tests")
 set(UICREATOR_MICROPYTHON_WSL_DISTRIBUTION "" CACHE STRING "Optional WSL distribution used to run the LVGL-enabled MicroPython interpreter from Windows")
 file(GLOB_RECURSE keyboard_resources CONFIGURE_DEPENDS "${ADVKBD_SOURCE_ROOT}/src/*" "${ADVKBD_SOURCE_ROOT}/include/*")
@@ -25,7 +34,7 @@ add_custom_command(OUTPUT "${micropython_source_header}"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/EmbedMicroPython.py"
         "${CMAKE_CURRENT_SOURCE_DIR}/MicroPython" "${micropython_source_header}"
     DEPENDS EmbedMicroPython.py ${micropython_resources} VERBATIM)
-add_library(UICreatorCodeGeneration STATIC CodeGeneratorBase.cpp CCodeGenerator.cpp MicroPythonCodeGenerator.cpp XmlCodeGenerator.cpp FigmaImporter.cpp SquareLineImporter.cpp SquareLineFontAssets.cpp ProjectAssets.cpp Targets/Target.cpp Targets/Pixels.cpp "${keyboard_source_header}" "${micropython_source_header}" "${advanced_controls_header}")
+add_library(UICreatorCodeGeneration STATIC CodeGeneratorBase.cpp CCodeGenerator.cpp MicroPythonCodeGenerator.cpp XmlCodeGenerator.cpp FigmaImporter.cpp SquareLineImporter.cpp SquareLineFontAssets.cpp ProjectAssets.cpp Targets/Target.cpp Targets/Pixels.cpp "${keyboard_source_header}" "${micropython_source_header}" "${advanced_controls_header}" "${settings_source_header}")
 target_link_libraries(UICreatorCodeGeneration PUBLIC LVSerial)
 target_link_libraries(UICreatorCodeGeneration PRIVATE UICreatorFontConversion)
 target_include_directories(UICreatorCodeGeneration BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/include")
@@ -43,6 +52,16 @@ if(MSVC)
 endif()
 
 if(BUILD_TESTING AND UICREATOR_USE_LVGL9)
+    if(LVGL_RUNTIME_TARGET STREQUAL "9.6" AND NOT CMAKE_CROSSCOMPILING)
+        add_executable(UICreatorClockFontBinary "${PROJECT_SOURCE_DIR}/Tools/ClockFontBinary.cpp")
+        target_link_libraries(UICreatorClockFontBinary PRIVATE UICreatorFontConversion LVSerial)
+        if(MSVC)
+            target_compile_options(UICreatorClockFontBinary PRIVATE /utf-8)
+        endif()
+        add_test(NAME UICreatorClockFontBinary COMMAND UICreatorClockFontBinary --check
+            "${PROJECT_SOURCE_DIR}/LVSerial/Serialization/ClockFont.bin")
+        set_tests_properties(UICreatorClockFontBinary PROPERTIES TIMEOUT 30 LABELS "clock;fonts;assets;export")
+    endif()
     add_test(NAME UICreatorMicroPythonRuntime
         COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/Tests/Integration/MicroPython/test_runtime.py")
     set_tests_properties(UICreatorMicroPythonRuntime PROPERTIES LABELS "functional;micropython" TIMEOUT 60)
@@ -104,6 +123,8 @@ if(BUILD_TESTING AND UICREATOR_USE_LVGL9)
     include("${PROJECT_SOURCE_DIR}/Tests/Integration/CodeGeneration/Interactions/Register.cmake")
     include("${PROJECT_SOURCE_DIR}/Tests/Integration/CodeGeneration/ScreenFocus/Register.cmake")
     include("${PROJECT_SOURCE_DIR}/Tests/Integration/CodeGeneration/Variables/Register.cmake")
+    include("${PROJECT_SOURCE_DIR}/Tests/Integration/CodeGeneration/PersistentSettings/Register.cmake")
+    include("${PROJECT_SOURCE_DIR}/Tests/Integration/ClockGenerated/Register.cmake")
     include("${PROJECT_SOURCE_DIR}/Tests/Integration/CodeGeneration/Memory/Register.cmake")
     add_test(NAME LVGLCompilerCLI COMMAND "${CMAKE_COMMAND}" "-DCOMPILER=$<TARGET_FILE:LVGLCompiler>" "-DGENERATED_DIR=${generated_dir}" -P "${PROJECT_SOURCE_DIR}/Tests/Integration/CodeGeneration/Compiler.cmake")
     add_test(NAME UICreatorGeneratedC COMMAND UICreatorGeneratedCTests)

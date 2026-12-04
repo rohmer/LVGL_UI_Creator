@@ -1,3 +1,50 @@
+# PanelForge Studio 1.0.2
+
+## Persistent settings
+
+- Connect widget data to ESP-OS persistent settings from the properties panel.
+  Choose the setting key, store, value type, load/save direction and save policy.
+  Widgets using the same store and key share a project variable across screens.
+- Preserve connections in JSON, Protobuf, XML and generated C. Provide a typed
+  runtime API and an optional ESP-OS C++ adapter, with delayed/manual commits,
+  pending-write retries and protection against overwriting unreadable settings.
+- Keep storage access in firmware; the editor and F6 use authored values.
+  MicroPython export reports persistent-setting connections as requiring C export.
+
+## Clock and fonts
+
+- Add a Clock widget with 12/24-hour time, optional date and a 30-second refresh.
+  It uses the device's configured local clock and timezone.
+- Use the current font by default for all widgets and expose an optional Font
+  property. Offer a compact Clock font and include its data only when selected.
+- Count the fonts actually used in Screen Memory, share font totals within a
+  screen, and show the widget/font breakdown in the memory tooltip.
+- Rename the custom Text box to Value spinner and fix deletion while its internal
+  entry has focus. Existing projects retain their compatible serialized widget.
+
+## Canvas editing
+
+- Dock dropped widgets into containers, including Window content areas, so they
+  move together. Add Undock actions that preserve the visible widget position.
+  Preserve nested/group placement, scrolling and undo/redo through save/load.
+- Add a canvas right-click menu with Align and Distribute flyouts and a conditional
+  Undock action. Keep group selection and disable unavailable layout commands.
+- Add Edit > Cut, Copy and Paste with Ctrl+X/C/V for widgets and subtrees. Assign
+  fresh names/IDs, preserve internal actions and bindings, and transfer referenced
+  fonts, images and tries between projects without resource-ID collisions.
+- Preserve normal text clipboard behavior in text fields. A failed clipboard write
+  leaves a cut selection intact; widget clipboard operations support undo/redo.
+
+## Project files and compatibility
+
+- Use native system dialogs for project Open and Save As, including Windows
+  filters, default JSON extension and overwrite confirmation. Open JSON,
+  Protobuf and XML projects through Unicode paths; cancellation preserves edits.
+- Fix Window internal geometry and scrolled-container restoration so docking,
+  project reload and undo/redo retain authored layout.
+- Extend regression coverage for persistent settings, Clock/font memory, generated
+  LVGL code, minimal runtimes, docking, canvas menus, native dialogs and clipboard.
+
 # PanelForge Studio 1.0.1
 
 ## Widget properties

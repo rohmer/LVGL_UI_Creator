@@ -109,7 +109,7 @@ lv_obj_t* ObjectSerializer::DeserializeObject(json record)
         {"tabview","tabview"},{"tileview","tileview"},{"window","window"},{"messagebox","messagebox"},
         {"imagebutton","imagebutton"},{"textBox","textBox"},{"layerView","layerView"},
         {"barcode","barcode"},{"qrcode","qrcode"},{"advancedKeyboard","advancedKeyboard"},
-        {"radioGroup","radioGroup"},{"checkboxButton","checkboxButton"},{"labeledCheckbox","labeledCheckbox"},{"datePicker","datePicker"},{"menu","menu"}})
+        {"radioGroup","radioGroup"},{"checkboxButton","checkboxButton"},{"labeledCheckbox","labeledCheckbox"},{"datePicker","datePicker"},{"menu","menu"},{"clock","clock"}})
         if(record.contains(item.first) && std::find(enabled.begin(),enabled.end(),item.second)==enabled.end())
             throw std::invalid_argument(std::string("Widget disabled in this runtime: ")+item.second);
 #endif
@@ -321,6 +321,9 @@ std::vector<std::string> ObjectSerializer::SupportedTypes()
 #endif
 #if LVSERIAL_USE_MENU
     result.push_back("menu");
+#endif
+#if LVSERIAL_USE_CLOCK
+    result.push_back("clock");
 #endif
     return result;
 }

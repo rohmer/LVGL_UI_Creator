@@ -25,9 +25,10 @@ namespace AdvancedWidget
         case 37:
         case 38:
         case 39:
+        case 40:
         {
-            static const char* names[] = {"Radio Group", "Checkbox", "Checkbox nested in Label", "Date Picker", "Menu"};
-            static const char* types[] = {"radioGroup", "checkboxButton", "labeledCheckbox", "datePicker", "menu"};
+            static const char* names[] = {"Radio Group", "Checkbox", "Checkbox nested in Label", "Date Picker", "Menu", "Clock"};
+            static const char* types[] = {"radioGroup", "checkboxButton", "labeledCheckbox", "datePicker", "menu", "clock"};
             name = names[id - 35];
             object = AdvancedControls::Create(types[id - 35], parent);
             if (object) lv_obj_set_pos(object, x, y);

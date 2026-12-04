@@ -17,6 +17,23 @@ an example `main.py`, deduplicated pixel assets, firmware configuration
 requirements and a manifest. The runtime is embedded in the editor and CLI;
 exporting needs no installed Python or downloaded firmware source.
 
+Clock uses the device's `time.localtime()` and one LVGL timer per clock, refreshed
+every 30 seconds. It supports 12/24-hour time and an optional ISO date on a second
+line. Configure the board's RTC/system clock and timezone in firmware. Change
+format with `app.set_clock_format(widget, use_24_hour, show_date)` or refresh
+immediately with `app.refresh_clock(widget)`. Deleting a clock or calling
+`app.deinit()` releases its timer. Current time is never stored in the project.
+
+Clocks inherit the current font unless **Use compact font** is selected. Compact
+exports include a shared 16-glyph binary font and its licence. The UI retains
+its buffer and font until `app.deinit()` runs after deleting the labels. This
+requires `LV_USE_FS_MEMFS=1` and the upstream binary-font loader functions. If the
+pinned binding generator omits them, include the exported `clock_font_binding.h`
+when generating the binding; the Unix Make port accepts
+`LV_CFLAGS="-include /absolute/path/clock_font_binding.h"`. No custom widget
+extension is used. The manifest lists these required APIs, and missing APIs
+produce a clear loading error. Default clocks do not include or load that asset.
+
 ## Binding and firmware
 
 The firmware source is the official
@@ -67,7 +84,7 @@ Barcodes and QR codes are exported as bitmap assets, preserving their authored
 content. Re-export to change that content. Dynamic code-widget bindings are
 rejected during preflight.
 
-Advanced Keyboard, Text box and Layer view depend on custom C++ widgets and
+Advanced Keyboard, Value spinner and Layer view depend on custom C++ widgets and
 require C or Protobuf export. Custom bitmap fonts and unsupported newer styles
 are reported during preflight rather than silently replaced. Select a supported
 built-in font for a portable MicroPython export. The pinned binding also omits

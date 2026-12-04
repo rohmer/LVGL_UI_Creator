@@ -6,7 +6,7 @@ same section. These settings apply to every screen in the project. Disabling
 the keyboard keeps those choices for the next time it is enabled.
 
 The keyboard stays out of the design canvas and Hierarchy. Choose **Run (F6)**
-and select a text area or custom Text box to open it. It types into the focused
+and select a text area or custom Value spinner to open it. It types into the focused
 field and switches targets without losing either field's text. Suggestions and
 keys belong to the keyboard; it does not contain its own text box.
 Opening the keyboard or switching targets automatically scrolls the selected
@@ -18,7 +18,7 @@ the current word and close it, or tap **X** to dismiss it. Enter sends the field
 a ready event without inserting a newline. Clicking a text field again reopens
 the keyboard. Password fields suppress suggestions, spelling marks and autocorrect.
 
-Select a text area or Custom Text box and set **Input mode** in its properties:
+Select a text area or Custom Value spinner and set **Input mode** in its properties:
 **Alpha Numeric** is the unrestricted default, **Upper case** and **Lower case**
 convert letters and lock the keyboard's letter case, and **Numeric** accepts
 `0`–`9` with one decimal point. Numeric targets show a keypad with digits,
@@ -30,7 +30,7 @@ a text field restores it when multiple languages are enabled.
 
 Select **Project** above the screens to configure Advanced Keyboard:
 
-- The keyboard automatically follows the focused text area/Text box on each
+- The keyboard automatically follows the focused text area/Value spinner on each
   screen. No widget needs to be added or individually linked.
 - **Support multiple languages:** enable this option, then check each language
   users should be able to select. Each enabled language has its own **Trie size**,

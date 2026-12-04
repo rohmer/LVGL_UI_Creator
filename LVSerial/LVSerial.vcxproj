@@ -136,6 +136,8 @@
     <ClInclude Include="Serialization\Protobuf.h" />
     <ClInclude Include="Serialization\Xml.h" />
     <ClInclude Include="Serialization\LVVariable.h" />
+    <ClInclude Include="Serialization\PersistentSettings.h" />
+    <ClInclude Include="Serialization\ClockFont.h" />
     <ClInclude Include="Serialization\Variable.h" />
     <ClInclude Include="Serialization\Screen.h" />
     <ClInclude Include="Serialization\ProjectKeyboard.h" />

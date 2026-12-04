@@ -110,6 +110,9 @@ TEST_CASE("Every registered object serializes and deserializes in JSON and Proto
 #if LVSERIAL_USE_MENU
     ++expected;
 #endif
+#if LVSERIAL_USE_CLOCK
+    ++expected;
+#endif
     CHECK(types.size() == expected);
     CHECK(std::set<std::string>(types.begin(), types.end()).size() == types.size());
     for (const auto& type : types)

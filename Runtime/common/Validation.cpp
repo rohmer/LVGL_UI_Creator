@@ -2,6 +2,7 @@
 #include <Serialization/Base64.h>
 #include <Serialization/ObjectSerializer.h>
 #include <Serialization/CodeWidgets.h>
+#include <Serialization/AdvancedControls.h>
 #include <Serialization/AdvancedKeyboard.h>
 #include <functional>
 #include <lvgl/lvgl.h>
@@ -22,7 +23,7 @@ void ValidateFeatures(const nlohmann::json &document)
         {"chart","chart"},{"table","table"},{"scale","scale"},{"keyboard","keyboard"},
         {"tabview","tabview"},{"tileview","tileview"},{"window","window"},{"messagebox","messagebox"},
         {"imagebutton","imagebutton"},{"textBox","textBox"},{"layerView","layerView"},
-        {"barcode","barcode"},{"qrcode","qrcode"},{"advancedKeyboard","advancedKeyboard"}};
+        {"barcode","barcode"},{"qrcode","qrcode"},{"advancedKeyboard","advancedKeyboard"},{"clock","clock"}};
     auto walk=[&](const auto& self,const json& value)->void {
         if(value.is_object()) {
             if(value.contains("base") && value["base"].is_object()) {
@@ -33,6 +34,13 @@ void ValidateFeatures(const nlohmann::json &document)
                     if(value.contains(code)) Serialization::CodeWidgets::Normalize(code,value[code]);
                 if(value.contains("advancedKeyboard"))
                     Serialization::AdvancedKeyboard::Normalize(value["advancedKeyboard"]);
+                if(value.contains("clock")) {
+                    const auto settings=Serialization::AdvancedControls::Normalize("clock",value["clock"]);
+#if !LVSERIAL_USE_CLOCK_COMPACT_FONT
+                    if(settings.at("useCompactFont").get<bool>())
+                        throw std::invalid_argument("The compact Clock font is not enabled in this runtime; regenerate the project bundle with this option selected");
+#endif
+                }
             }
             for(const auto& child:value.items())self(self,child.value());
         } else if(value.is_array())for(const auto& child:value)self(self,child);

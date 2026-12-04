@@ -252,7 +252,7 @@
       "family": "widgets",
       "id": 30,
       "key": "widget.textbox",
-      "name": "Text box",
+      "name": "Value spinner",
       "primitives": 6,
       "svg": "svg/widget.textbox.svg"
     },
@@ -327,6 +327,14 @@
       "name": "Menu",
       "primitives": 8,
       "svg": "svg/widget.menu.svg"
+    },
+    {
+      "family": "widgets",
+      "id": 40,
+      "key": "widget.clock",
+      "name": "Clock",
+      "primitives": 9,
+      "svg": "svg/widget.clock.svg"
     },
     {
       "family": "bootstrap",

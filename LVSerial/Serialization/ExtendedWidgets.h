@@ -56,14 +56,14 @@ namespace Serialization
             return false;
         }
 
-        static void ReplaceChildren(lv_obj_t* parent, const json& children)
+        static void ReplaceChildren(lv_obj_t* parent, const json& children, bool restoreNativeGeometry = false)
         {
             for (int32_t i = static_cast<int32_t>(lv_obj_get_child_count(parent)) - 1; i >= 0; --i)
             {
                 auto* child = lv_obj_get_child(parent, i);
                 if (!ContainsManaged(child)) lv_obj_delete(child);
             }
-            RestoreChildren(parent, children);
+            RestoreChildren(parent, children, restoreNativeGeometry);
         }
 
         static bool Changed(const json& previous, const json& data, const char* key)
@@ -376,7 +376,7 @@ namespace Serialization
         }
 
 #endif
-        static void RestoreChildren(lv_obj_t* parent, const json& children)
+        static void RestoreChildren(lv_obj_t* parent, const json& children, bool restoreNativeGeometry = false)
         {
             if (!children.is_array()) return;
             for (const auto& child : children)
@@ -401,7 +401,9 @@ namespace Serialization
                 if (object)
                 {
                     lv_obj_set_parent(object, parent);
-                    if (child.contains("contentChildren")) RestoreChildren(object, child["contentChildren"]);
+                    if (child.contains("contentChildren")) RestoreChildren(object, child["contentChildren"], restoreNativeGeometry);
+                    if (restoreNativeGeometry && child.contains("base"))
+                        LVObject::RestoreSnapshotGeometry(object, child["base"]);
                 }
             }
         }
@@ -790,9 +792,17 @@ namespace Serialization
             if (name == "window")
             {
                 lv_obj_set_height(WindowHeader(object), data.value("headerHeight", 40));
-                if (Changed(previous, data, "headerBase")) LVObject::FromJSON(data["headerBase"], WindowHeader(object));
-                if (Changed(previous, data, "contentBase")) LVObject::FromJSON(data["contentBase"], WindowContent(object));
-                if (Changed(previous, data, "header")) ReplaceChildren(WindowHeader(object), data["header"]);
+                if (Changed(previous, data, "headerBase"))
+                {
+                    LVObject::FromJSON(data["headerBase"], WindowHeader(object));
+                    LVObject::RestoreSnapshotGeometry(WindowHeader(object), data["headerBase"]);
+                }
+                if (Changed(previous, data, "contentBase"))
+                {
+                    LVObject::FromJSON(data["contentBase"], WindowContent(object));
+                    LVObject::RestoreSnapshotGeometry(WindowContent(object), data["contentBase"]);
+                }
+                if (Changed(previous, data, "header")) ReplaceChildren(WindowHeader(object), data["header"], true);
                 if (Changed(previous, data, "children")) ReplaceChildren(WindowContent(object), data["children"]);
                 if (data.contains("title"))
                 {

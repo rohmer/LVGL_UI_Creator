@@ -238,10 +238,15 @@ if(BUILD_TESTING AND UICREATOR_USE_LVGL9)
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/Updates.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/ThemeGallery.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/Variables.cpp"
+        "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/PersistentSettings.cpp"
+        "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/CompositeDelete.cpp"
+        "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/Clock.cpp"
+        "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/WidgetFonts.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/WidgetProperties.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/CommonProperties.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/CompoundProperties.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/ContainerResize.cpp"
+        "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/Docking.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/LinePoints.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/TextNumericProperties.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/WidgetChoices.cpp"
@@ -255,7 +260,10 @@ if(BUILD_TESTING AND UICREATOR_USE_LVGL9)
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/Interactions.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/DesignTools.cpp"
         "${PROJECT_SOURCE_DIR}/Tests/Design/ProjectDesign.cpp"
-        "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/Menus.cpp")
+        "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/Menus.cpp"
+        "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/CanvasContextMenu.cpp"
+        "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/NativeProjectDialogs.cpp"
+        "${PROJECT_SOURCE_DIR}/Tests/Integration/Editor/Clipboard.cpp")
     target_link_libraries(UICreatorEditorTests PRIVATE LVGLRuntime::Runtime UICreatorLanguageModels UICreatorProjectCreation UICreatorImageConversion UICreatorFontConversion UICreatorCodeGeneration LVSerial freetype SDL3::SDL3 spdlog::spdlog_header_only)
     add_dependencies(UICreatorEditorTests UICreatorLanguageModelAssets)
     add_dependencies(UICreatorEditorTests UICreatorProjectCreatorAssets)
@@ -281,6 +289,10 @@ if(BUILD_TESTING AND UICREATOR_USE_LVGL9)
         TIMEOUT "$<IF:$<CONFIG:Debug>,180,45>" LABELS "functional;editor;advanced-keyboard;input-modes")
     add_test(NAME UICreatorEditorInputMatrix COMMAND UICreatorEditorTests --editor-input-matrix)
     add_test(NAME UICreatorContainerResize COMMAND UICreatorEditorTests --container-resize)
+    add_test(NAME UICreatorDocking COMMAND UICreatorEditorTests --docking)
+    set_tests_properties(UICreatorDocking PROPERTIES
+        ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software"
+        TIMEOUT 180 RUN_SERIAL TRUE LABELS "functional;editor;geometry;hierarchy;docking;input;serialization")
     add_test(NAME UICreatorLinePoints COMMAND UICreatorEditorTests --line-points)
     add_test(NAME UICreatorTextNumericEditor COMMAND UICreatorEditorTests --text-numeric-properties)
     add_test(NAME UICreatorWidgetChoices COMMAND UICreatorEditorTests --widget-choices)
@@ -330,6 +342,18 @@ if(BUILD_TESTING AND UICREATOR_USE_LVGL9)
     set_tests_properties(UICreatorVariablesEditor PROPERTIES
         ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software"
         TIMEOUT 120 RUN_SERIAL TRUE LABELS "functional;editor;variables;bindings")
+    add_test(NAME UICreatorPersistentSettingsEditor COMMAND UICreatorEditorTests --persistent-settings "${PROJECT_BINARY_DIR}/persistent-settings-editor-tests")
+    set_tests_properties(UICreatorPersistentSettingsEditor PROPERTIES
+        ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software"
+        TIMEOUT 120 RUN_SERIAL TRUE LABELS "functional;editor;persistent-settings;bindings")
+    add_test(NAME UICreatorCompositeDelete COMMAND UICreatorEditorTests --composite-delete)
+    add_test(NAME UICreatorClockEditor COMMAND UICreatorEditorTests --clock "${PROJECT_BINARY_DIR}/clock-editor-tests")
+    add_test(NAME UICreatorWidgetFonts COMMAND UICreatorEditorTests --widget-fonts)
+    set_tests_properties(UICreatorWidgetFonts PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software" TIMEOUT 180 RUN_SERIAL TRUE LABELS "functional;editor;fonts;widgets")
+    set_tests_properties(UICreatorClockEditor PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software" TIMEOUT 90 RUN_SERIAL TRUE LABELS "functional;editor;clock;widgets")
+    set_tests_properties(UICreatorCompositeDelete PROPERTIES
+        ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software"
+        TIMEOUT 90 RUN_SERIAL TRUE LABELS "functional;editor;input;deletion;composite")
     set_tests_properties(UICreatorThemeGallery PROPERTIES
         ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software"
         TIMEOUT 90 RUN_SERIAL TRUE LABELS "functional;editor;themes;gallery")
@@ -391,6 +415,18 @@ if(BUILD_TESTING AND UICREATOR_USE_LVGL9)
     add_test(NAME UICreatorLanguageModelEditor COMMAND UICreatorEditorTests --language-models)
     set_tests_properties(UICreatorLanguageModelEditor PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software" TIMEOUT 60 LABELS "functional;editor;language-models")
     add_test(NAME UICreatorMenus COMMAND UICreatorEditorTests --menus)
+    add_test(NAME UICreatorCanvasContextMenu COMMAND UICreatorEditorTests --context-menu)
+    add_test(NAME UICreatorNativeProjectDialogs COMMAND UICreatorEditorTests --native-project-dialogs)
+    add_test(NAME UICreatorClipboard COMMAND UICreatorEditorTests --clipboard)
+    set_tests_properties(UICreatorClipboard PROPERTIES
+        ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software"
+        TIMEOUT 180 RUN_SERIAL TRUE LABELS "functional;editor;clipboard;bindings;assets;input")
+    set_tests_properties(UICreatorNativeProjectDialogs PROPERTIES
+        ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software"
+        TIMEOUT 120 RUN_SERIAL TRUE LABELS "functional;editor;files;native;serialization")
+    set_tests_properties(UICreatorCanvasContextMenu PROPERTIES
+        ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software"
+        TIMEOUT 120 RUN_SERIAL TRUE LABELS "functional;editor;menus;context-menu;geometry;input")
     add_test(NAME UICreatorRunMode COMMAND UICreatorEditorTests --run-mode)
     add_test(NAME UICreatorPerformance COMMAND UICreatorEditorTests --performance)
     add_test(NAME UICreatorPolishCore COMMAND UICreatorEditorTests --polish-core)
@@ -584,13 +620,22 @@ if(TARGET UICreatorEditorTests)
     set_tests_properties(UICreatorSession PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software" TIMEOUT 45 LABELS "functional;editor")
 endif()
 
-if(BUILD_TESTING AND UNIX AND NOT APPLE)
+if(BUILD_TESTING AND (WIN32 OR (UNIX AND NOT APPLE)))
     add_executable(UICreatorNativeFileDialogTests Utils/NativeFileDialog.cpp
         "${PROJECT_SOURCE_DIR}/Tests/Integration/NativeFileDialog/Dialog.cpp")
     target_compile_features(UICreatorNativeFileDialogTests PRIVATE cxx_std_17)
+    if(WIN32)
+        target_link_libraries(UICreatorNativeFileDialogTests PRIVATE ole32 shell32 user32)
+    endif()
+    if(MSVC)
+        target_compile_options(UICreatorNativeFileDialogTests PRIVATE /utf-8)
+    endif()
     add_test(NAME UICreatorNativeFileDialog COMMAND UICreatorNativeFileDialogTests
         "${CMAKE_BINARY_DIR}/native-file-dialog-tests-work")
     set_tests_properties(UICreatorNativeFileDialog PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE LABELS "functional;editor;file-dialog")
+endif()
+
+if(BUILD_TESTING AND UNIX AND NOT APPLE)
     add_test(NAME UICreatorFileBrowser COMMAND UICreatorEditorTests --file-browser)
     set_tests_properties(UICreatorFileBrowser PROPERTIES
         ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software"

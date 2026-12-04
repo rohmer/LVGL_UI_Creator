@@ -1,4 +1,5 @@
 #include "MenuToolbarIcons.h"
+#include "NativeProjectDialogTest.h"
 #include "EditorInputTest.h"
 #include "../../../UICreator/Utils/EditorIcons.h"
 #include "../../../UICreator/Utils/ObjectIcons.h"
@@ -20,6 +21,8 @@ constexpr Entry entries[]={
     {"File","New project","new"},{"File","Open project...","open"},{"File","Recent projects","submenu:Recent projects"},
     {"File","Save project","save"},{"File","Save project as...","save-as"},{"File","Exit","exit"},
     {"Edit","Undo","undo"},{"Edit","Redo","redo"},{"Edit","Duplicate selection","duplicate"},{"Edit","Delete selection","delete"},
+    {"Edit","Cut","cut"},{"Edit","Copy","copy"},{"Edit","Paste","paste"},
+    {"Edit","Undock to screen","undock"},
     {"Edit","Align","submenu:Align"},{"Edit","Distribute","submenu:Distribute"},{"Edit","Edit widget events...","events-editor"},
     {"Edit","Layout designer...","layout-designer"},{"Edit","Find property...","property-search"},
     {"Align","Left","align-left"},{"Align","Horizontal centers","align-hcenter"},{"Align","Right","align-right"},
@@ -93,7 +96,7 @@ struct Framebuffer {
     ~Framebuffer(){lv_display_delete(display);lv_display_set_default(previous);}
 };
 void Catalog() {
-    Input::Require(ObjectIcons::Count()==89,"Command icons changed the add-object catalog");
+    Input::Require(ObjectIcons::Count()==90,"Command icons changed the add-object catalog");
     Input::Require(!ObjectIcons::Action(nullptr)&&!ObjectIcons::Action("")&&!ObjectIcons::Action("unknown-action"),"Unknown command silently uses an unrelated icon");
     Input::Require(ObjectIcons::Action("recent:project.json")&&!ObjectIcons::Action("recent:"),"Recent-project icon resolution is incomplete");
     for(const auto& entry:entries)Input::Require(ObjectIcons::Action(entry.action),std::string("Missing action binding: ")+entry.action);
@@ -112,6 +115,7 @@ void Catalog() {
     Input::Require(!keys.empty()&&!ObjectIcons::ActionAt(keys.size()),"Command catalog bounds are inconsistent");
 }
 void Menus(UI& editor,SdlSimulator& simulator,const std::filesystem::path& output) {
+    NativeProjectDialogTest::Picker picker;
     for(const auto* menu:{"File","Edit","View","Assets","Language Models","Export","Debug","Help","Align","Distribute","Show panel"}) {
         editor.MenuAction(std::string("menu:")+menu);lv_obj_update_layout(lv_layer_top());
         for(const auto& entry:entries)if(std::string(entry.menu)==menu) {
@@ -143,10 +147,12 @@ void Menus(UI& editor,SdlSimulator& simulator,const std::filesystem::path& outpu
     resize(width);
     auto* file=Decorated(lv_screen_active(),"menu:File");Input::Click(EditorIcons::Icon(file),simulator);
     auto* open=Input::FindLabel(lv_layer_top(),"Open project...");Input::Require(open,"Clicking a top-menu icon did not open its menu");
+    picker.Cancel();
     Input::Click(IconChild(lv_obj_get_parent(open),ObjectIcons::Action("open")),simulator);
-    auto* dialog=Input::WindowFromTitle("Open project");Input::Require(dialog,"Clicking a menu row icon did not invoke Open project");
-    Input::Click(EditorIcons::Icon(EditorWindow::CloseButton(dialog)),simulator);
-    Input::Require(!Input::WindowFromTitle("Open project"),"Dialog close icon did not preserve its action");
+    Input::Require(picker.calls.size()==1&&picker.calls.back().mode==NativeFileDialog::Mode::Open,
+        "Clicking a menu row icon did not invoke the native Open project picker");
+    Input::Require(lv_obj_get_child_count(lv_layer_top())==0,"Cancelling the native Open picker left a menu or old path dialog open");
+    picker.Check();
 }
 void Toolbar(UI& editor,SdlSimulator& simulator,const std::filesystem::path& output) {
     for(const auto* action:{"undo","redo","run-toggle","zoom-out","zoom-reset","zoom-in","fit-canvas","grid-decrease","grid-increase","screen-add","screen-flow","settings","image-manager","font-manager","minimize"})

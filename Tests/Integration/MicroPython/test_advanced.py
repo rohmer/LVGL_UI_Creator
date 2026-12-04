@@ -5,8 +5,10 @@ import importlib.util
 import sys
 import types
 import unittest
+import tempfile
+from unittest.mock import patch
 
-from test_runtime import binding, Obj, Event
+from test_runtime import binding, Obj, Event, Timer
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -48,10 +50,13 @@ def document():
 class AdvancedTests(unittest.TestCase):
     def setUp(self):
         Obj.created.clear()
+        Timer.created.clear()
         self.lv = binding()
         self.lv.FLEX_FLOW = types.SimpleNamespace(COLUMN=1, ROW=2, ROW_WRAP=3)
         self.lv.EVENT.KEY, self.lv.EVENT.DELETE = 7, 8
+        self.lv.EVENT.STYLE_CHANGED = 9
         self.lv.KEY = types.SimpleNamespace(ESC=27)
+        self.lv.TEXT_ALIGN = types.SimpleNamespace(CENTER=1)
         self.lv.buttonmatrix = Matrix
         Obj.set_style_pad_all = lambda obj, value, selector: None
         Obj.set_flex_grow = lambda obj, value: setattr(obj, "grow", value)
@@ -59,6 +64,8 @@ class AdvancedTests(unittest.TestCase):
         Obj.get_width = lambda obj: obj.width
         Obj.get_height = lambda obj: obj.height
         Obj.get_screen = lambda obj: obj if obj.parent is None else obj.parent.get_screen()
+        default_font = self.lv.font_montserrat_14
+        Obj.get_style_text_font = lambda obj, selector: obj.styles.get(("text_font", selector), obj.parent.get_style_text_font(selector) if obj.parent is not None else default_font)
         Obj.send_event = lambda obj, code, parameter: obj.emit(code)
         Event.get_key = lambda event: 27
         self.original_delete = Obj.delete
@@ -78,6 +85,139 @@ class AdvancedTests(unittest.TestCase):
         Obj.delete = self.original_delete
         sys.modules.pop("lvgl", None)
         sys.modules.pop("uicreator_advanced", None)
+
+    def clock_document(self, **options):
+        return {"canvas": {"width": 320, "height": 240}, "obj": [
+            {"oid": 7, "par": -1, "base": {}, "clock": options}]}
+
+    def test_clock_formats_refresh_and_midnight(self):
+        local = [2028, 2, 29, 0, 5, 0, 1, 60]
+        with patch("time.localtime", side_effect=lambda: tuple(local)):
+            ui = self.UI(self.clock_document()).load()
+            clock = ui.get_object(0, 7)
+            label = ui.get_advanced_part(clock, "Label")
+            self.assertIs(label, ui.get_advanced_part(clock, "Display"))
+            self.assertEqual(ui.get_advanced_value(clock), "12:05 AM")
+            self.assertIsNone(ui._clock_font)
+            self.assertNotIn(("text_font", 0), label.styles)
+            self.assertEqual(len(Timer.created), 1)
+            timer = Timer.created[0]
+            self.assertEqual(timer.period, 30000)
+            ui.set_clock_format(clock, True, False)
+            self.assertEqual(label.get_text(), "00:05")
+            ui.set_clock_format(clock, False, True)
+            self.assertEqual(label.get_text(), "12:05 AM\n2028-02-29")
+            local[3] = 12
+            timer.callback(timer)
+            self.assertEqual(label.get_text(), "12:05 PM\n2028-02-29")
+            local[3] = 23
+            ui.refresh_clock(clock)
+            self.assertEqual(label.get_text(), "11:05 PM\n2028-02-29")
+            ui.set_clock_format(clock, True, True)
+            self.assertEqual(label.get_text(), "23:05\n2028-02-29")
+            local[:] = [2028, 3, 1, 0, 0, 0, 2, 61]
+            timer.callback(timer)
+            self.assertEqual(label.get_text(), "00:00\n2028-03-01")
+            with self.assertRaises(ValueError): ui.set_advanced_value(clock, "12:00")
+            with self.assertRaises(ValueError): ui.set_clock_format(clock, 1, False)
+            ui.deinit()
+            self.assertTrue(timer.deleted)
+            self.assertEqual(ui._timers, [])
+
+    def test_clock_no_unchanged_redraw_and_delete_releases_timer(self):
+        with patch("time.localtime", return_value=(2028, 2, 29, 14, 9, 0, 1, 60)):
+            ui = self.UI(self.clock_document(use24Hour=True)).load()
+            clock = ui.get_object(0, 7)
+            label = ui.get_advanced_part(clock, "Label")
+            timer = Timer.created[0]
+            writes = []
+            setter = label.set_text
+            label.set_text = lambda text: (writes.append(text), setter(text))
+            timer.callback(timer)
+            self.assertEqual(writes, [])
+            clock.delete()
+            self.assertTrue(timer.deleted)
+            self.assertEqual(ui._timers, [])
+            self.assertEqual(ui._advanced.entries, [])
+            timer.callback(timer)  # A stale queued callback never accesses a deleted label.
+            self.assertEqual(writes, [])
+            ui.deinit()
+
+    def test_clock_unavailable_source_and_invalid_date(self):
+        with patch("time.localtime", side_effect=OSError("RTC unavailable")):
+            ui = self.UI(self.clock_document(showDate=True)).load()
+            clock = ui.get_object(0, 7)
+            self.assertEqual(ui.get_advanced_value(clock), "--:--\n---- -- --")
+            with patch("time.localtime", return_value=(2027, 2, 29, 14, 9, 0, 1, 60)):
+                ui.refresh_clock(clock)
+                self.assertEqual(ui.get_advanced_value(clock), "--:--\n---- -- --")
+            ui.deinit()
+
+    def test_compact_clock_font_is_shared_and_outlives_labels(self):
+        self.lv.STYLE = types.SimpleNamespace(TEXT_FONT="text_font")
+        Obj.remove_local_style_prop = lambda obj, prop, selector: obj.styles.pop((prop, selector), None)
+        fonts, destroyed = [], []
+        def load(buffer, size):
+            self.assertEqual(size, len(buffer))
+            self.assertIn(b"head", buffer[:12])
+            font = object()
+            fonts.append((buffer, font))
+            return font
+        def destroy(font):
+            self.assertTrue(all(obj.deleted for obj in Obj.created if obj.styles.get(("text_font", 0)) is font))
+            destroyed.append(font)
+        self.lv.binfont_create_from_buffer = load
+        self.lv.binfont_destroy = destroy
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                (Path(directory) / "clock_font.bin").write_bytes((ROOT / "LVSerial/Serialization/ClockFont.bin").read_bytes())
+                document = self.clock_document(useCompactFont=True, compactFontAsset="clock_font.bin")
+                other = copy.deepcopy(document["obj"][0]);other["oid"] = 8;document["obj"].append(other)
+                ui = self.UI(document, asset_root=directory).load()
+                first, second = ui.get_object(0, 7), ui.get_object(0, 8)
+                self.assertEqual(len(fonts), 1)
+                self.assertIs(ui.get_advanced_part(first, "Label").styles["text_font", 0], fonts[0][1])
+                self.assertIs(ui.get_advanced_part(second, "Label").styles["text_font", 0], fonts[0][1])
+                ui.set_clock_compact_font(first, False)
+                self.assertNotIn(("text_font", 0), ui.get_advanced_part(first, "Label").styles)
+                ui.set_clock_compact_font(first, True)
+                self.assertEqual(len(fonts), 1)
+                first.delete()
+                self.assertEqual(destroyed, [])
+                ui.deinit()
+                self.assertEqual(destroyed, [fonts[0][1]])
+                self.assertIsNone(ui._clock_font)
+                ui.deinit()
+                self.assertEqual(len(destroyed), 1)
+        finally:
+            del Obj.remove_local_style_prop
+
+    def test_compact_clock_requires_enabled_loader_and_exported_asset(self):
+        with self.assertRaisesRegex(ValueError, "not included"):
+            self.UI(self.clock_document(useCompactFont=True)).load()
+        with self.assertRaisesRegex(RuntimeError, "LV_USE_FS_MEMFS"):
+            self.UI(self.clock_document(useCompactFont=True, compactFontAsset="clock_font.bin")).load()
+
+    def test_date_popup_inherits_owner_font_without_replacing_child_overrides(self):
+        ui = self.UI(document()).load()
+        date = ui.get_object(0, 4)
+        selected, replacement, child = object(), object(), object()
+        date.set_style_text_font(selected, 0)
+        ui.open_date_picker(date)
+        popup = ui.get_advanced_part(date, "Popup")
+        calendar = ui.get_advanced_part(date, "Calendar")
+        self.assertIs(popup.styles["text_font", 0], selected)
+        calendar.set_style_text_font(child, 0)
+        popup.set_style_text_font(child, 4)
+        date.set_style_text_font(replacement, 0)
+        date.emit(self.lv.EVENT.STYLE_CHANGED)
+        self.assertIs(popup.styles["text_font", 0], replacement)
+        self.assertIs(calendar.styles["text_font", 0], child)
+        self.assertIs(popup.styles["text_font", 4], child)
+        ui.close_date_picker(date)
+        ui.open_date_picker(date)
+        self.assertIs(popup.styles["text_font", 0], replacement)
+        ui.deinit()
 
     def test_radio_exclusivity_disabled_and_root_events(self):
         ui = self.UI(document()).load()

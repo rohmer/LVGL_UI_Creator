@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "lvgl_persistent_settings.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -79,6 +80,18 @@ extern "C"
         size_t screen, int32_t saved_id, lv_event_t *event, void *user_data);
     bool lvgl_runtime_set_event_callback(lvgl_runtime_t *runtime,
         lvgl_runtime_event_callback_t callback, void *user_data);
+    /* Optional typed persistence for variable persistentSetting metadata.
+     * Registration immediately reads settings without writing missing defaults.
+     * A failed read blocks that binding's writes until a successful refresh.
+     * Errors are available through lvgl_runtime_error(); failed writes/commits
+     * remain pending for retry. NULL detaches only when no writes are pending.
+     * Refresh preserves pending edits. Explicit commit includes manual bindings.
+     * All calls run on the LVGL thread, outside provider callbacks. */
+    bool lvgl_runtime_set_settings_provider(lvgl_runtime_t *runtime,
+        const lvgl_settings_provider_t *provider, void *context);
+    bool lvgl_runtime_refresh_settings(lvgl_runtime_t *runtime);
+    bool lvgl_runtime_commit_settings(lvgl_runtime_t *runtime);
+    size_t lvgl_runtime_settings_pending_count(const lvgl_runtime_t *runtime);
     const char *lvgl_runtime_backend(void);
     const char *lvgl_runtime_error(const lvgl_runtime_t *runtime);
     size_t lvgl_runtime_screen_count(const lvgl_runtime_t *runtime);

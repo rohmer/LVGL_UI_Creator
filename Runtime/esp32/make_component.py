@@ -269,7 +269,8 @@ def make_component(inputs, output: Path, *, color_depth=16, default_font=14, emb
             destination.parent.mkdir(exist_ok=True)
             destination.write_bytes(project["bytes"])
         own = Path(__file__).parent
-        for name in ("include/lvgl_pb_esp32.h", "src/lvgl_pb_esp32.cpp", "README.md", "sdkconfig.defaults"):
+        for name in ("include/lvgl_pb_esp32.h", "include/lvgl_persistent_settings_espos.hpp",
+                     "src/lvgl_pb_esp32.cpp", "README.md", "PersistentSettings.md", "sdkconfig.defaults"):
             copy_file(own / name, stage / name)
         copy_file(own / "Kconfig", stage / "Kconfig")
         for name in ("CMakeLists.txt", "sdkconfig.defaults", "main/CMakeLists.txt", "main/Kconfig.projbuild", "main/main.c"):

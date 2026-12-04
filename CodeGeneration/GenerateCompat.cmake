@@ -2,6 +2,12 @@ file(READ "${SOURCE_DIR}/Targets/Compat9.h" COMPAT9_SOURCE)
 file(READ "${SOURCE_DIR}/Targets/Compat8.h" COMPAT8_SOURCE)
 configure_file("${SOURCE_DIR}/Targets/CompatSource.h.in" "${OUTPUT_DIR}/Targets/CompatSource.h" @ONLY)
 find_program(keyboard_python NAMES python3 python REQUIRED)
+execute_process(COMMAND "${keyboard_python}" "${SOURCE_DIR}/EmbedPersistentSettings.py"
+    "${SOURCE_DIR}/../Runtime" "${OUTPUT_DIR}/PersistentSettingsSource.h"
+    RESULT_VARIABLE settings_result)
+if(NOT settings_result EQUAL 0)
+    message(FATAL_ERROR "Cannot embed persistent settings provider headers")
+endif()
 execute_process(COMMAND "${keyboard_python}" "${SOURCE_DIR}/EmbedAdvancedControls.py"
     "${SOURCE_DIR}/../LVSerial/Serialization/AdvancedControlsRuntime.h" "${OUTPUT_DIR}/AdvancedControlsSource.h"
     RESULT_VARIABLE advanced_controls_result)

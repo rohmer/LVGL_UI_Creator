@@ -10,6 +10,24 @@ library inside the editor; Escape returns to Design. **Edit > Edit widget
 events…** adds code callbacks and actions; the **Events** section in Properties
 opens the same editor for any widget. See [widget events and code](Events.md).
 **Debug > Validate screen…** checks the design.
+
+Add **Advanced Widgets > Clock** for a live digital clock. Its properties offer
+**24-hour time** and **Display: Time only / Time and date**. It renders immediately
+and refreshes every 30 seconds; dates use `YYYY-MM-DD`. The editor uses the host
+clock, while exported projects use the device's local clock and time zone. Set
+the device RTC or synchronize its system time in firmware. Only display options
+are saved, so loading a screen always resumes the current time.
+The Clock uses the current font by default. **Use compact clock font** is an
+optional smaller built-in font for clock characters; uncheck it to inherit the
+current font again. Hover over Screen Memory to see widget and shared-font totals.
+
+Every widget has a **Font** selector in Properties. Leave it on **Default / theme
+font** to use its normal inherited or themed font, or choose a project/built-in
+font for that widget. **Default / applied style font** indicates that a shared
+style supplies the baseline. Selecting Default removes the widget's main-font
+override while preserving separate part/state styles. Date Picker popups follow
+their owner's font as well.
+
 **Language Models > Model playground…** compares prediction tries before loading.
 **Export > Build, flash and serial monitor…** runs installed Arduino, ESP-IDF
 or CMake tools. See [the workflow guide](../EDITOR_WORKFLOWS.md).
@@ -25,7 +43,7 @@ The menu bar groups commands by task:
 | Menu | Commands |
 | --- | --- |
 | File | New, Open, Recent projects, Import Figma design…, Import SquareLine project…, Save project…, Exit |
-| Edit | Undo/Redo, Duplicate/Delete, Align/Distribute and widget event actions |
+| Edit | Undo/Redo, Cut/Copy/Paste, Duplicate/Delete, Undock to screen, Align/Distribute and widget event actions |
 | View | Fit canvas, Actual size (100%), zoom, Show panel, Restore all panels and workspace preferences |
 | Assets | Theme gallery, reusable components, project fonts/images and converters |
 | Language Models | Generate, load or compare models in the playground |
@@ -36,8 +54,15 @@ The menu bar groups commands by task:
 Use Alt+F/E/V/A/L/X/D/H to open File/Edit/View/Assets/Language Models/Export/Debug/Help.
 Within a menu, Up/Down selects a command, Right opens a submenu, Left returns to
 its parent and Enter activates the selected command. Escape returns from a
-submenu first, then closes the top-level menu. **File > Save project…** opens
-the save dialog; Ctrl+S uses the same command.
+submenu first, then closes the top-level menu.
+
+**File > Open project…** (Ctrl+O) and **Save project as…** (Ctrl+Shift+S) use the
+standard file picker for your operating system. Open accepts editor JSON,
+device Protobuf (`.pb`) and PanelForge XML (`.xml`). Save As suggests a `.json`
+filename for the editable project; cancelling either picker keeps the current
+document. **Save project** (Ctrl+S) writes directly to the existing editor-project
+path. Untitled projects and opened Protobuf/XML files use Save As so their source
+files remain intact.
 
 The app checks GitHub for updates in the background when it starts and opens
 the update window only when a newer stable release is available. Current
@@ -74,9 +99,9 @@ Export dialogs offer an LVGL target and **Check project before export**. C prefl
 
 Click an entry in Widgets, Advanced Widgets, Dialogs, or Custom to create that component in the simulator. The selected hierarchy node determines its parent. Select Screen to create a top-level widget.
 
-The Custom tab provides Text box and Layer view using LVGL 9.6 controls. Text box combines a caption, editable text, and increment/decrement buttons, with optional numeric range and step. Layer view provides independent, selectable, expandable tree rows. Its property editor shows stable layer IDs, with parent 0 indicating a root row. Removing a layer in the editor also removes its descendants.
+The Custom tab provides Value spinner and Layer view using LVGL 9.6 controls. Value spinner combines a caption, editable text, and increment/decrement buttons, with optional numeric range and step. Layer view provides independent, selectable, expandable tree rows. Its property editor shows stable layer IDs, with parent 0 indicating a root row. Removing a layer in the editor also removes its descendants.
 
-Text areas and Custom Text boxes have an **Input mode** property:
+Text areas and Custom Value spinners have an **Input mode** property:
 
 - **Alpha Numeric** (default) accepts unrestricted text, including spaces, punctuation and Unicode.
 - **Upper case** converts letters to uppercase and locks Advanced Keyboard to uppercase letters.
@@ -85,7 +110,7 @@ Text areas and Custom Text boxes have an **Input mode** property:
 
 The mode applies to physical keyboard input, pasted text, suggestions and autocorrect. Advanced Keyboard follows each selected field's mode. Existing maximum length and accepted-character restrictions still apply. Input modes are saved in projects and included in C, MicroPython, Protobuf and XML exports; plain text fields do not require the full Advanced Keyboard engine.
 
-Custom widget properties, internal styles, contents, selection, and expansion are saved through LVSerial under `textBox` and `layerView` records. Document widgets placed inside a Layer view keep their content host when a project is reloaded.
+Custom widget properties, internal styles, contents, selection, and expansion are saved through LVSerial under `textBox` and `layerView` records. Value spinner retains the `textBox` record key so existing projects need no migration. Document widgets placed inside a Layer view keep their content host when a project is reloaded.
 
 On Windows, Breakpad is enabled before the editor initializes and writes local crash dumps to `%LOCALAPPDATA%\LVGL_UI_Creator\CrashDumps`. Set `UICREATOR_DUMP_DIR` to override this directory. No crash-generation server or upload service is required. Keep the matching executable and PDB files to inspect dumps in a debugger.
 
@@ -217,6 +242,22 @@ With Snap enabled, dragged widgets snap to the grid and nearby sibling/parent ed
 
 Use the top-level **Assets** menu for **Project fonts…**, **Project images…**, **Add font…**, and **Convert images…**. The bottom Assets tab also provides shortcuts to the resource managers.
 
+### Docking widgets to containers
+
+In Design, drag a widget onto the content area of a container or window and release
+it to dock it there. The widget becomes a child of that container in Hierarchy;
+moving the container then carries the widget and its descendants with it. Docking
+preserves the widget's position on the screen. You can also dock a selected group
+or nest one container inside another.
+
+Select a widget and look under **Properties > Docking** to see its container.
+Choose **Undock to screen** there or in the **Edit** menu to make it a direct
+child of the screen while keeping its position and its own children. The command
+works on selected groups and is disabled when there is nothing eligible to
+undock. Dropping on empty screen space keeps the current parent; use Undock to
+detach it explicitly. Docking and undocking support Undo/Redo and are retained
+when saving, reopening and exporting the project.
+
 
 ### Selecting and editing groups
 
@@ -224,7 +265,20 @@ Shift-click widgets in the simulator or Hierarchy to add/remove them from the se
 
 Drag any selected widget to move the group. Zoom is accounted for, snapping uses the grabbed widget as the group anchor, and relative offsets stay intact. Selected parents carry their children once, even if those children are also selected.
 
+Use **Edit > Cut / Copy / Paste** or Ctrl+X / Ctrl+C / Ctrl+V to transfer the
+selected widgets. Containers include their children, and Paste creates new
+editable widgets. When typing in a text field, the same commands edit its text.
+Cut and Paste participate in Undo/Redo.
+
 Use **Edit > Align** for left/right/top/bottom or horizontal/vertical-center alignment to the selection's combined bounds. **Edit > Distribute** spaces eligible sibling widgets horizontally or vertically. **Edit > Duplicate selection** (Ctrl+D) copies selected widget trees, offsets them, and reuses shared image/font catalogs and variables. **Edit > Delete selection** or Delete removes the selected widget trees without deleting the screen. Align, duplicate and delete are also available after selecting widgets in Hierarchy.
+
+Right-click a selected widget or empty canvas space in Design for **Align** and
+**Distribute**. The menu keeps the current group selected; right-clicking an
+unselected widget selects it first. Align requires at least two selected widgets;
+Distribute requires at least three movable siblings. Unavailable commands are
+dimmed. Click outside the menu, right-click again, or press Escape to dismiss it.
+When the selection contains a docked widget, **Undock to screen** also appears;
+it preserves screen position and carries each selected container's children with it.
 
 Each group move, alignment, duplication or deletion is one undo/redo step. Undo restores the previous multi-selection alongside project objects. Selection and marquee overlays are editor-only and are not saved into JSON, Protobuf or generated C.
 

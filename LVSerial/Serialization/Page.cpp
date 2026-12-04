@@ -83,6 +83,7 @@ namespace Serialization
             int parent;
             json hostPath;
             int hostIndex;
+            const json* record;
         };
         std::unordered_map<int, Entry> entries;
         std::vector<int> order;
@@ -97,7 +98,8 @@ namespace Serialization
             {
                 if(auto* data=static_cast<ObjectUserData*>(lv_obj_get_user_data(object)))data->objectID=static_cast<unsigned>(id);
                 const int parent = record.value("par", -1);
-                entries.emplace(id, Entry{object, parent, record.value("hostPath", json::array()), record.value("hostIndex", -1)});
+                entries.emplace(id, Entry{object, parent, record.value("hostPath", json::array()), record.value("hostIndex", -1),
+                    &record});
                 order.push_back(id);
                 objects.push_back(object);
             }
@@ -136,6 +138,31 @@ namespace Serialization
         std::stable_sort(placement.begin(), placement.end(), [&](int left, int right) { return entries.at(left).hostIndex < entries.at(right).hostIndex; });
         for (const int id : placement)
             if (entries.at(id).hostIndex >= 0) lv_obj_move_to_index(entries.at(id).object, entries.at(id).hostIndex);
+#if LVGL_VERSION_MAJOR >= 9 || defined(LV_RUNTIME_PORTABLE)
+        // Bounded scrolling during object construction sees no authored
+        // children yet. Restore offsets once the complete hierarchy has layout.
+        lv_obj_update_layout(rollback.screen);
+        const auto restoreScroll = [](lv_obj_t* object, const json& settings, const char* key) {
+            if (!object) return;
+            const auto base = settings.find(key);
+            if (base == settings.end() || !base->is_object()) return;
+            const auto scroll = base->find("scroll");
+            if (scroll != base->end() && scroll->is_object())
+                lv_obj_scroll_to(object, scroll->value("x", 0), scroll->value("y", 0), LV_ANIM_OFF);
+        };
+        for (const int id : order)
+        {
+            const auto& entry = entries.at(id);
+            restoreScroll(entry.object, *entry.record, "base");
+            const auto window = entry.record->find("window");
+            if (window != entry.record->end() && window->is_object() &&
+                std::string(ObjectSerializer::TypeName(entry.object)) == "window")
+            {
+                restoreScroll(ExtendedWidgets::WindowHeader(entry.object), *window, "headerBase");
+                restoreScroll(ExtendedWidgets::WindowContent(entry.object), *window, "contentBase");
+            }
+        }
+#endif
         std::map<int, lv_obj_t*> targets;
         for (const auto& entry : entries) targets.emplace(entry.first, entry.second.object);
         AdvancedKeyboard::BindTargets(rollback.screen, targets);

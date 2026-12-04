@@ -80,13 +80,25 @@ std::vector<UI::MenuItem> UI::MenuItems(const std::string& name) const
         add("Undo", "undo", "Ctrl+Z", canEdit && CanUndo());
         add("Redo", "redo", "Ctrl+Y", canEdit && CanRedo());
         separator();
+        add("Cut", "cut", "Ctrl+X", CanClipboardAction("cut"));
+        add("Copy", "copy", "Ctrl+C", CanClipboardAction("copy"));
+        add("Paste", "paste", "Ctrl+V", CanClipboardAction("paste"));
+        separator();
         add("Duplicate selection", "duplicate", "Ctrl+D", canEdit && SelectionCount());
         add("Delete selection", "delete", "Delete", canEdit && SelectionCount());
+        add("Undock to screen", "undock", "", canEdit && CanUndockSelection());
         separator();
         child("Align", "Align", align(1) || align(2));
         child("Distribute", "Distribute", distribute(1) || distribute(2));
         separator(); add("Edit widget events...", "events-editor", "", canEdit && SelectionCount());
         add("Layout designer...","layout-designer","",canEdit);add("Find property...","property-search","Ctrl+Shift+F",canEdit);
+    } else if (name == "Canvas context") {
+        child("Align", "Align", align(1) || align(2));
+        child("Distribute", "Distribute", distribute(1) || distribute(2));
+        if(CanUndockSelection()) {
+            separator();
+            add("Undock to screen", "undock", "", canEdit);
+        }
     } else if (name == "Align") {
         add("Left", "align-left", "", align(1));
         add("Horizontal centers", "align-hcenter", "", align(1));
@@ -184,6 +196,7 @@ void UI::CloseMenu()
 {
     auto* popup = menuPopup; menuPopup = nullptr;
     menuFrames.clear(); menuName.clear();
+    canvasContextMenu = false;
     for (const auto& item : menuButtons) lv_obj_remove_state(item.second, LV_STATE_CHECKED);
     if (popup) lv_obj_delete(popup);
 }
@@ -215,9 +228,11 @@ void UI::ShowMenuPanel(const std::string& name, int x, int y, size_t depth, lv_o
     if (entries.empty()) return;
     const int displayWidth = lv_display_get_horizontal_resolution(nullptr), displayHeight = lv_display_get_vertical_resolution(nullptr);
     const int width = (std::max)(1, (std::min)(320, displayWidth - 8));
+    const int topInset = canvasContextMenu ? 4 : 36;
+    const int leftInset = canvasContextMenu ? 4 : 0;
     auto* panel = lv_obj_create(menuPopup);
-    lv_obj_set_pos(panel, std::clamp(x, 0, (std::max)(0, displayWidth - width)), 0);
-    lv_obj_set_size(panel, width, LV_SIZE_CONTENT); lv_obj_set_style_max_height(panel, (std::max)(1, displayHeight - 40), 0);
+    lv_obj_set_pos(panel, std::clamp(x, leftInset, (std::max)(leftInset, displayWidth - width - leftInset)), 0);
+    lv_obj_set_size(panel, width, LV_SIZE_CONTENT); lv_obj_set_style_max_height(panel, (std::max)(1, displayHeight - topInset - 4), 0);
     lv_obj_set_style_bg_color(panel, lv_color_hex(EditorStyle::Surface), 0);
     lv_obj_set_style_border_color(panel, lv_color_hex(EditorStyle::Border), 0);
     lv_obj_set_style_border_width(panel, 1, 0); lv_obj_set_style_radius(panel, 5, 0);
@@ -283,26 +298,34 @@ void UI::ShowMenuPanel(const std::string& name, int x, int y, size_t depth, lv_o
     }
     menuFrames.push_back(std::move(frame));
     lv_obj_update_layout(panel);
-    const int top = std::clamp(y, 36, (std::max)(36, displayHeight - int(lv_obj_get_height(panel)) - 1));
-    lv_obj_set_y(panel, top - 36);
+    const int bottomInset = canvasContextMenu ? 4 : 1;
+    const int top = std::clamp(y, topInset, (std::max)(topInset, displayHeight - int(lv_obj_get_height(panel)) - bottomInset));
+    lv_obj_set_y(panel, top - lv_obj_get_y(menuPopup));
     for (size_t index = 0; index < menuFrames.back().rows.size(); ++index)
         if (!lv_obj_is_disabled(menuFrames.back().rows[index])) { FocusMenuRow(depth, static_cast<int>(index)); break; }
 }
-void UI::OpenMenu(const std::string& name, int x)
+void UI::OpenCanvasContextMenu(int x, int y)
+{
+    if(Running() || fileDialog || restoringHistory || editDepth)return;
+    OpenMenu("Canvas context", x, y, true);
+}
+void UI::OpenMenu(const std::string& name, int x, int y, bool context)
 {
     CloseMenu();
     if (MenuItems(name).empty()) return;
     menuName = name;
+    canvasContextMenu = context;
     const auto top = menuButtons.find(name); if (top != menuButtons.end()) lv_obj_add_state(top->second, LV_STATE_CHECKED);
     menuPopup = lv_obj_create(lv_layer_top());
-    lv_obj_set_pos(menuPopup, 0, 36);
-    lv_obj_set_size(menuPopup, LV_PCT(100), (std::max)(1, lv_display_get_vertical_resolution(nullptr) - 36));
+    const int popupY = context ? 0 : 36;
+    lv_obj_set_pos(menuPopup, 0, popupY);
+    lv_obj_set_size(menuPopup, LV_PCT(100), (std::max)(1, lv_display_get_vertical_resolution(nullptr) - popupY));
     lv_obj_set_style_bg_opa(menuPopup, LV_OPA_TRANSP, 0); lv_obj_set_style_border_width(menuPopup, 0, 0);
     lv_obj_set_style_pad_all(menuPopup, 0, 0); lv_obj_set_scrollable(menuPopup, false);
     lv_obj_add_event_cb(menuPopup, [](lv_event_t* event) {
         if (lv_event_get_target_obj(event) == lv_event_get_current_target_obj(event)) static_cast<UI*>(lv_event_get_user_data(event))->CloseMenu();
     }, LV_EVENT_CLICKED, this);
-    ShowMenuPanel(name, x, 36, 0);
+    ShowMenuPanel(name, x, y, 0);
 }
 bool UI::HandleMenuKey(int key, bool control, bool shift)
 {
@@ -319,6 +342,9 @@ bool UI::HandleMenuKey(int key, bool control, bool shift)
         if (key == 'n' && !fileDialog) action = "new"; else if (key == 'o' && !fileDialog) action = "open"; else if (key == 's' && !fileDialog) action = "save";
         else if (key == 'z' && !fileDialog && (shift ? CanRedo() : CanUndo())) action = shift ? "redo" : "undo";
         else if (key == 'y' && !fileDialog && CanRedo()) action = "redo";
+        else if (key == 'x' && CanClipboardAction("cut")) action = "cut";
+        else if (key == 'c' && CanClipboardAction("copy")) action = "copy";
+        else if (key == 'v' && CanClipboardAction("paste")) action = "paste";
         else if (key == 'd' && !fileDialog && SelectionCount()) action = "duplicate";
         if (!action.empty()) MenuAction(action);
         return true;
@@ -331,6 +357,7 @@ bool UI::HandleMenuKey(int key, bool control, bool shift)
         OpenMenuChild(depth, frame.focused); return true;
     }
     if (key == SDLK_LEFT || key == SDLK_RIGHT) {
+        if(canvasContextMenu)return true;
         size_t index = 0; while (index < 8 && menuName != menus[index]) ++index;
         MenuAction(std::string("menu:") + menus[(index + (key == SDLK_LEFT ? 7 : 1)) % 8]); return true;
     }

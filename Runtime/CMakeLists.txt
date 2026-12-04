@@ -60,7 +60,24 @@ if(BUILD_TESTING AND TARGET UICreatorCodeGenFixture)
     add_test(NAME LVGLRuntimeUnit COMMAND LVGLProjectUnitTests "[runtime]")
     add_test(NAME LVGLGeneratorUnit COMMAND LVGLProjectUnitTests "[targets]")
     set_tests_properties(LVGLRuntimeUnit LVGLGeneratorUnit PROPERTIES TIMEOUT 60)
+    add_executable(LVGLPersistentSettingsAdapterTests ../Tests/Integration/Runtime/PersistentSettingsAdapter.cpp)
+    target_compile_features(LVGLPersistentSettingsAdapterTests PRIVATE cxx_std_20)
+    target_include_directories(LVGLPersistentSettingsAdapterTests PRIVATE
+        "${PROJECT_SOURCE_DIR}/Tests/Integration/Runtime/PersistentSettingsFake"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/esp32/include")
+    add_test(NAME LVGLPersistentSettingsAdapter COMMAND LVGLPersistentSettingsAdapterTests)
+    set_tests_properties(LVGLPersistentSettingsAdapter PROPERTIES TIMEOUT 30 LABELS "functional;runtime;settings;esp-os")
     if(LVGL_RUNTIME_TARGET STREQUAL "9.6")
+        add_executable(LVGLClockTests ../Tests/Integration/Clock.cpp)
+        target_compile_features(LVGLClockTests PRIVATE cxx_std_17)
+        target_link_libraries(LVGLClockTests PRIVATE LVGLRuntime::Runtime LVSerial)
+        add_test(NAME LVGLClock COMMAND LVGLClockTests "${PROJECT_BINARY_DIR}/clock-tests")
+        set_tests_properties(LVGLClock PROPERTIES TIMEOUT 30 FIXTURES_SETUP ClockFixture LABELS "functional;runtime;clock;protobuf;xml")
+        add_executable(LVGLClockFontTests ../Tests/Integration/ClockFont.cpp)
+        target_link_libraries(LVGLClockFontTests PRIVATE LVSerial)
+        target_compile_features(LVGLClockFontTests PRIVATE cxx_std_17)
+        add_test(NAME LVGLClockFont COMMAND LVGLClockFontTests)
+        set_tests_properties(LVGLClockFont PROPERTIES TIMEOUT 30 LABELS "functional;clock;fonts;memory")
         add_executable(LVGLBoardEventCallbackTests ../Tests/Integration/Runtime/BoardEventCallbacks.cpp linux/Board.cpp)
         target_compile_features(LVGLBoardEventCallbackTests PRIVATE cxx_std_17)
         target_include_directories(LVGLBoardEventCallbackTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/linux/include" "${CMAKE_CURRENT_SOURCE_DIR}/windows/include")
@@ -137,6 +154,16 @@ if(BUILD_TESTING AND TARGET UICreatorCodeGenFixture)
         -P "${PROJECT_SOURCE_DIR}/Tests/Integration/Runtime/Minimal/VerifyAdvancedControls.cmake")
     set_tests_properties(LVGLRuntimeAdvancedControlsMinimal PROPERTIES TIMEOUT 240 DEPENDS UICreatorAdvancedControls
         LABELS "functional;firmware;protobuf;minimal;advanced-controls")
+    if(TARGET LVGLClockTests)
+        add_test(NAME LVGLRuntimeClockMinimal COMMAND "${CMAKE_COMMAND}"
+            "-DSOURCE_ROOT=${PROJECT_SOURCE_DIR}" "-DBINARY_DIR=${PROJECT_BINARY_DIR}/minimal-clock"
+            "-DPROJECT_FILE=${PROJECT_BINARY_DIR}/clock-tests/fixture.pb"
+            "-DPYTHON=${Python3_EXECUTABLE}" "-DPARENT_GENERATOR=${CMAKE_GENERATOR}"
+            "-DPARENT_TOOLCHAIN=${CMAKE_TOOLCHAIN_FILE}" "-DPARENT_EMULATOR_SETTINGS=${controls_minimal_emulator_settings}"
+            -P "${PROJECT_SOURCE_DIR}/Tests/Integration/Runtime/Minimal/VerifyClock.cmake")
+        set_tests_properties(LVGLRuntimeClockMinimal PROPERTIES TIMEOUT 240 FIXTURES_REQUIRED ClockFixture
+            LABELS "functional;firmware;clock;protobuf;minimal")
+    endif()
     add_test(NAME LVGLRuntimeEventsMinimal COMMAND "${CMAKE_COMMAND}"
         "-DSOURCE_ROOT=${PROJECT_SOURCE_DIR}" "-DBINARY_DIR=${PROJECT_BINARY_DIR}/minimal-widget-events"
         "-DPYTHON=${Python3_EXECUTABLE}" "-DPARENT_GENERATOR=${CMAKE_GENERATOR}"

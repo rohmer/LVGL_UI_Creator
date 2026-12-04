@@ -125,6 +125,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="CodeGeneratorBase.h" /><ClInclude Include="CCodeGenerator.h" /><ClInclude Include="MicroPythonCodeGenerator.h" /><ClInclude Include="XmlCodeGenerator.h" /><ClInclude Include="FigmaImporter.h" /><ClInclude Include="SquareLineImporter.h" /><ClInclude Include="SquareLineFontAssets.h" /><ClInclude Include="CRuntime.h" />
+    <ClInclude Include="CPersistentSettings.h" />
     <ClInclude Include="ResultItem.h" />
     <ClInclude Include="ResultsLog.h" />
   </ItemGroup>

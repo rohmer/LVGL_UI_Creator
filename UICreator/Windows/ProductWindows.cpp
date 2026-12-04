@@ -112,7 +112,19 @@ void ProductWindows::Message(const char* title,const std::string& text)
 void ProductWindows::Shortcuts()
 {
     auto* content = Create("Keyboard shortcuts", 480);
-    Text(content, "Projects\nCtrl+N  New     Ctrl+O  Open     Ctrl+S  Save\nF5  Standalone Protobuf viewer     F6  Run / Design\nEscape  Leave Run mode\n\nEditing\nCtrl+Z  Undo     Ctrl+Y / Ctrl+Shift+Z  Redo\nCtrl+D  Duplicate     Delete  Delete selection\nArrow keys  Nudge 1 px     Shift+Arrow  Nudge 10 px\nShift+click  Add/remove selection\n\nCanvas\nWheel  Zoom at pointer     Middle drag  Pan\nFit  Fit preview     Click zoom percentage  Reset to 100%\n\nWorkspace\nAlt+F / E / V / A  File / Edit / View / Assets\nAlt+L / X / D / H  Language Models / Export / Debug / Help\nMenus: arrows to navigate, Enter to choose, Escape to go back or close\nView > Restore all panels  Reopen hidden panels");
+    Text(content,
+        "Projects\nCtrl+N  New     Ctrl+O  Open     Ctrl+S  Save\n"
+        "Ctrl+Shift+S  Save As\nF5  Standalone Protobuf viewer     F6  Run / Design\nEscape  Leave Run mode\n\n"
+        "Editing\nCtrl+Z  Undo     Ctrl+Y / Ctrl+Shift+Z  Redo\n"
+        "Ctrl+X  Cut     Ctrl+C  Copy     Ctrl+V  Paste\n"
+        "Ctrl+D  Duplicate     Delete  Delete selection\n"
+        "Arrow keys  Nudge 1 px     Shift+Arrow  Nudge 10 px\nShift+click  Add/remove selection\n\n"
+        "Canvas\nWheel  Zoom at pointer     Middle drag  Pan\n"
+        "Fit  Fit preview     Click zoom percentage  Reset to 100%\n\n"
+        "Workspace\nAlt+F / E / V / A  File / Edit / View / Assets\n"
+        "Alt+L / X / D / H  Language Models / Export / Debug / Help\n"
+        "Menus: arrows to navigate, Enter to choose, Escape to go back or close\n"
+        "View > Restore all panels  Reopen hidden panels");
     Button(content, "Close", [] { Close(); });
 }
 void ProductWindows::Welcome(const std::vector<std::string>& recent, std::function<void(std::string)> action)

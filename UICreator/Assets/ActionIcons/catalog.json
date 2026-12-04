@@ -905,6 +905,26 @@
       ],
       "primitives": 13,
       "svg": "svg/action.check_update.svg"
+    },
+    {
+      "id": 88,
+      "key": "action.undock",
+      "name": "Undock to screen",
+      "aliases": [
+        "undock"
+      ],
+      "primitives": 8,
+      "svg": "svg/action.undock.svg"
+    },
+    {
+      "id": 89,
+      "key": "action.cut",
+      "name": "Cut",
+      "aliases": [
+        "cut"
+      ],
+      "primitives": 5,
+      "svg": "svg/action.cut.svg"
     }
   ]
 }

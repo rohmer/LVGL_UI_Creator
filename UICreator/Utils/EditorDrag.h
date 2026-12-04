@@ -12,6 +12,7 @@
 namespace EditorDrag
 {
     using Completion = void (*)(lv_obj_t*);
+    using Drop = void (*)(lv_obj_t*,lv_point_t);
 
     struct Drag
     {
@@ -23,6 +24,7 @@ namespace EditorDrag
         bool moved = false;
         bool documentObject = false;
         EditorEdit::Observer* history = nullptr;
+        Drop drop = nullptr;
     };
 
     inline void HandleEvent(lv_event_t* event)
@@ -40,10 +42,16 @@ namespace EditorDrag
         {
             if(drag->documentObject)EditorGrid::Clear(drag->target);
             const bool moved = drag->moved;
+            lv_point_t point{};
+            if(drag->pointer)lv_indev_get_point(drag->pointer,&point);
+            const auto drop=drag->drop;
+            const auto completion=drag->completion;
+            auto* target=drag->target;
             drag->moved = false;
             drag->pointer = nullptr;
-            if (moved && drag->completion) drag->completion(drag->target);
             auto* history=drag->history;drag->history=nullptr;
+            if(moved&&code==LV_EVENT_RELEASED&&drop)drop(target,point);
+            if(moved&&completion&&lv_obj_is_valid(target))completion(target);
             if(history && EditorEdit::observer==history)history->EndEdit();
             return;
         }
@@ -104,7 +112,7 @@ namespace EditorDrag
         lv_obj_set_pos(drag->target, x, y);
     }
 
-    inline void Attach(lv_obj_t* handle, lv_obj_t* target, Completion completion = nullptr, bool documentObject = false)
+    inline void Attach(lv_obj_t* handle, lv_obj_t* target, Completion completion = nullptr, bool documentObject = false, Drop drop = nullptr)
     {
         if (!documentObject)
         {
@@ -115,6 +123,7 @@ namespace EditorDrag
         }
         auto* drag = new Drag{target, completion};
         drag->documentObject = documentObject;
+        drag->drop = drop;
         lv_obj_add_event_cb(handle, HandleEvent, LV_EVENT_ALL, drag);
     }
 }

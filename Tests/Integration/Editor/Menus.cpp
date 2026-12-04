@@ -1,4 +1,5 @@
 #include "Menus.h"
+#include "NativeProjectDialogTest.h"
 #include "../../../UICreator/Windows/UI.h"
 #include "../../../UICreator/Utils/SdlSimulator.h"
 #include "../../../UICreator/Utils/EditorWindow.h"
@@ -133,6 +134,7 @@ void Palette(UI& editor, const char* caption) {
 }
 
 void CheckMenusEditor(UI& editor, SdlSimulator& simulator) {
+    NativeProjectDialogTest::Picker picker;
     const auto work = fs::absolute("menu-editor-work") / ("run-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directories(work / "session");
 #ifdef _WIN32
@@ -156,10 +158,14 @@ void CheckMenusEditor(UI& editor, SdlSimulator& simulator) {
     }
     editor.MenuAction("dismiss");
     Menu(editor, simulator, "File");
+    picker.Cancel();
     Require(editor.HandleShortcut(SDLK_DOWN, false) && editor.HandleShortcut(SDLK_RETURN, false),
         "Menu arrow/Enter navigation was not handled");
-    CloseWindow("Open project");
-    Menu(editor, simulator, "File"); Click("Save project"); CloseWindow("Save project");
+    Require(picker.calls.size() == 1 && picker.calls.back().mode == NativeFileDialog::Mode::Open &&
+        lv_obj_get_child_count(lv_layer_top()) == 0, "Menu keyboard navigation did not open and cancel the native project picker");
+    Menu(editor, simulator, "File"); picker.Cancel(); Click("Save project");
+    Require(picker.calls.size() == 2 && picker.calls.back().mode == NativeFileDialog::Mode::Save &&
+        lv_obj_get_child_count(lv_layer_top()) == 0, "Save project did not open and cancel the native save picker");
 
     for (const auto& item : {std::make_pair("Device Protobuf", "Export device project"),
                            std::make_pair("LVGL source project", "Export C project"),
@@ -267,5 +273,6 @@ void CheckMenusEditor(UI& editor, SdlSimulator& simulator) {
     lv_display_set_resolution(display, width, height); lv_obj_update_layout(lv_screen_active());
     Require(editor.ProjectDocument() == laidOut, "Menu resizing/navigation modified the document");
     Menu(editor, simulator, "Edit"); Click("Align");
+    picker.Check();
     std::cout << "Menu routing, top-bar switching, keyboard/text isolation, selection eligibility, canvas/panel actions, bounded flyouts and document stability passed\n";
 }

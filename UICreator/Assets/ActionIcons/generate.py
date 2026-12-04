@@ -13,7 +13,7 @@ spec=importlib.util.spec_from_file_location('uicreator_object_icon_geometry',ROO
 geometry=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(geometry)
 
-REQUIRED=set('''new open import-figma import-squareline save save-as exit undo redo duplicate delete copy paste move-up move-down
+REQUIRED=set('''new open import-figma import-squareline save save-as exit undo redo duplicate delete undock cut copy paste move-up move-down
 events-editor layout-designer property-search align-left align-hcenter align-right align-top align-vcenter
 align-bottom distribute-horizontal distribute-vertical commands device-previews screen-flow problems
 fit-canvas zoom-reset zoom-in zoom-out view:all preferences view:screens view:widgets view:hierarchy

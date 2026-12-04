@@ -23,10 +23,229 @@
 #ifndef UI_ADV_USE_MENU
 #define UI_ADV_USE_MENU 0
 #endif
+#ifndef UI_ADV_USE_CLOCK
+#define UI_ADV_USE_CLOCK 0
+#endif
 #ifdef __cplusplus
 #define UI_ADV_INLINE inline
 #else
 #define UI_ADV_INLINE static inline
+#endif
+
+#if UI_ADV_USE_CLOCK
+#include <time.h>
+#ifndef UI_ADV_CLOCK_COMPACT_FONT
+#define UI_ADV_CLOCK_COMPACT_FONT 1
+#endif
+#if UI_ADV_CLOCK_COMPACT_FONT
+#include "ClockFont.h"
+#endif
+
+/* A source supplies local calendar time on the LVGL thread. NULL selects the
+ * platform clock (RTC/SNTP and timezone are configured by the application).
+ * The source/context must outlive their registration. Reentrant mutation is
+ * rejected; deleting the clock from a source callback is safely deferred. */
+typedef bool (*ui_adv_clock_time_source_t)(void *context, struct tm *output);
+typedef struct {
+    lv_obj_t *root, *label;
+    lv_timer_t *timer;
+    ui_adv_clock_time_source_t source;
+    void *context;
+    bool use_24_hour : 1;
+    bool show_date : 1;
+    bool refreshing : 1;
+    bool deleting : 1;
+    bool use_compact_font : 1;
+    char text[32];
+} ui_adv_clock_state_t;
+
+UI_ADV_INLINE void ui_adv_clock_delete(lv_event_t *event)
+{
+    ui_adv_clock_state_t *state=(ui_adv_clock_state_t *)lv_event_get_user_data(event);
+    if(state->timer) {lv_timer_delete(state->timer);state->timer=NULL;}
+    state->root=NULL;state->label=NULL;state->deleting=true;
+    if(!state->refreshing) lv_free(state);
+}
+UI_ADV_INLINE ui_adv_clock_state_t *ui_adv_clock_state(lv_obj_t *root)
+{
+    uint32_t index;
+    if(!root) return NULL;
+    for(index=0;index<lv_obj_get_event_count(root);++index) {
+        lv_event_dsc_t *descriptor=lv_obj_get_event_dsc(root,index);
+        if(lv_event_dsc_get_cb(descriptor)==ui_adv_clock_delete)
+            return (ui_adv_clock_state_t *)lv_event_dsc_get_user_data(descriptor);
+    }
+    return NULL;
+}
+UI_ADV_INLINE bool ui_adv_clock_system_time(void *context,struct tm *output)
+{
+    time_t current=time(NULL);
+    (void)context;
+    if(current==(time_t)-1) return false;
+#if defined(_WIN32)
+    return localtime_s(output,&current)==0;
+#elif defined(__APPLE__) || defined(ESP_PLATFORM) || defined(ARDUINO) || defined(__USE_POSIX) || defined(_POSIX_THREAD_SAFE_FUNCTIONS)
+    return localtime_r(&current,output)!=NULL;
+#else
+    /* ISO C fallback for platforms without a reentrant localtime API. Calls
+     * remain serialized on the LVGL thread; a board can provide its own source. */
+    struct tm *converted=localtime(&current);
+    if(!converted) return false;
+    *output=*converted;
+    return true;
+#endif
+}
+UI_ADV_INLINE bool ui_adv_clock_valid_time(const struct tm *value)
+{
+    static const unsigned days[]={31,28,31,30,31,30,31,31,30,31,30,31};
+    int year;
+    unsigned maximum;
+    if(value->tm_year< -1899 || value->tm_year>8099 || value->tm_mon<0 || value->tm_mon>11 ||
+       value->tm_mday<1 || value->tm_hour<0 || value->tm_hour>23 || value->tm_min<0 || value->tm_min>59)
+        return false;
+    year=value->tm_year+1900;
+    maximum=days[value->tm_mon]+(value->tm_mon==1 && (!(year%400) || (!(year%4) && year%100)));
+    return (unsigned)value->tm_mday<=maximum;
+}
+UI_ADV_INLINE bool ui_adv_clock_refresh_live(lv_obj_t *root,bool *alive)
+{
+    ui_adv_clock_state_t *state=ui_adv_clock_state(root);
+    struct tm value={0};
+    char text[32];
+    bool valid;
+    int hour, length;
+    *alive=false;
+    if(!state || state->refreshing) return false;
+    *alive=true;
+    state->refreshing=true;
+    valid=(state->source ? state->source : ui_adv_clock_system_time)(state->context,&value);
+    if(state->deleting) {*alive=false;lv_free(state);return false;}
+    valid=valid && ui_adv_clock_valid_time(&value);
+    if(valid) {
+        hour=state->use_24_hour ? value.tm_hour : value.tm_hour%12;
+        if(!state->use_24_hour && !hour) hour=12;
+        length=state->use_24_hour ? snprintf(text,sizeof text,"%02d:%02d",hour,value.tm_min) :
+            snprintf(text,sizeof text,"%d:%02d %s",hour,value.tm_min,value.tm_hour<12?"AM":"PM");
+        if(state->show_date && length>0 && (size_t)length<sizeof text)
+            snprintf(text+length,sizeof text-(size_t)length,"\n%04d-%02d-%02d",value.tm_year+1900,value.tm_mon+1,value.tm_mday);
+    } else {
+        strcpy(text,state->show_date ? "--:--\n---- -- --" : "--:--");
+    }
+    if(strcmp(state->text,text)!=0) {
+        strcpy(state->text,text);
+        lv_label_set_text(state->label,state->text);
+    }
+    if(state->deleting) {*alive=false;lv_free(state);return false;}
+    state->refreshing=false;
+    return valid;
+}
+UI_ADV_INLINE bool ui_adv_clock_refresh(lv_obj_t *root)
+{
+    bool alive;
+    return ui_adv_clock_refresh_live(root,&alive);
+}
+UI_ADV_INLINE void ui_adv_clock_tick(lv_timer_t *timer)
+{
+    ui_adv_clock_state_t *state=(ui_adv_clock_state_t *)lv_timer_get_user_data(timer);
+    (void)ui_adv_clock_refresh(state->root);
+}
+UI_ADV_INLINE lv_obj_t *ui_adv_clock_create(lv_obj_t *parent)
+{
+    ui_adv_clock_state_t *state=(ui_adv_clock_state_t *)lv_malloc(sizeof(ui_adv_clock_state_t));
+    lv_obj_t *root;
+    if(!state) return NULL;
+    memset(state,0,sizeof(*state));
+    root=lv_obj_create(parent);
+    if(!root) {lv_free(state);return NULL;}
+    state->root=root;
+    state->label=lv_label_create(root);
+    if(!state->label) {lv_obj_delete(root);lv_free(state);return NULL;}
+    lv_obj_set_size(root,220,84);
+    lv_obj_set_scrollable(root,false);
+    lv_obj_set_style_pad_all(root,8,LV_PART_MAIN);
+    lv_obj_set_width(state->label,LV_PCT(100));
+    lv_obj_set_height(state->label,LV_SIZE_CONTENT);
+    lv_obj_set_style_text_align(root,LV_TEXT_ALIGN_CENTER,LV_PART_MAIN);
+    lv_obj_set_clickable(state->label,false);
+    lv_obj_align(state->label,LV_ALIGN_CENTER,0,0);
+    if(!lv_obj_add_event_cb(root,ui_adv_clock_delete,LV_EVENT_DELETE,state)) {
+        lv_obj_delete(root);lv_free(state);return NULL;
+    }
+    state->timer=lv_timer_create(ui_adv_clock_tick,30000,state);
+    if(!state->timer) {lv_obj_delete(root);return NULL;}
+    (void)ui_adv_clock_refresh(root);
+    return root;
+}
+UI_ADV_INLINE bool ui_adv_clock_set_format(lv_obj_t *root,bool use_24_hour,bool show_date)
+{
+    ui_adv_clock_state_t *state=ui_adv_clock_state(root);
+    bool alive;
+    if(!state || state->refreshing) return false;
+    state->use_24_hour=use_24_hour;state->show_date=show_date;
+    (void)ui_adv_clock_refresh_live(root,&alive);
+    return alive;
+}
+UI_ADV_INLINE bool ui_adv_clock_set_time_source(lv_obj_t *root,ui_adv_clock_time_source_t source,void *context)
+{
+    ui_adv_clock_state_t *state=ui_adv_clock_state(root);
+    bool alive;
+    if(!state || state->refreshing) return false;
+    state->source=source;state->context=context;
+    (void)ui_adv_clock_refresh_live(root,&alive);
+    return alive;
+}
+/* Compact typography is an explicit opt-in. Otherwise the label inherits the
+ * normal root/project font, including immediate changes to that font. */
+UI_ADV_INLINE bool ui_adv_clock_set_compact_font(lv_obj_t *root,bool enabled)
+{
+    ui_adv_clock_state_t *state=ui_adv_clock_state(root);
+    if(!state || state->refreshing) return false;
+#if !UI_ADV_CLOCK_COMPACT_FONT
+    if(enabled) return false;
+    state->use_compact_font=false;
+    return true;
+#else
+    {
+        lv_style_value_t local;
+        bool own_override=lv_obj_get_local_style_prop(state->label,LV_STYLE_TEXT_FONT,&local,LV_PART_MAIN)==LV_STYLE_RES_FOUND &&
+            local.ptr==ui_adv_clock_font();
+        state->use_compact_font=enabled;
+        state->refreshing=true;
+        if(enabled) {
+            if(!own_override)lv_obj_set_style_text_font(state->label,ui_adv_clock_font(),LV_PART_MAIN);
+        } else if(own_override)lv_obj_remove_local_style_prop(state->label,LV_STYLE_TEXT_FONT,LV_PART_MAIN);
+        if(state->deleting) {lv_free(state);return false;}
+        state->refreshing=false;
+        return true;
+    }
+#endif
+}
+UI_ADV_INLINE bool ui_adv_clock_get_use_compact_font(lv_obj_t *root)
+{
+    ui_adv_clock_state_t *state=ui_adv_clock_state(root);
+    return state && state->use_compact_font;
+}
+UI_ADV_INLINE lv_obj_t *ui_adv_clock_part(lv_obj_t *root,const char *name)
+{
+    ui_adv_clock_state_t *state=ui_adv_clock_state(root);
+    if(!state || !name) return NULL;
+    return !strcmp(name,"Label") || !strcmp(name,"Display") || !strcmp(name,"Text") ? state->label : NULL;
+}
+UI_ADV_INLINE const char *ui_adv_clock_get_text(lv_obj_t *root)
+{
+    ui_adv_clock_state_t *state=ui_adv_clock_state(root);
+    return state ? state->text : "";
+}
+UI_ADV_INLINE bool ui_adv_clock_get_use_24_hour(lv_obj_t *root)
+{
+    ui_adv_clock_state_t *state=ui_adv_clock_state(root);
+    return state && state->use_24_hour;
+}
+UI_ADV_INLINE bool ui_adv_clock_get_show_date(lv_obj_t *root)
+{
+    ui_adv_clock_state_t *state=ui_adv_clock_state(root);
+    return state && state->show_date;
+}
 #endif
 
 #if UI_ADV_USE_RADIO_GROUP || UI_ADV_USE_CHECKBOX_BUTTON || UI_ADV_USE_LABELED_CHECKBOX || UI_ADV_USE_DATE_PICKER || UI_ADV_USE_MENU
@@ -332,6 +551,23 @@ UI_ADV_INLINE void ui_adv_date_close(lv_obj_t *root)
         if (restore) lv_group_focus_obj(state->label);
     }
 }
+/* The overlay belongs to the screen for clipping/stacking, rather than to the
+ * picker. Bridge only its inherited main font; explicit calendar/header/item
+ * state styles remain free to override this normal inheritance. */
+UI_ADV_INLINE void ui_adv_date_popup_font(ui_adv_state_t *state)
+{
+    const lv_font_t *font;
+    if(!state->popup) return;
+    font=lv_obj_get_style_text_font(state->root,LV_PART_MAIN);
+    if(lv_obj_get_style_text_font(state->popup,LV_PART_MAIN)!=font)
+        lv_obj_set_style_text_font(state->popup,font,LV_PART_MAIN);
+}
+UI_ADV_INLINE void ui_adv_date_font_event(lv_event_t *event)
+{
+    ui_adv_state_t *state=(ui_adv_state_t *)lv_event_get_user_data(event);
+    if(lv_event_get_target_obj(event)==state->root && state->popup && !lv_obj_is_hidden(state->popup))
+        ui_adv_date_popup_font(state);
+}
 /* LVGL's built-in week start is a build option. Replace only its public button
  * map, retaining its public calendar/navigation/pressed-date APIs. Each popup
  * owns this small map, so different pickers can use different first weekdays. */
@@ -440,6 +676,7 @@ UI_ADV_INLINE void ui_adv_date_open(lv_obj_t *root)
         lv_obj_add_event_cb(state->calendar,ui_adv_date_event,LV_EVENT_VALUE_CHANGED,state);
         lv_obj_add_event_cb(state->calendar,ui_adv_date_event,LV_EVENT_KEY,state);
     }
+    ui_adv_date_popup_font(state);
     lv_obj_update_layout(screen);
     width=lv_obj_get_width(screen)-16; height=lv_obj_get_height(screen)-16;
     if (width>300) width=300;
@@ -490,6 +727,7 @@ UI_ADV_INLINE lv_obj_t *ui_adv_date_create(lv_obj_t *parent, const char *date, c
     lv_obj_add_event_cb(state->label,ui_adv_date_trigger,LV_EVENT_CLICKED,root);
     lv_obj_add_event_cb(state->label,ui_adv_date_event,LV_EVENT_KEY,state);
     lv_obj_add_event_cb(root,ui_adv_date_event,LV_EVENT_KEY,state);
+    lv_obj_add_event_cb(root,ui_adv_date_font_event,LV_EVENT_STYLE_CHANGED,state);
     if (!ui_adv_date_set_date(root,date ? date : "")) { lv_obj_delete(root); return NULL; }
     return root;
 }

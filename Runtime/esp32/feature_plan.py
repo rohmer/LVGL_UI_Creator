@@ -31,7 +31,7 @@ CUSTOM = {"textBox": "LVSERIAL_USE_TEXTBOX", "layerView": "LVSERIAL_USE_LAYERVIE
           "advancedKeyboard": "LVSERIAL_USE_ADVANCED_KEYBOARD",
           "radioGroup": "LVSERIAL_USE_RADIO_GROUP", "checkboxButton": "LVSERIAL_USE_CHECKBOX_BUTTON",
           "labeledCheckbox": "LVSERIAL_USE_LABELED_CHECKBOX", "datePicker": "LVSERIAL_USE_DATE_PICKER",
-          "menu": "LVSERIAL_USE_MENU"}
+          "menu": "LVSERIAL_USE_MENU", "clock": "LVSERIAL_USE_CLOCK"}
 CUSTOM_DEPENDENCIES = {
     "textBox": {"FLEX", "LABEL", "BUTTON", "TEXTAREA"},
     "layerView": {"FLEX", "LABEL", "BUTTON"},
@@ -42,6 +42,7 @@ CUSTOM_DEPENDENCIES = {
     "labeledCheckbox": {"BUTTON", "LABEL", "CHECKBOX", "FLEX"},
     "datePicker": {"BUTTON", "LABEL", "FLEX", "CALENDAR", "CALENDAR_HEADER_ARROW"},
     "menu": {"BUTTON", "LABEL", "FLEX"},
+    "clock": {"LABEL"},
 }
 CUSTOM_SOURCES = {"LVSERIAL_USE_ADVANCED_KEYBOARD": [keyboard_dependency.PREFIX + "/src/" + name for name in (
     "Key.cpp", "Keyboard.cpp", "TypingView.cpp", "SuggestionText.cpp", "Utf8Fold.cpp", "AdvancedKeyboard.cpp", "KeyboardFont.c")]}
@@ -564,6 +565,13 @@ def analyze_projects(documents: list[dict], *, color_depth=16, default_font=14) 
                     kind = special[0]; kinds.add(kind); custom.add(CUSTOM[kind])
                     reasons.setdefault(CUSTOM[kind], set()).add(path or "widget")
                     for dependency in CUSTOM_DEPENDENCIES[kind]: need(dependency, kind)
+                    if kind == "clock":
+                        compact = value[kind].get("useCompactFont", False)
+                        if not isinstance(compact, bool):
+                            raise ValueError("Clock useCompactFont must be a boolean")
+                        if compact:
+                            custom.add("LVSERIAL_USE_CLOCK_COMPACT_FONT")
+                            reasons.setdefault("LVSERIAL_USE_CLOCK_COMPACT_FONT", set()).add(path or "clock")
                     if kind == "advancedKeyboard":
                         settings = value[kind]
                         for language_profile in trie_assets.language_profiles(settings):
@@ -717,7 +725,7 @@ def lvgl_config(plan: dict, root: Path) -> str:
     formats = set(re.findall(r"#ifndef\s+(LV_DRAW_SW_SUPPORT_[A-Z0-9_]+)", internal))
     for name in formats:
         definitions[name] = int(name.removeprefix("LV_DRAW_SW_SUPPORT_") in plan["softwareFormats"])
-    for macro in set(CUSTOM.values()) | {trie_assets.PREDICTION_GATE, trie_assets.BUILTIN_GATE}:
+    for macro in set(CUSTOM.values()) | {trie_assets.PREDICTION_GATE, trie_assets.BUILTIN_GATE, "LVSERIAL_USE_CLOCK_COMPACT_FONT"}:
         definitions[macro] = int(macro in plan["customFeatures"])
     definitions["LVSERIAL_MINIMAL_RUNTIME"] = 1
     definitions["LVSERIAL_ENABLE_LEGACY_IMAGE_DECODERS"] = int(bool(plan["legacyImageFormats"]))

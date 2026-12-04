@@ -187,6 +187,44 @@ class FeaturePlanTests(unittest.TestCase):
             self.assertIn(name, plan["enabledFeatures"])
         self.assertIn("LVSERIAL_USE_TEXTBOX", plan["customFeatures"])
 
+    def test_clock_selects_only_label_and_is_explicitly_gated(self):
+        root = profile.repository_root()
+        for use_24_hour in (False, True):
+            for show_date in (False, True):
+                document = project({"clock": {"use24Hour": use_24_hour, "showDate": show_date}})
+                decoded = profile.decode_project(profile.encode_project(document))
+                self.assertEqual(decoded, document)
+                plan = profile.analyze_projects([decoded])
+                self.assertEqual(plan["enabledFeatures"], ["LABEL"])
+                self.assertEqual(plan["customFeatures"], ["LVSERIAL_USE_CLOCK"])
+                configuration = profile.lvgl_config(plan, root)
+                self.assertIn("#define LVSERIAL_USE_CLOCK 1", configuration)
+                for unrelated in ("BUTTON", "FLEX", "CALENDAR", "KEYBOARD", "TEXTAREA", "CHART"):
+                    self.assertIn("#define LV_USE_" + unrelated + " 0", configuration)
+                sources = profile.source_plan(plan, root)
+                self.assertTrue(any("/widgets/label/" in source for source in sources))
+                self.assertFalse(any("/widgets/button/" in source or "/widgets/calendar/" in source or
+                                     "/widgets/keyboard/" in source for source in sources))
+        label = profile.analyze_projects([project({"text": "Still a label"})])
+        self.assertNotIn("LVSERIAL_USE_CLOCK", label["customFeatures"])
+        self.assertIn("#define LVSERIAL_USE_CLOCK 0", profile.lvgl_config(label, root))
+
+    def test_clock_compact_font_is_opt_in(self):
+        root = profile.repository_root()
+        for selected in (None, False, True):
+            settings = {"use24Hour": True, "showDate": True}
+            if selected is not None:
+                settings["useCompactFont"] = selected
+            plan = profile.analyze_projects([project({"clock": settings})])
+            self.assertEqual("LVSERIAL_USE_CLOCK_COMPACT_FONT" in plan["customFeatures"], selected is True)
+            self.assertIn("#define LVSERIAL_USE_CLOCK_COMPACT_FONT " + ("1" if selected else "0"), profile.lvgl_config(plan, root))
+            self.assertEqual(plan["enabledFeatures"], ["LABEL"])
+        label = profile.analyze_projects([project({"text": "Current font"})])
+        self.assertIn("#define LVSERIAL_USE_CLOCK_COMPACT_FONT 0", profile.lvgl_config(label, root))
+        for malformed in ("true", 1, None):
+            with self.assertRaisesRegex(ValueError, "must be a boolean"):
+                profile.analyze_projects([project({"clock": {"useCompactFont": malformed}})])
+
     def test_advanced_keyboard_dependency_and_source_closure(self):
         root = profile.repository_root()
         document = project({"advancedKeyboard": {"trieId": "", "targetOid": -1,
@@ -367,6 +405,12 @@ class FeaturePlanTests(unittest.TestCase):
             self.assertFalse((output / "vendor/3rdParty/LVGL/lvgl/src/widgets/chart/lv_chart.c").exists())
             self.assertTrue((output / "vendor/LVSerial/Proto/lvserial.pb.h").is_file())
             self.assertTrue((output / "vendor/3rdParty/JSON/json.hpp").is_file())
+            self.assertTrue((output / "vendor/Runtime/include/lvgl_persistent_settings.h").is_file())
+            self.assertTrue((output / "include/lvgl_persistent_settings_espos.hpp").is_file())
+            self.assertTrue((output / "PersistentSettings.md").is_file())
+            # Shipping the optional bridge must not add ESP-OS/C++20 to a
+            # standalone Protobuf runtime that has no ESP-OS dependency.
+            self.assertNotIn("espos_persistent_settings", (output / "CMakeLists.txt").read_text())
             check = [sys.executable, str(output / "tools/verify_inputs.py"), str(output)]
             self.assertEqual(subprocess.run(check, capture_output=True).returncode, 0)
             (output / "projects/hello.pb").write_bytes(b"changed")

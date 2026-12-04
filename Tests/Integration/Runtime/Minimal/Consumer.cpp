@@ -11,13 +11,14 @@ static void Flush(lv_display_t* display,const lv_area_t*,uint8_t*) { lv_display_
 int main()
 {
     try {
-#if LV_USE_CHART || LV_USE_TABLE || LV_USE_BAR || LV_USE_ARC || LV_USE_CANVAS || LV_USE_BUTTON || LVSERIAL_USE_ADVANCED_KEYBOARD
+#if LV_USE_CHART || LV_USE_TABLE || LV_USE_BAR || LV_USE_ARC || LV_USE_CANVAS || LV_USE_BUTTON || LVSERIAL_USE_ADVANCED_KEYBOARD || LVSERIAL_USE_CLOCK
 #error This consumer must be linked to a label-only profile
 #endif
         const auto types=Serialization::ObjectSerializer::SupportedTypes();
         Require(std::find(types.begin(),types.end(),"label")!=types.end(),"Label support is missing");
         Require(std::find(types.begin(),types.end(),"chart")==types.end(),"Unused chart entered minimal registry");
         Require(std::find(types.begin(),types.end(),"advancedKeyboard")==types.end(),"Unused Advanced Keyboard entered minimal registry");
+        Require(std::find(types.begin(),types.end(),"clock")==types.end(),"Unused Clock entered minimal registry");
         lv_init();
         auto* display=lv_display_create(320,240);
         Require(display,"Cannot allocate display");
@@ -32,6 +33,8 @@ int main()
             {{"obj",{{{"oid",0},{"par",-1},{"base",nlohmann::json::object()},{"chart",nlohmann::json::object()}}}}});
         const auto unsupportedKeyboard=Serialization::Protobuf::Encode(Serialization::EntityKind::Project,"project",
             {{"obj",{{{"oid",0},{"par",-1},{"base",nlohmann::json::object()},{"advancedKeyboard",nlohmann::json::object()}}}}});
+        const auto unsupportedClock=Serialization::Protobuf::Encode(Serialization::EntityKind::Project,"project",
+            {{"obj",{{{"oid",0},{"par",-1},{"base",nlohmann::json::object()},{"clock",{{"use24Hour",true},{"showDate",false}}}}}}});
         for(int attempt=0;attempt<3;++attempt) {
             Require(lvgl_runtime_load_memory(project.data,project.size,nullptr,&loaded,error,sizeof error),error);
             int32_t width=0,height=0;
@@ -44,6 +47,7 @@ int main()
             lvgl_runtime_t* rejected=reinterpret_cast<lvgl_runtime_t*>(1);
             Require(!lvgl_runtime_load_memory(unsupported.data(),unsupported.size(),nullptr,&rejected,error,sizeof error) && !rejected,"Disabled chart project was accepted");
             Require(!lvgl_runtime_load_memory(unsupportedKeyboard.data(),unsupportedKeyboard.size(),nullptr,&rejected,error,sizeof error) && !rejected,"Disabled Advanced Keyboard project was accepted");
+            Require(!lvgl_runtime_load_memory(unsupportedClock.data(),unsupportedClock.size(),nullptr,&rejected,error,sizeof error) && !rejected,"Disabled Clock project was accepted");
             Require(lv_screen_active()==root,"Rejected project changed the active screen");
             Require(lvgl_runtime_screen(loaded,0)==root,"Rejected project destroyed the live project");
             lvgl_runtime_destroy(loaded);loaded=nullptr;

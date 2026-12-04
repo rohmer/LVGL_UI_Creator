@@ -73,6 +73,8 @@ static void Walk(json &value, const json &caps, const std::string &target, bool 
     }
     if (value.contains("base") && (value.contains("barcode") || value.contains("qrcode") || value.contains("advancedKeyboard")))
         throw std::invalid_argument("Barcode, QR code and Advanced Keyboard widgets require the bundled LVGL 9.6 target");
+    if(runtime && value.contains("base") && value.contains("clock"))
+        throw std::invalid_argument("Clock widgets require the bundled LVGL 9.6 runtime target");
     if(runtime && value.contains("deviceFrames")) {
         auto& frames=value["deviceFrames"];
         if(!frames.is_array() || frames.empty())throw std::invalid_argument("Image has no device frames");

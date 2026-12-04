@@ -86,6 +86,46 @@ TreeNode* TreeView::GetNodeByObject(lv_obj_t* object)
     return nullptr;
 }
 
+bool TreeView::ReparentObject(lv_obj_t* object, lv_obj_t* authoredParent)
+{
+    if (readOnly || !object) return false;
+    auto* node = GetNodeByObject(object);
+    auto* parent = authoredParent ? GetNodeByObject(authoredParent) : nullptr;
+    if (!node || node->protectedNode || (authoredParent && !parent)) return false;
+    // Reject self-parenting and moving a container into any of its descendants
+    // before touching the old sibling list.
+    for (auto* ancestor = parent; ancestor; ancestor = ancestor->parent)
+        if (ancestor == node) return false;
+
+    if (node->parent != parent)
+    {
+        if (node->parent)
+            node->parent->removeChild(node);
+        else
+            topLevelNodes.erase(std::remove(topLevelNodes.begin(), topLevelNodes.end(), node), topLevelNodes.end());
+        if (parent)
+            parent->addChild(node);
+        else
+        {
+            node->parent = nullptr;
+            topLevelNodes.push_back(node);
+        }
+
+        // Keep IDs, selection, row objects and each descendant's parent intact.
+        std::function<void(TreeNode*, unsigned)> updateLevels = [&](TreeNode* current, unsigned level) {
+            current->level = level;
+            for (auto* child : current->children) updateLevels(child, level + 1);
+        };
+        updateLevels(node, parent ? parent->GetLevel() + 1 : 0);
+    }
+    if (auto* data = static_cast<ObjectUserData*>(lv_obj_get_user_data(object)))
+        data->parentID = parent ? parent->id : 0;
+    for (auto* ancestor = parent; ancestor; ancestor = ancestor->parent)
+        ancestor->expanded = true;
+    placeUIObjects();
+    return true;
+}
+
 unsigned int TreeView::AddNode(std::string name,
                                lv_obj_t* object,
                                unsigned int parentID,

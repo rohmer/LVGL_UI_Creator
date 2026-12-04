@@ -31,6 +31,10 @@ public:
     TreeNode* GetSelectedNode();
     TreeNode* GetNodeByID(unsigned int nodeID);
     TreeNode* GetNodeByObject(lv_obj_t* object);
+    // Updates the hierarchy without changing the LVGL parent or recreating
+    // either widget. Pass the authored container (or the screen node); nullptr
+    // places the node at the tree's top level.
+    bool ReparentObject(lv_obj_t* object, lv_obj_t* authoredParent);
     void AddSelectCallback(tv_callback cb);
     void AddDeleteCallback(tv_callback cb);
     bool DeleteObject(lv_obj_t* object);

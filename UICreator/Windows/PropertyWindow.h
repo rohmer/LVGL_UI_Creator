@@ -30,6 +30,7 @@
 #include "../Widgets/TrieLibrary.h"
 
 using json = nlohmann::json;
+class PersistentSettingsProperties;
 
 class PropertyWindow
 {
@@ -44,10 +45,18 @@ public:
     void RefreshProjectPropertiesAsync();
     std::function<json()> projectKeyboardSettings;
     std::function<void(const json&)> applyProjectKeyboardSettings;
+    std::function<json()> persistentSettingsVariables;
+    std::function<void(const json&)> applyPersistentSettingsVariables;
+    std::function<size_t()> persistentSettingsScreen;
+    void RefreshPersistentSettings();
     void SetSelection(const std::vector<lv_obj_t*>& objects);
     std::function<void()> onSelectionChanged;
     std::function<void()> editWidgetEvents;
     void RefreshEventSummary();
+    std::function<bool()> canUndockSelection;
+    std::function<void()> undockSelection;
+    std::function<std::string()> selectionParentCaption;
+    void RefreshDockingSummary();
     const std::vector<lv_obj_t*>& SelectedObjects() const { return selectedObjects; }
     std::vector<lv_obj_t*> SelectionRoots() const;
     void AddStyle(json styleJson);
@@ -174,7 +183,10 @@ private:
     CollapsableWindow *globalProps, *baseObjProps, *treeWin, *objProps;
     CollapsableWindow* commonProps = nullptr;
     CollapsableWindow* eventsProps = nullptr;
+    CollapsableWindow* dockingProps = nullptr;
+    std::unique_ptr<PersistentSettingsProperties> persistentSettings;
     lv_obj_t *eventsSummary = nullptr, *eventsButton = nullptr;
+    lv_obj_t *dockingSummary = nullptr, *undockButton = nullptr;
     CollapsableWindowManager* cwm;
     TreeView* treeView;
     static lv_theme_t* activeTheme;
@@ -194,6 +206,7 @@ private:
     void createGlobalProps();
     void createObjProps();
     void createEventProps();
+    void createDockingProps();
     void createTreeView();
     void updateCommonProperties();
     void initStyles();

@@ -4,6 +4,7 @@
 #include <Serialization/ScaleNeedleSettings.h>
 #include "Targets/Target.h"
 #include <MicroPythonSource.h>
+#include <AdvancedControlsSource.h>
 #include <Serialization/Base64.h>
 #include <Serialization/CodeWidgets.h>
 #include <Serialization/AdvancedControls.h>
@@ -372,9 +373,19 @@ struct Exporter {
             }
         }
         if (value.contains("textBox") || value.contains("layerView"))
-            throw std::invalid_argument("The Text box and Layer view composite widgets require C/Protobuf export; replace them with native LVGL controls for MicroPython");
-        for(const auto* type:{"radioGroup","checkboxButton","labeledCheckbox","datePicker","menu"})
+            throw std::invalid_argument("The Value spinner and Layer view composite widgets require C/Protobuf export; replace them with native LVGL controls for MicroPython");
+        for(const auto* type:{"radioGroup","checkboxButton","labeledCheckbox","datePicker","menu","clock"})
             if(value.contains(type))value[type]=Serialization::AdvancedControls::Normalize(type,value.at(type));
+        if(value.contains("clock") && value["clock"].value("useCompactFont",false)) {
+            const auto asset=std::string("clock_font.bin");
+            value["clock"]["compactFontAsset"]=asset;
+            output["assets/"+asset]=CGeneration::ClockFontBinarySource();
+            const auto source=CGeneration::ClockFontSource();
+            output["assets/clock_font_LICENSE.txt"]=source.substr(0,source.find("*/")+2)+"\n";
+            requirements.insert("LV_USE_FS_MEMFS");
+            manifest["requiredBindingFunctions"]={"binfont_create_from_buffer","binfont_destroy"};
+            output["clock_font_binding.h"]="#pragma once\n/* Include this public-header shim when generating the MicroPython LVGL binding. */\n#include <lvgl.h>\n#include <src/font/lv_binfont_loader.h>\n";
+        }
         if (value.contains("spinner"))
             throw std::invalid_argument("The pinned official MicroPython binding does not expose lv.spinner; use an Arc or C/Protobuf export");
         if (value.contains("keyboard")) {
@@ -622,6 +633,28 @@ values with `get_advanced_value(widget)` and `set_advanced_value(widget, value)`
 use `get_advanced_part(widget, name)` for named native parts. Their root emits
 VALUE_CHANGED for user edits. Values also support the normal variable bindings.
 `open_date_picker(widget)` and `close_date_picker(widget)` control the popup.
+Clock supports 12/24-hour local time with an optional ISO date on a second line.
+It updates immediately and every 30 seconds using the device's `time.localtime()`;
+firmware must configure its RTC/system clock and timezone. Use
+`set_clock_format(widget, use_24_hour, show_date)` and `refresh_clock(widget)`
+for application changes. Clock timers are retained by the UI and released when
+the clock is deleted or `app.deinit()` runs. Current time is not authored data.
+Clocks inherit the current font by default. Use compact font is optional and
+adds a 16-glyph binary font plus its licence, shared by compact clocks in this
+UI. Its byte buffer and loaded font remain alive until labels are deleted and
+`app.deinit()` releases them. Enabling compact mode at runtime needs an asset
+included by an authored compact clock; disabling it restores font inheritance.
+
+Compact MicroPython clocks require `LV_USE_FS_MEMFS=1` and the public
+`binfont_create_from_buffer` / `binfont_destroy` functions in the generated
+binding. The pinned upstream generator preprocesses private headers and may
+omit these public font functions. Include the exported `clock_font_binding.h`
+while generating that binding. On the Unix Make port this uses the standard
+`LV_CFLAGS="-include /absolute/path/clock_font_binding.h"` option. This exposes
+the existing LVGL API and does not require a custom widget extension. Check the
+manifest's `requiredBindingFunctions` and preserve the normal board setup. A
+firmware without these functions reports a clear capability error when loading
+a compact clock. Ordinary clocks need no binary-font loader or extra asset.
 C/C++ variable symbols are authoring hints; update the corresponding variable
 with `set_variable` from application Python. PNG/JPEG/GIF files are decoded at
 export; deduplicated raw pixel files require no device-side image codec.
@@ -633,7 +666,7 @@ Their exact content, colors, quiet zone and orientation are preserved, and no
 native barcode/QR binding is required. Change their data in the editor and
 re-export to regenerate the bitmap.
 
-Advanced Keyboard, Text box and Layer view custom C++ widgets require C or
+Advanced Keyboard, Value spinner and Layer view custom C++ widgets require C or
 Protobuf export. Custom bitmap fonts need a native binding extension; select a
 built-in font for this export. The pinned binding does not expose the Spinner
 class; use an Arc or native C/Protobuf output for that widget. Unsupported
@@ -651,6 +684,9 @@ a successful source export.
 };
 
 Files generate(const json& document, const std::string& source, const std::string& directory, json& summary) {
+    for(const auto& record:document.value("variables",json::array()))
+        if(record.is_object() && record.contains("var") && record.at("var").is_object() && record.at("var").contains("persistentSetting"))
+            throw std::invalid_argument("ESP-OS persistent settings require the native provider bridge. Use C, Protobuf or XML export, or disconnect the setting before MicroPython export");
     CCodeGenerator validator;
     validator.SetSourceDirectory(source);
     if (!validator.LoadProject(document)) throw std::invalid_argument(validator.GetLastError());
@@ -698,7 +734,7 @@ bool MicroPythonCodeGenerator::ExportProject(std::string directory) {
                 if (manifest.is_object() && manifest.contains("format") && manifest["format"] == "micropython" &&
                     manifest.contains("formatVersion") && manifest["formatVersion"].is_number_integer() && manifest["formatVersion"] == 1 &&
                     manifest.contains("files") && manifest["files"].is_array()) {
-                    const std::regex generatedAsset(R"(^assets/image_[0-9]+\.bin$)");
+                    const std::regex generatedAsset(R"(^assets/(image_[0-9]+\.bin|clock_font\.bin|clock_font_LICENSE\.txt)$)");
                     for (const auto& entry : manifest["files"])
                         if (entry.is_object() && entry.contains("file") && entry["file"].is_string()) {
                             const auto name = entry["file"].get<std::string>();

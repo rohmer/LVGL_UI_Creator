@@ -4,9 +4,17 @@
 #include <Serialization/BasicWidgets.h>
 #include <Serialization/ExtendedWidgets.h>
 #include <Serialization/CustomWidgets.h>
+#include <Serialization/Protobuf.h>
 
 namespace
 {
+    json MainLocalValues(const json& base)
+    {
+        json values = json::object();
+        for (const auto& style : base.value("nativeStyles", json::array()))
+            if (style.value("selector", 0u) == 0 && style.contains("values")) values.update(style.at("values"));
+        return values;
+    }
     json ContentWithoutLocalStyleStorage(json value)
     {
         if (value.is_object())
@@ -424,4 +432,147 @@ TEST_CASE("Custom layer view document children preserve content host without dup
     CHECK(lv_obj_get_class(objects[1]) == &lv_checkbox_class);
     CHECK(lv_obj_get_child_count(content) == 3);
     lv_obj_delete(object); lv_obj_delete(objects[0]);
+}
+
+TEST_CASE("Window generated layout geometry stays implicit through exact project reloads", "[window][styles][geometry]")
+{
+    using namespace Serialization;
+    auto* window = ObjectSerializer::DeserializeObject({
+        {"base", {{"name", "Dock window"}, {"coords", {{"x", 160}, {"y", 40}, {"width", 290}, {"height", 245}}}}},
+        {"window", {{"title", "Dock window"}, {"headerHeight", 32}}}});
+    REQUIRE(window != nullptr);
+    auto* child = lv_label_create(ExtendedWidgets::WindowContent(window));
+    lv_label_set_text(child, "Docked content");
+    LVObject::FromJSON({{"name", "Docked label"}, {"coords", {{"x", 35}, {"y", 45}, {"width", 90}, {"height", 36}}}}, child);
+    const auto expected = Page::ToJSON({window, child});
+    const auto& settings = expected.at("obj")[0].at("window");
+    REQUIRE(settings.at("header").size() == 1);
+    const auto headerLocals = MainLocalValues(settings.at("headerBase"));
+    const auto contentLocals = MainLocalValues(settings.at("contentBase"));
+    const auto titleLocals = MainLocalValues(settings.at("header")[0].at("base"));
+    CHECK_FALSE(headerLocals.contains("x")); CHECK_FALSE(headerLocals.contains("y"));
+    CHECK_FALSE(contentLocals.contains("x")); CHECK_FALSE(contentLocals.contains("y"));
+    CHECK_FALSE(contentLocals.contains("height"));
+    for (const auto* key : {"x", "y", "width", "height"}) CHECK_FALSE(titleLocals.contains(key));
+    CHECK(expected.at("obj")[1].at("hostPath") == json::array({1}));
+
+    for (bool binary : {false, true}) {
+        CAPTURE(binary);
+        auto document = expected;
+        for (int iteration = 0; iteration < 3; ++iteration) {
+            CAPTURE(iteration);
+            if (binary) document = Protobuf::Decode(Protobuf::Encode(EntityKind::Project, "project", document)).data;
+            auto restored = Page::FromJSON(document);
+            REQUIRE(restored.size() == 2);
+            CHECK(lv_obj_get_parent(restored[1]) == ExtendedWidgets::WindowContent(restored[0]));
+            document = Page::ToJSON(restored);
+            INFO(json::diff(expected, document).dump(2));
+            CHECK(document == expected);
+            lv_obj_delete(restored[0]);
+        }
+    }
+    lv_obj_delete(window);
+}
+
+TEST_CASE("Window generated parts retain explicitly authored geometry", "[window][styles][geometry]")
+{
+    using namespace Serialization;
+    auto* window = ObjectSerializer::DeserializeObject({
+        {"base", {{"coords", {{"x", 0}, {"y", 0}, {"width", 290}, {"height", 245}}}}},
+        {"window", {{"title", "Authored title"}, {"headerHeight", 32}}}});
+    REQUIRE(window != nullptr);
+    auto* header = ExtendedWidgets::WindowHeader(window);
+    auto* content = ExtendedWidgets::WindowContent(window);
+    auto* title = lv_obj_get_child(header, 0);
+    REQUIRE(title != nullptr);
+    lv_obj_set_x(header, 7); lv_obj_set_y(content, 9);
+    lv_obj_set_size(title, 130, 26); lv_obj_set_pos(title, 5, 3);
+    const auto expected = ObjectSerializer::SerializeObject(window);
+    auto* restored = ObjectSerializer::DeserializeObject(expected);
+    REQUIRE(restored != nullptr);
+    const auto actual = ObjectSerializer::SerializeObject(restored);
+    INFO(json::diff(expected, actual).dump(2));
+    CHECK(actual == expected);
+    CHECK(MainLocalValues(actual.at("window").at("headerBase")).at("x") == 7);
+    CHECK(MainLocalValues(actual.at("window").at("contentBase")).at("y") == 9);
+    const auto titleLocals = MainLocalValues(actual.at("window").at("header")[0].at("base"));
+    CHECK(titleLocals.at("x") == 5); CHECK(titleLocals.at("y") == 3);
+    CHECK(titleLocals.at("width") == 130); CHECK(titleLocals.at("height") == 26);
+    ExtendedWidgets::Apply(restored, {{"headerHeight", 48}});
+    lv_obj_update_layout(restored);
+    CHECK(lv_obj_get_height(ExtendedWidgets::WindowHeader(restored)) == 48);
+    const auto resized = ObjectSerializer::SerializeObject(restored);
+    CHECK(resized.at("window").at("headerHeight") == 48);
+    CHECK(MainLocalValues(resized.at("window").at("headerBase")).at("height") == 48);
+    lv_obj_delete(restored); lv_obj_delete(window);
+}
+
+TEST_CASE("Coordinate imports and direct property edits coexist with native style records", "[styles][geometry][legacy]")
+{
+    using namespace Serialization;
+    for (bool nativeStyles : {false, true}) {
+        CAPTURE(nativeStyles);
+        json base = {{"name", "Imported object"}, {"coords", {{"x", 17}, {"y", 23}, {"width", 140}, {"height", 55}}}};
+        if (nativeStyles) base["nativeStyles"] = json::array({{{"selector", 0}, {"values", {{"bg_color", 0x335577u}}}}});
+        auto* object = LVObject::FromJSON(base);
+        REQUIRE(object != nullptr);
+        CHECK(LVObject::ToJSON(object).at("coords") == base.at("coords"));
+        if (nativeStyles) CHECK(lv_color_eq(lv_obj_get_style_bg_color(object, LV_PART_MAIN), lv_color_hex(0x335577)));
+        CHECK(LVObject::SetValue(object, "/base/coords/x", 31));
+        CHECK(LVObject::SetValue(object, "/base/coords/y", 37));
+        CHECK(LVObject::SetValue(object, "/base/coords/width", 173));
+        CHECK(LVObject::SetValue(object, "/base/coords/height", 69));
+        const auto edited = LVObject::ToJSON(object);
+        CHECK((edited.at("coords") == json{{"x", 31}, {"y", 37}, {"width", 173}, {"height", 69}}));
+        const auto locals = MainLocalValues(edited);
+        CHECK(locals.at("x") == 31); CHECK(locals.at("y") == 37);
+        CHECK(locals.at("width") == 173); CHECK(locals.at("height") == 69);
+        auto* restored = LVObject::FromJSON(edited);
+        REQUIRE(restored != nullptr);
+        const auto actual = LVObject::ToJSON(restored);
+        INFO(json::diff(edited, actual).dump(2));
+        CHECK(actual == edited);
+        lv_obj_delete(restored); lv_obj_delete(object);
+    }
+}
+
+TEST_CASE("Project restores padded container scroll after its authored children are parented", "[project][scroll][geometry]")
+{
+    using namespace Serialization;
+    for (bool rtl : {false, true}) {
+        CAPTURE(rtl);
+        auto source = Page::FromJSON({{"obj", json::array({
+            {{"oid", 0}, {"par", -1}, {"base", {{"name", "Scrolled parent"},
+                {"coords", {{"x", 20}, {"y", 30}, {"width", 290}, {"height", 245}}}}}},
+            {{"oid", 1}, {"par", 0}, {"base", {{"name", "Overflow child"},
+                {"coords", {{"x", 450}, {"y", 400}, {"width", 30}, {"height", 30}}}}}, {"text", "End"}}
+        })}});
+        REQUIRE(source.size() == 2);
+        auto* parent = source[0]; auto* child = source[1];
+        lv_obj_set_style_pad_all(parent, 23, LV_PART_MAIN);
+        lv_obj_set_style_border_width(parent, 3, LV_PART_MAIN);
+        lv_obj_set_style_base_dir(parent, rtl ? LV_BASE_DIR_RTL : LV_BASE_DIR_LTR, LV_PART_MAIN);
+        const int x = rtl ? -17 : 17;
+        lv_obj_update_layout(parent); lv_obj_scroll_to(parent, x, 29, LV_ANIM_OFF);
+        REQUIRE(lv_obj_get_scroll_x(parent) == x); REQUIRE(lv_obj_get_scroll_y(parent) == 29);
+        const auto expected = Page::ToJSON(source);
+        lv_area_t childFrame{}; lv_obj_get_coords(child, &childFrame);
+
+        for (bool binary : {false, true}) {
+            CAPTURE(binary);
+            const auto document = binary ? Protobuf::Decode(Protobuf::Encode(EntityKind::Project, "project", expected)).data : expected;
+            auto restored = Page::FromJSON(document);
+            REQUIRE(restored.size() == 2);
+            CHECK(lv_obj_get_parent(restored[1]) == restored[0]);
+            CHECK(lv_obj_get_scroll_x(restored[0]) == x); CHECK(lv_obj_get_scroll_y(restored[0]) == 29);
+            lv_area_t actualFrame{}; lv_obj_get_coords(restored[1], &actualFrame);
+            CHECK(actualFrame.x1 == childFrame.x1); CHECK(actualFrame.y1 == childFrame.y1);
+            CHECK(actualFrame.x2 == childFrame.x2); CHECK(actualFrame.y2 == childFrame.y2);
+            const auto actual = Page::ToJSON(restored);
+            INFO(json::diff(expected, actual).dump(2));
+            CHECK(actual == expected);
+            lv_obj_delete(restored[0]);
+        }
+        lv_obj_delete(parent);
+    }
 }

@@ -12,6 +12,8 @@
 #define UI_ADV_USE_LABELED_CHECKBOX LVSERIAL_USE_LABELED_CHECKBOX
 #define UI_ADV_USE_DATE_PICKER LVSERIAL_USE_DATE_PICKER
 #define UI_ADV_USE_MENU LVSERIAL_USE_MENU
+#define UI_ADV_USE_CLOCK LVSERIAL_USE_CLOCK
+#define UI_ADV_CLOCK_COMPACT_FONT LVSERIAL_USE_CLOCK_COMPACT_FONT
 #include "AdvancedControlsRuntime.h"
 
 namespace Serialization {
@@ -68,7 +70,13 @@ public:
     {
         if(!input.is_object()) throw std::invalid_argument("Advanced control properties must be an object");
         auto record=input;
-        if(type=="radioGroup") {
+        if(type=="clock") {
+            for(const auto* key:{"use24Hour","showDate","useCompactFont"}) {
+                if(input.contains(key) && !input.at(key).is_boolean())
+                    throw std::invalid_argument(std::string("Clock ")+key+" must be a checkbox value");
+                record[key]=input.value(key,false);
+            }
+        } else if(type=="radioGroup") {
             record["title"]=Text(input,"title","Location",256);
             record["horizontal"]=input.value("horizontal",true);
             if(!record.contains("options")) record["options"]=json::array({{{"text","New York"},{"disabled",false}},{{"text","Paris"},{"disabled",false}},{{"text","London"},{"disabled",false}}});
@@ -144,6 +152,9 @@ public:
 
     static const char* Type(lv_obj_t* object)
     {
+#if LVGL_VERSION_MAJOR >= 9 && LVSERIAL_USE_CLOCK
+        if(ui_adv_clock_state(object))return "clock";
+#endif
 #if LVGL_VERSION_MAJOR >= 9 && (LVSERIAL_USE_RADIO_GROUP || LVSERIAL_USE_CHECKBOX_BUTTON || LVSERIAL_USE_LABELED_CHECKBOX || LVSERIAL_USE_DATE_PICKER || LVSERIAL_USE_MENU)
         const auto* state=ui_adv_state(object);
         if(!state) return nullptr;
@@ -172,6 +183,9 @@ public:
 
     static lv_obj_t* Part(lv_obj_t* object,const std::string& name)
     {
+#if LVGL_VERSION_MAJOR >= 9 && LVSERIAL_USE_CLOCK
+        if(ui_adv_clock_state(object))return ui_adv_clock_part(object,name.c_str());
+#endif
 #if LVGL_VERSION_MAJOR >= 9 && (LVSERIAL_USE_RADIO_GROUP || LVSERIAL_USE_CHECKBOX_BUTTON || LVSERIAL_USE_LABELED_CHECKBOX || LVSERIAL_USE_DATE_PICKER || LVSERIAL_USE_MENU)
         return ui_adv_part(object,name.c_str());
 #else
@@ -185,6 +199,20 @@ public:
         auto previous=ReadSection(object,type),merged=previous;
         merged.update(incoming);
         const auto record=Normalize(type,merged);
+#if LVGL_VERSION_MAJOR >= 9 && LVSERIAL_USE_CLOCK
+        if(std::string(type)=="clock") {
+#if !LVSERIAL_USE_CLOCK_COMPACT_FONT
+            if(record.at("useCompactFont").get<bool>())
+                throw std::invalid_argument("The compact Clock font was not included in this runtime; regenerate the project bundle with this option enabled");
+#endif
+            if(!ui_adv_clock_set_compact_font(object,record.at("useCompactFont").get<bool>()))
+                throw std::runtime_error("Clock was deleted or busy while applying its font");
+            if(!ui_adv_clock_set_format(object,record.at("use24Hour").get<bool>(),record.at("showDate").get<bool>()))
+                throw std::runtime_error("Clock was deleted or busy while applying its settings");
+            PreserveSection(object,type,record);
+            return;
+        }
+#endif
         if(previous==record) return;
 #if LVGL_VERSION_MAJOR >= 9 && (LVSERIAL_USE_RADIO_GROUP || LVSERIAL_USE_CHECKBOX_BUTTON || LVSERIAL_USE_LABELED_CHECKBOX || LVSERIAL_USE_DATE_PICKER || LVSERIAL_USE_MENU)
         auto* state=ui_adv_state(object);
@@ -247,6 +275,9 @@ public:
         if(!parent) parent=lv_screen_active();
         lv_obj_t* object=nullptr;
 #if LVGL_VERSION_MAJOR >= 9
+#if LVSERIAL_USE_CLOCK
+        if(type=="clock")object=ui_adv_clock_create(parent);
+#endif
 #if LVSERIAL_USE_RADIO_GROUP
         if(type=="radioGroup") object=ui_adv_radio_create(parent,"",true);
 #endif
@@ -276,6 +307,13 @@ public:
         const auto* type=Type(object);
         if(!type) throw std::invalid_argument("Object is not an advanced control");
         auto record=ReadSection(object,type);
+#if LVSERIAL_USE_CLOCK
+        if(std::string(type)=="clock") {
+            record["use24Hour"]=ui_adv_clock_get_use_24_hour(object);
+            record["showDate"]=ui_adv_clock_get_show_date(object);
+            record["useCompactFont"]=ui_adv_clock_get_use_compact_font(object);
+        }
+#endif
 #if LVSERIAL_USE_RADIO_GROUP
         if(std::string(type)=="radioGroup") record["selected"]=ui_adv_radio_get_selected(object);
 #endif
@@ -292,7 +330,7 @@ public:
     }
     static lv_obj_t* FromJSON(const json& record)
     {
-        for(const auto* type:{"radioGroup","checkboxButton","labeledCheckbox","datePicker","menu"}) {
+        for(const auto* type:{"radioGroup","checkboxButton","labeledCheckbox","datePicker","menu","clock"}) {
             if(!record.contains(type)) continue;
             const auto normalized=Normalize(type,record.at(type));
             auto* object=Create(type);

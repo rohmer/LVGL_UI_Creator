@@ -177,6 +177,42 @@ namespace Serialization
         return widget;
     }
 
+    void LVObject::RestoreSnapshotGeometry(lv_obj_t* widget, const json& base)
+    {
+        if (!widget || !HasNativeStyleSnapshot(base)) return;
+        static const std::pair<const char*, lv_style_prop_t> properties[] = {
+            {"x", LV_STYLE_X}, {"y", LV_STYLE_Y},
+            {"width", LV_STYLE_WIDTH}, {"height", LV_STYLE_HEIGHT}
+        };
+        json geometry = json::object();
+        for (const auto& record : base.at("nativeStyles"))
+        {
+            if (!record.is_object() || record.value("selector", 0u) != LV_PART_MAIN) continue;
+            const auto& values = ReadObject(record, "values");
+            for (const auto& property : properties)
+            {
+                const auto value = values.find(property.first);
+                if (value != values.end() && value->is_number_integer())
+                    geometry[property.first] = *value;
+            }
+        }
+        // Run after the whole internal widget is restored: convenience setters
+        // such as a label's long mode can create geometry locals after FromJSON.
+        // Ordinary FromJSON keeps accepting mixed native styles/legacy coords.
+        for (const auto& property : properties)
+        {
+            const auto value = geometry.find(property.first);
+            if (value == geometry.end())
+                lv_obj_remove_local_style_prop(widget, property.second, LV_PART_MAIN);
+            else
+            {
+                lv_style_value_t native{};
+                native.num = value->get<int32_t>();
+                lv_obj_set_local_style_prop(widget, property.second, native, LV_PART_MAIN);
+            }
+        }
+    }
+
     bool LVObject::SetStyle(lv_obj_t* obj, std::string key, std::string value,
                             std::map<std::string, lv_style_t*> stylePtrs)
     {

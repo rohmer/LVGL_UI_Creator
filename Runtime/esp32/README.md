@@ -1,5 +1,8 @@
 # ESP32 Protobuf display component
 
+See [ESP-OS persistent settings](PersistentSettings.md) to connect widget values
+to Default, NVS or FAT settings stores using the optional C++20 adapter.
+
 The optional PanelForge Studio XML input codec uses this same renderer. Add
 `--enable-xml` when generating the component, enable `CONFIG_LVGL_PB_XML` in
 ESP-IDF menuconfig, or configure the generated component with

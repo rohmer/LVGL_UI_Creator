@@ -5,6 +5,23 @@ Use the [ESP32](esp32/README.md), [Arduino Nano ESP32](arduino/README.md),
 to package the renderer for your platform. They share the same Protobuf schema,
 Advanced Keyboard engine, external text-field bindings and imported tries.
 
+Widget data can also bind to [ESP-OS persistent settings](esp32/PersistentSettings.md)
+through an optional typed provider, shared by C exports and the Protobuf/XML runtime.
+
+The **Clock** widget displays local time in 12- or 24-hour format, with an
+optional second line containing the date (`YYYY-MM-DD`). It renders immediately
+and refreshes every 30 seconds. Only the display options are stored in the
+project. On embedded targets, initialize the system clock and timezone through
+your firmware's RTC or time synchronization service. The Clock uses the same
+system time as the rest of the application; it does not start a network service.
+Its project-selected runtime requires only the LVGL label primitive.
+The Clock inherits the current font by default. Enable **Use compact clock
+font** in its properties to use the optional Montserrat 14 subset containing
+only digits, separators and AM/PM letters. It is shared by clocks on a screen
+and omitted from project-selected builds when unused. Screen Memory combines
+widget structures with shared font resources; built-in font tables usually
+reside in flash or read-only memory rather than being allocated per Clock.
+
 The same runtime also loads **PanelForge Studio XML**, an independent typed
 representation of the project record. It is not the LVGL Pro XML format.
 `lvgl_runtime_load_memory`, its extended/borrowed variants and the file loader

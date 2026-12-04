@@ -28,6 +28,7 @@ class ToolTray
 public:
     std::function<void(lv_obj_t*)> onWidgetCreated;
     std::function<void()> onWidgetChanged;
+    std::function<void(lv_obj_t*,lv_point_t)> onWidgetDropped;
     ToolTray(lv_obj_t* parent,
              TreeView* objectTree,
              lv_obj_t* drawSurface,

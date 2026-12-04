@@ -1,5 +1,6 @@
 #include "HierarchyIcons.h"
 #include "EditorInputTest.h"
+#include "NativeProjectDialogTest.h"
 #include "../../../UICreator/Utils/ObjectIcons.h"
 #include "../../../UICreator/Utils/EditorWindow.h"
 #include "../../../UICreator/Utils/SdlSimulator.h"
@@ -47,10 +48,10 @@ TreeNode* CheckRow(Model model,lv_obj_t* object,const ObjectIcons::Icon* expecte
     return node;
 }
 void SaveOpen(UI& editor,const std::filesystem::path& path){
-    auto pathField=[](const char* title){auto* dialog=Input::WindowFromTitle(title);Input::Require(dialog,"Project path dialog is missing");auto* field=lv_obj_get_child(EditorWindow::Content(dialog),0);Input::Require(lv_obj_has_class(field,&lv_textarea_class),"Project path field is missing");return field;};
-    editor.MenuAction("save-as");lv_textarea_set_text(pathField("Save project"),path.u8string().c_str());editor.MenuAction("confirm-file");
+    NativeProjectDialogTest::Picker picker;
+    picker.Select(path); editor.MenuAction("save-as");
     Input::Require(std::filesystem::is_regular_file(path)&&!editor.Dirty(),"Hierarchy fixture was not saved cleanly");
-    editor.MenuAction("open");lv_textarea_set_text(pathField("Open project"),path.u8string().c_str());editor.MenuAction("confirm-file");
+    picker.Select(path); editor.MenuAction("open"); picker.Check();
     Input::Require(!Input::WindowFromTitle("Open project"),"Saved hierarchy fixture did not reopen");
 }
 void Capture(SdlSimulator& simulator,const std::filesystem::path& path){
@@ -59,13 +60,13 @@ void Capture(SdlSimulator& simulator,const std::filesystem::path& path){
 }
 void NativeTypes(UI& editor,SdlSimulator& simulator,Model model,const std::filesystem::path& directory){
     auto* palette=EditorWindow::Content(Input::WindowFromTitle("Tool Tray"));Input::Require(palette,"Widget palette is missing");std::map<std::string,int> kinds;
-    for(int id=0;id<40;++id){
+    for(int id=0;id<41;++id){
         if(id==34)continue;
         editor.MenuAction("select-screen");const auto* descriptor=ObjectIcons::Widget(id);auto* caption=Input::FindLabel(palette,descriptor->name);Input::Require(caption,"Native palette entry is missing");
         lv_obj_send_event(lv_obj_get_parent(caption),LV_EVENT_CLICKED,nullptr);auto* object=model.properties->GetSelectedObject();CheckRow(model,object,descriptor);
         kinds.emplace(static_cast<ObjectUserData*>(lv_obj_get_user_data(object))->objectName,id);
     }
-    auto document=editor.ProjectDocument();Input::Require(document["obj"].size()==39,"Native hierarchy fixture lost or added authored widgets");
+    auto document=editor.ProjectDocument();Input::Require(document["obj"].size()==40,"Native hierarchy fixture lost or added authored widgets");
     // Imported projects have no palette marker. Misleading names must never replace
     // actual widget identity, including scale variants and composite controls.
     for(auto& record:document["obj"]){const auto id=kinds.at(record["base"]["name"].get<std::string>());record["base"]["name"]="Imported native "+std::to_string(id);
@@ -74,9 +75,9 @@ void NativeTypes(UI& editor,SdlSimulator& simulator,Model model,const std::files
         if(id==1)record["base"]["design"]["paletteIcon"]=17;
     }
     editor.ApplyDocument(std::move(document));
-    for(int id=0;id<40;++id)if(id!=34)CheckRow(model,Named(model.tree,"Imported native "+std::to_string(id)),ObjectIcons::Widget(id));
+    for(int id=0;id<41;++id)if(id!=34)CheckRow(model,Named(model.tree,"Imported native "+std::to_string(id)),ObjectIcons::Widget(id));
     SaveOpen(editor,directory/"native-icons.json");
-    for(int id=0;id<40;++id)if(id!=34)CheckRow(model,Named(model.tree,"Imported native "+std::to_string(id)),ObjectIcons::Widget(id));
+    for(int id=0;id<41;++id)if(id!=34)CheckRow(model,Named(model.tree,"Imported native "+std::to_string(id)),ObjectIcons::Widget(id));
     auto* arc=Named(model.tree,"Imported native 0");Input::Require(model.tree->RenameObject(arc,"QR code"),"Hierarchy rename failed");CheckRow(model,arc,ObjectIcons::Widget(0));
     Input::Require(editor.Undo(),"Native hierarchy rename was not undoable");CheckRow(model,Named(model.tree,"Imported native 0"),ObjectIcons::Widget(0));
     Capture(simulator,directory/"native-hierarchy.bmp");
@@ -152,5 +153,5 @@ void NestedInteraction(UI& editor,SdlSimulator& simulator,Model model,const std:
 void CheckHierarchyIcons(UI& editor,SdlSimulator& simulator,const std::filesystem::path& outputDirectory){
     const auto empty=editor.ProjectDocument();const auto directory=outputDirectory.empty()?std::filesystem::temp_directory_path()/("uicreator-hierarchy-icons-"+std::to_string(SDL_GetTicksNS())):std::filesystem::absolute(outputDirectory);
     std::filesystem::create_directories(directory);auto model=CurrentModel();NativeTypes(editor,simulator,model,directory);PresetTypes(editor,model,empty,directory);NestedInteraction(editor,simulator,model,directory);editor.ApplyDocument(empty);
-    std::cout<<"Hierarchy icons:39 addable native types,49 recipe roots, JSON/Protobuf persistence, rename/duplicate/undo, device stripping and24px nested/narrow/filter/physical selection passed\n";
+    std::cout<<"Hierarchy icons:40 addable native types,49 recipe roots, JSON/Protobuf persistence, rename/duplicate/undo, device stripping and24px nested/narrow/filter/physical selection passed\n";
 }

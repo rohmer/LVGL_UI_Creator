@@ -314,7 +314,7 @@ def execute_bundle(smoke, parent, manifest, architecture):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tag", default="V1.0.1")
+    parser.add_argument("--tag", default="V1.0.2")
     parser.add_argument("--expected-source-commit", required=True)
     parser.add_argument("--architecture", choices=("x86_64", "arm64"), required=True)
     parser.add_argument("--source", type=Path, default=ROOT, help="Exact package source checkout containing font/LVGL fixtures")

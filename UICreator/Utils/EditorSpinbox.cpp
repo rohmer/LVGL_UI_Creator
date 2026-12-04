@@ -177,8 +177,8 @@ bool HandleEvent(const SDL_Event& event,lv_group_t* group) {
             size_t start=0,end=0;
             if(Selection(object,start,end)) {
                 const std::string text=lv_textarea_get_text(object);
-                SDL_SetClipboardText(text.substr(start,end-start).c_str());
-                if(key==SDLK_X) {
+                const bool copied = SDL_SetClipboardText(text.substr(start,end-start).c_str());
+                if(copied && key==SDLK_X) {
                     state->editing=true;state->buffer=text;state->buffer.erase(start,end-start);state->caret=start;
                     Apply(object,state);
                 }

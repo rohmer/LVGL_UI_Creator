@@ -28,6 +28,8 @@ extern "C" { ui_compat_base* lvgl_runtime_compat_states = nullptr; }
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <iterator>
+#include <string_view>
 #include <map>
 #include <memory>
 #include <set>
@@ -196,6 +198,10 @@ struct lvgl_runtime : Serialization::AssetProvider
     Serialization::ProjectTries::CatalogPtr tries;
     lv_group_t *input_group = nullptr;
     lv_timer_t *unload_timer = nullptr;
+    lv_timer_t *settings_timer = nullptr;
+    const lvgl_settings_provider_t *settings_provider = nullptr;
+    void *settings_context = nullptr;
+    bool settings_busy = false, settings_loading = false;
     std::vector<size_t> back;
     size_t input_bytes = 0, navigation_target = SIZE_MAX;
     uint64_t load_us = 0, last_screen_load_us = 0, screen_loads = 0, screen_unloads = 0;
@@ -276,7 +282,14 @@ struct Variable
     std::vector<json> history;
     size_t history_start = 0;
     std::vector<std::unique_ptr<VariableBindingState>> bindings;
+    bool persistent = false, settings_dirty = false, settings_staged = false, settings_blocked = false;
+    lvgl_settings_type_t settings_type = LVGL_SETTINGS_STRING;
+    std::string settings_store, settings_key, settings_save;
+    uint32_t settings_debounce = 500, settings_changed = 0;
+    uint64_t settings_elapsed = 0;
 };
+void MarkSetting(Variable& variable);
+bool FlushSettings(lvgl_runtime& runtime, bool all, Variable* completed = nullptr, bool timer = false);
 struct DisplayScope
 {
     lv_display_t *previous;
@@ -424,6 +437,7 @@ void Assign(Variable &v, json value, bool history)
     }
     if(v.definition.type==Serialization::VariableType::Float&&Serialization::LVVariable::CodeType(v.definition)=="float")
         value=double(static_cast<float>(value.get<double>()));
+    if(v.persistent && v.current==value)return;
     auto previous = std::move(v.current);
     v.current = std::move(value);
     try
@@ -435,6 +449,7 @@ void Assign(Variable &v, json value, bool history)
         v.current = std::move(previous);
         throw;
     }
+    if(v.persistent && !v.owner->loading && !v.owner->settings_loading)MarkSetting(v);
     if (history)
     {
         // A one-entry history is always the current value. Retain only its
@@ -449,6 +464,222 @@ void Assign(Variable &v, json value, bool history)
             v.history.push_back(v.current);
         }
     }
+}
+void ConfigureSetting(Variable& variable)
+{
+    const auto found=variable.definition.extra.find("persistentSetting");
+    if(found==variable.definition.extra.end())return;
+    const auto& record=*found;
+    if(!record.is_object() || record.value("provider",std::string())!="esp-os")
+        throw std::invalid_argument("Unsupported persistent settings provider");
+    const auto type=record.at("type").get<std::string>();
+    static const char* types[]={"string","int64","uint64","double","bool","date","time","timestamp","duration"};
+    const auto match=std::find(std::begin(types),std::end(types),type);
+    if(match==std::end(types))throw std::invalid_argument("Unsupported persistent setting type");
+    variable.settings_type=static_cast<lvgl_settings_type_t>(match-std::begin(types));
+    variable.settings_key=record.at("key").get<std::string>();
+    variable.settings_store=record.value("store",std::string("default"));
+    variable.settings_save=record.value("save",std::string("on-edit"));
+    variable.settings_debounce=record.value("debounceMs",uint32_t(500));
+    if(variable.settings_key.empty() || variable.settings_key.find('\0')!=std::string::npos ||
+       (variable.settings_store!="default"&&variable.settings_store!="nvs"&&variable.settings_store!="fat") ||
+       (variable.settings_save!="on-edit"&&variable.settings_save!="debounced"&&variable.settings_save!="manual"))
+        throw std::invalid_argument("Invalid persistent setting binding");
+    variable.persistent=true;
+}
+struct SettingsScope {
+    lvgl_runtime& runtime;
+    CallbackScope callback;
+    explicit SettingsScope(lvgl_runtime& owner):runtime(owner),callback(owner){runtime.settings_busy=true;}
+    ~SettingsScope(){runtime.settings_busy=false;}
+};
+void SettingsTimer(lv_timer_t* timer);
+void MarkSetting(Variable& variable)
+{
+    const bool writable=std::any_of(variable.bindings.begin(),variable.bindings.end(),
+        [](const std::unique_ptr<VariableBindingState>& binding){return binding->readable &&
+            binding->definition.direction!=Serialization::VariableBindingDirection::ToWidget;});
+    if(!writable)return;
+    variable.settings_dirty=true;variable.settings_staged=false;variable.settings_changed=lv_tick_get();
+    variable.settings_elapsed=0;
+    auto& runtime=*variable.owner;
+    if(runtime.settings_provider && variable.settings_save=="debounced" && !runtime.settings_timer) {
+        runtime.settings_timer=lv_timer_create(SettingsTimer,25,&runtime);
+        if(!runtime.settings_timer)runtime.error="Cannot allocate persistent settings timer; commit settings explicitly";
+    }
+}
+void ValidateSettingCalendar(const lvgl_settings_value_t& value)
+{
+    if(value.type!=LVGL_SETTINGS_DATE && value.type!=LVGL_SETTINGS_TIME)return;
+    const std::string_view text=value.string_value?value.string_value:"";
+    auto number=[&](size_t offset,size_t count) {
+        unsigned result=0;
+        for(size_t i=offset;i<offset+count;++i) {
+            if(i>=text.size() || text[i]<'0' || text[i]>'9')return unsigned(10000);
+            result=result*10+unsigned(text[i]-'0');
+        }
+        return result;
+    };
+    if(value.type==LVGL_SETTINGS_TIME) {
+        if(text.size()!=8 || text[2]!=':' || text[5]!=':' || number(0,2)>23 || number(3,2)>59 || number(6,2)>59)
+            throw std::invalid_argument("Persistent time setting requires HH:MM:SS in the range 00:00:00 to 23:59:59");
+        return;
+    }
+    if(text.size()!=10 || text[4]!='-' || text[7]!='-')
+        throw std::invalid_argument("Persistent date setting requires a valid YYYY-MM-DD date");
+    const auto year=number(0,4),month=number(5,2),day=number(8,2);
+    static constexpr unsigned days[]={31,28,31,30,31,30,31,31,30,31,30,31};
+    if(!year || year>9999 || !month || month>12 || !day)
+        throw std::invalid_argument("Persistent date setting requires a valid YYYY-MM-DD date");
+    const unsigned leap=month==2 && year%4==0 && (year%100!=0 || year%400==0)?1u:0u;
+    if(day>days[month-1]+leap)
+        throw std::invalid_argument("Persistent date setting requires a valid Gregorian date");
+}
+lvgl_settings_value_t SettingValue(const Variable& variable)
+{
+    lvgl_settings_value_t value{};value.type=variable.settings_type;
+    switch(value.type) {
+    case LVGL_SETTINGS_STRING: case LVGL_SETTINGS_DATE: case LVGL_SETTINGS_TIME:
+        value.string_value=variable.current.get_ref<const std::string&>().c_str();break;
+    case LVGL_SETTINGS_INT64: case LVGL_SETTINGS_TIMESTAMP: case LVGL_SETTINGS_DURATION:
+        value.integer_value=variable.current.get<int64_t>();break;
+    case LVGL_SETTINGS_UINT64:
+        if(variable.current.get<int64_t>()<0)throw std::invalid_argument("Unsigned persistent setting cannot be negative");
+        value.unsigned_value=variable.current.get<uint64_t>();break;
+    case LVGL_SETTINGS_DOUBLE:value.real_value=variable.current.get<double>();break;
+    case LVGL_SETTINGS_BOOL:value.boolean_value=variable.current.get<bool>();break;
+    }
+    ValidateSettingCalendar(value);
+    return value;
+}
+json SettingJson(const Variable& variable,const lvgl_settings_value_t& value)
+{
+    if(value.type!=variable.settings_type)throw std::invalid_argument("Persistent setting provider returned the wrong type");
+    ValidateSettingCalendar(value);
+    switch(value.type) {
+    case LVGL_SETTINGS_STRING: case LVGL_SETTINGS_DATE: case LVGL_SETTINGS_TIME:
+        if(!value.string_value)throw std::invalid_argument("Persistent setting provider returned a null string");
+        return std::string(value.string_value);
+    case LVGL_SETTINGS_INT64: case LVGL_SETTINGS_TIMESTAMP: case LVGL_SETTINGS_DURATION:return value.integer_value;
+    case LVGL_SETTINGS_UINT64:
+        if(value.unsigned_value>uint64_t(INT64_MAX))throw std::invalid_argument("Persistent unsigned setting exceeds variable integer range");
+        return static_cast<int64_t>(value.unsigned_value);
+    case LVGL_SETTINGS_DOUBLE:
+        if(!std::isfinite(value.real_value))throw std::invalid_argument("Persistent setting provider returned a non-finite number");
+        return value.real_value;
+    case LVGL_SETTINGS_BOOL:return value.boolean_value;
+    }
+    throw std::invalid_argument("Invalid persistent setting type");
+}
+bool SettingsUsable(lvgl_runtime* runtime)
+{
+    if(!runtime || runtime->destroying || runtime->destroy_pending)return false;
+    if(runtime->settings_busy || runtime->updating || runtime->construction_depth) {
+        runtime->error="Cannot access persistent settings recursively during a callback or widget update";return false;
+    }
+    if(!runtime->settings_provider){runtime->error="No persistent settings provider is registered";return false;}
+    return true;
+}
+bool RuntimeMutationAllowed(lvgl_runtime* runtime)
+{
+    if(!runtime || runtime->destroying || runtime->destroy_pending)return false;
+    if(runtime->settings_busy){runtime->error="Cannot mutate the UI from a persistent settings provider callback";return false;}
+    return true;
+}
+bool RefreshSettings(lvgl_runtime& runtime)
+{
+    SettingsScope scope(runtime);bool ok=true;
+    for(auto& item:runtime.variables) {
+        auto& variable=*item;if(!variable.persistent)continue;
+        const bool writeOnly=!variable.bindings.empty() && std::all_of(variable.bindings.begin(),variable.bindings.end(),
+            [](const std::unique_ptr<VariableBindingState>& binding){return binding->definition.direction==Serialization::VariableBindingDirection::FromWidget;});
+        if(writeOnly){variable.settings_blocked=false;continue;}
+        if(variable.settings_dirty && !variable.settings_blocked)continue;
+        try {
+            lvgl_settings_value_t value{};value.type=variable.settings_type;
+            const auto result=runtime.settings_provider->read(runtime.settings_context,variable.settings_store.c_str(),
+                variable.settings_key.c_str(),variable.settings_type,&value);
+            if(runtime.destroy_pending)return false;
+            if(result!=LVGL_SETTINGS_OK && result!=LVGL_SETTINGS_MISSING)
+                throw std::runtime_error("Cannot read persistent setting: "+variable.definition.name);
+            if(result==LVGL_SETTINGS_OK || !variable.settings_dirty) {
+                // A removed key falls back to its authored default, never the
+                // value loaded during an earlier refresh. Defaults stay local.
+                auto current=result==LVGL_SETTINGS_OK?SettingJson(variable,value):variable.definition.defaultValue;
+                ValidateValue(variable,current);
+                if(!variable.settings_dirty) {
+                    runtime.settings_loading=true;runtime.updating=true;
+                    try {Assign(variable,std::move(current),false);}
+                    catch(...){runtime.settings_loading=false;runtime.updating=false;throw;}
+                    runtime.settings_loading=false;runtime.updating=false;
+                }
+            }
+            variable.settings_blocked=false;
+        }catch(const std::exception& error){variable.settings_blocked=true;runtime.error=error.what();ok=false;}
+        catch(...){variable.settings_blocked=true;runtime.error="Persistent settings provider read failed";ok=false;}
+    }
+    if(ok)runtime.error.clear();return ok;
+}
+bool FlushSettings(lvgl_runtime& runtime,bool all,Variable* completed,bool timer)
+{
+    if(!SettingsUsable(&runtime))return false;
+    SettingsScope scope(runtime);bool ok=true;
+    std::map<std::string,std::vector<Variable*>> stores;
+    for(auto& item:runtime.variables) {
+        auto& variable=*item;
+        if(!variable.persistent || !variable.settings_dirty)continue;
+        if(timer && variable.settings_save=="debounced") {
+            const auto now=lv_tick_get();
+            variable.settings_elapsed+=uint32_t(now-variable.settings_changed);
+            variable.settings_changed=now;
+        }
+        const bool due=variable.settings_save=="debounced" && variable.settings_elapsed>=variable.settings_debounce;
+        if(all || (&variable==completed&&variable.settings_save=="on-edit") || (timer&&due))
+            stores[variable.settings_store].push_back(&variable);
+    }
+    for(auto& store:stores) {
+        bool staged=true;
+        for(auto* variable:store.second) {
+            // Failed automatic saves retry after another debounce interval,
+            // rather than issuing flash I/O on every timer poll.
+            if(timer){variable->settings_changed=lv_tick_get();variable->settings_elapsed=0;}
+            if(variable->settings_blocked) {
+                runtime.error="Persistent setting needs a successful refresh before saving: "+variable->definition.name;
+                staged=false;ok=false;continue;
+            }
+            if(variable->settings_staged)continue;
+            try {
+                const auto value=SettingValue(*variable);
+                const auto result=runtime.settings_provider->write(runtime.settings_context,store.first.c_str(),
+                    variable->settings_key.c_str(),&value);
+                if(runtime.destroy_pending)return false;
+                if(result!=LVGL_SETTINGS_OK)throw std::runtime_error("Cannot stage persistent setting: "+variable->definition.name);
+                variable->settings_staged=true;
+            }catch(const std::exception& error){runtime.error=error.what();staged=false;ok=false;}
+            catch(...){runtime.error="Persistent settings provider write failed";staged=false;ok=false;}
+        }
+        if(!staged)continue;
+        try {
+            const auto result=runtime.settings_provider->commit(runtime.settings_context,store.first.c_str());
+            if(runtime.destroy_pending)return false;
+            if(result!=LVGL_SETTINGS_OK)throw std::runtime_error("Cannot commit persistent settings store: "+store.first);
+            // A commit persists every previously staged change in this store.
+            for(auto& item:runtime.variables)if(item->settings_store==store.first && item->settings_staged) {
+                item->settings_dirty=false;item->settings_staged=false;
+            }
+        }catch(const std::exception& error){runtime.error=error.what();ok=false;}
+        catch(...){runtime.error="Persistent settings provider commit failed";ok=false;}
+    }
+    if(ok)runtime.error.clear();return ok;
+}
+void SettingsTimer(lv_timer_t* timer)
+{
+    auto* runtime=static_cast<lvgl_runtime*>(lv_timer_get_user_data(timer));
+    if(!runtime || runtime->destroying || runtime->destroy_pending || runtime->settings_busy || runtime->updating)return;
+    try {FlushSettings(*runtime,false,nullptr,true);}catch(const std::exception& error){runtime->error=error.what();}
+    bool pending=false;
+    for(auto& item:runtime->variables)if(item->settings_dirty&&item->settings_save=="debounced"){pending=true;break;}
+    if(!pending){runtime->settings_timer=nullptr;lv_timer_delete(timer);}
 }
 json ReadVariable(const VariableBindingState& v) {
     if(AdvancedBinding(v)) return Serialization::AdvancedControls::ToJSON(v.object).at(v.type).at(v.property);
@@ -485,10 +716,18 @@ void Changed(lv_event_t *e)
 {
     auto *binding = static_cast<VariableBindingState *>(lv_event_get_user_data(e));
     auto* v=binding->variable;
-    if (v->owner->updating || !binding->object)
+    if (v->owner->updating || v->owner->settings_busy || v->owner->destroying ||
+        v->owner->destroy_pending || !binding->object)
         return;
+    const auto code=lv_event_get_code(e);
+    if(code!=LV_EVENT_VALUE_CHANGED && code!=LV_EVENT_READY && code!=LV_EVENT_DEFOCUSED && code!=LV_EVENT_RELEASED)return;
+    CallbackScope callback(*v->owner);
     try
     {
+        if(code!=LV_EVENT_VALUE_CHANGED) {
+            if(v->persistent && v->owner->settings_provider)FlushSettings(*v->owner,false,v);
+            return;
+        }
         json x=ReadVariable(*binding);
         if (v->definition.type == Serialization::VariableType::Boolean && !x.is_boolean())
             x = x.get<int64_t>() != 0;
@@ -501,6 +740,9 @@ void Changed(lv_event_t *e)
         v->owner->updating = true;
         Assign(*v, std::move(x), true);
         v->owner->updating = false;
+        const bool final=binding->property=="checked" || binding->type=="dropdown" || binding->type=="roller" ||
+            binding->type=="radioGroup" || binding->type=="menu" || binding->type=="datePicker" || binding->type=="layerView";
+        if(final && v->persistent && v->owner->settings_provider)FlushSettings(*v->owner,false,v);
     }
     catch (const std::exception &error)
     {
@@ -532,7 +774,7 @@ void Bind(VariableBindingState &v)
             {"text","label"},{"textarea","textarea"},{"textBox","textBox"},{"layerView","layerView"},
             {"advancedKeyboard","advancedKeyboard"},{"cb","checkbox"},{"arc","arc"},{"bar","bar"},
             {"radioGroup","radioGroup"},{"checkboxButton","checkboxButton"},{"labeledCheckbox","labeledCheckbox"},
-            {"datePicker","datePicker"},{"menu","menu"},
+            {"datePicker","datePicker"},{"menu","menu"},{"clock","clock"},
             {"slider","slider"},{"spinbox","spinbox"},{"dropdown","dropdown"},{"roller","roller"},{"led","led"}})
             if(record->contains(kind.first)){v.type=kind.second;break;}
     } else v.type = Serialization::ObjectSerializer::TypeName(v.object);
@@ -541,7 +783,7 @@ void Bind(VariableBindingState &v)
     if (v.type == "textBox" && v.property == "text")
         target = Serialization::CustomWidgets::Part(v.object, "Entry");
     if (v.readable && binding.direction != Serialization::VariableBindingDirection::ToWidget)
-        lv_obj_add_event_cb(target, Changed, LV_EVENT_VALUE_CHANGED, &v);
+        lv_obj_add_event_cb(target, Changed, LV_EVENT_ALL, &v);
     Track(v.object, &v.object);
 }
 void ExportValue(const Variable &v, const json &x, lvgl_runtime_value_t *result)
@@ -1117,6 +1359,7 @@ const void *lvgl_runtime::Resolve(const json &asset)
 }
 lvgl_runtime::~lvgl_runtime()
 {
+    if(settings_timer){lv_timer_delete(settings_timer);settings_timer=nullptr;}
     destroying=true;initialized=false;
     event_callback=nullptr;event_user_data=nullptr;
     if(destroy_scheduled){lv_async_call_cancel(DeferredDestroy,this);destroy_scheduled=false;}
@@ -1278,6 +1521,7 @@ extern "C"
                 auto v = std::make_unique<Variable>();
                 v->owner = runtime.get();
                 v->definition = Serialization::LVVariable::FromJSON(item);
+                ConfigureSetting(*v);
                 if (v->definition.name.empty() || v->definition.name.find('\0') != std::string::npos ||
                     !names.insert(v->definition.name).second)
                     throw std::invalid_argument("Variable names must be unique and nonempty");
@@ -1288,12 +1532,13 @@ extern "C"
                     loaded.bindings.push_back(std::move(binding));Bind(*loaded.bindings.back());
                 }
                 runtime->updating = true;
-                Assign(loaded, std::move(loaded.definition.defaultValue), false);
+                if(loaded.persistent)Assign(loaded,loaded.definition.defaultValue,false);
+                else Assign(loaded,std::move(loaded.definition.defaultValue),false);
                 for (auto &x : loaded.definition.values)
                     Assign(loaded, std::move(x), true);
                 loaded.definition.values = json::array();
                 loaded.definition.extra.erase("value");
-                loaded.definition.defaultValue = nullptr;
+                if(!loaded.persistent)loaded.definition.defaultValue=nullptr;
                 loaded.definition.extra.erase("default");
                 runtime->updating = false;
             }
@@ -1378,10 +1623,62 @@ extern "C"
     }
     bool lvgl_runtime_set_event_callback(lvgl_runtime_t* runtime,lvgl_runtime_event_callback_t callback,void* user_data)
     {
-        if(!runtime||runtime->destroying||runtime->destroy_pending)return false;
+        if(!RuntimeMutationAllowed(runtime))return false;
         runtime->event_callback=callback;runtime->event_user_data=callback?user_data:nullptr;
         runtime->error.clear();
         return true;
+    }
+    bool lvgl_runtime_set_settings_provider(lvgl_runtime_t* runtime,const lvgl_settings_provider_t* provider,void* context)
+    {
+        if(!runtime || runtime->destroying || runtime->destroy_pending)return false;
+        if(runtime->settings_busy || runtime->updating || runtime->construction_depth) {
+            runtime->error="Cannot replace persistent settings provider during a callback or widget update";return false;
+        }
+        if(provider && (!provider->read || !provider->write || !provider->commit)) {
+            runtime->error="Persistent settings provider requires read, write and commit callbacks";return false;
+        }
+        if(runtime->settings_provider && (runtime->settings_provider!=provider || runtime->settings_context!=context) &&
+            lvgl_runtime_settings_pending_count(runtime)) {
+            runtime->error="Commit pending persistent settings before replacing the provider";return false;
+        }
+        runtime->settings_provider=provider;runtime->settings_context=provider?context:nullptr;
+        if(!provider) {
+            if(runtime->settings_timer){lv_timer_delete(runtime->settings_timer);runtime->settings_timer=nullptr;}
+            runtime->error.clear();return true;
+        }
+        // Every attachment validates existing storage before allowing saves,
+        // including edits made before the provider became available.
+        for(auto& variable:runtime->variables)if(variable->persistent)variable->settings_blocked=true;
+        try {
+            const bool result=RefreshSettings(*runtime);
+            if(runtime->destroy_pending)return false;
+            for(auto& variable:runtime->variables)if(variable->settings_dirty && variable->settings_save=="debounced") {
+                if(!runtime->settings_timer)runtime->settings_timer=lv_timer_create(SettingsTimer,25,runtime);
+                if(!runtime->settings_timer){runtime->error="Cannot allocate persistent settings timer";return false;}
+            }
+            return result;
+        }catch(const std::exception& error){runtime->error=error.what();return false;}
+        catch(...){runtime->error="Persistent settings provider registration failed";return false;}
+    }
+    bool lvgl_runtime_refresh_settings(lvgl_runtime_t* runtime)
+    {
+        if(!SettingsUsable(runtime))return false;
+        try{return RefreshSettings(*runtime);}
+        catch(const std::exception& error){runtime->error=error.what();return false;}
+        catch(...){runtime->error="Persistent settings refresh failed";return false;}
+    }
+    bool lvgl_runtime_commit_settings(lvgl_runtime_t* runtime)
+    {
+        if(!SettingsUsable(runtime))return false;
+        try{return FlushSettings(*runtime,true);}
+        catch(const std::exception& error){runtime->error=error.what();return false;}
+        catch(...){runtime->error="Persistent settings commit failed";return false;}
+    }
+    size_t lvgl_runtime_settings_pending_count(const lvgl_runtime_t* runtime)
+    {
+        if(!runtime)return 0;
+        size_t count=0;for(const auto& variable:runtime->variables)if(variable->settings_dirty)++count;
+        return count;
     }
     const char *lvgl_runtime_backend(void)
     {
@@ -1408,13 +1705,13 @@ extern "C"
     }
     bool lvgl_runtime_ensure_screen(lvgl_runtime_t* runtime,size_t screen)
     {
-        if(!runtime)return false;
+        if(!RuntimeMutationAllowed(runtime))return false;
         try {EnsureScreen(*runtime,screen);runtime->error.clear();return true;}
         catch(const std::exception& error){runtime->error=error.what();return false;}
     }
     bool lvgl_runtime_unload_screen(lvgl_runtime_t* runtime,size_t screen)
     {
-        if(!runtime)return false;
+        if(!RuntimeMutationAllowed(runtime))return false;
         try {if(screen>=runtime->screens.size())throw std::invalid_argument("Screen index is outside the project");UnloadScreen(*runtime,screen);runtime->error.clear();return true;}
         catch(const std::exception& error){runtime->error=error.what();return false;}
     }
@@ -1431,7 +1728,7 @@ extern "C"
     size_t lvgl_runtime_back_count(const lvgl_runtime_t* runtime){return runtime?runtime->back.size():0;}
     bool lvgl_runtime_show_screen_animated(lvgl_runtime_t* runtime,size_t screen,lvgl_runtime_transition_t transition,uint32_t duration)
     {
-        if(!runtime)return false;
+        if(!RuntimeMutationAllowed(runtime))return false;
         try {
             if(transition<LVGL_RUNTIME_TRANSITION_NONE||transition>LVGL_RUNTIME_TRANSITION_DOWN||duration>2000)
                 throw std::invalid_argument("Choose a supported transition and duration from 0 to 2000 ms");
@@ -1524,7 +1821,7 @@ extern "C"
         auto *v = Find(runtime, name);
         if (!v || !value)
             return false;
-        if(runtime->updating){runtime->error="Cannot set a variable recursively during widget propagation";return false;}
+        if(runtime->updating || runtime->settings_busy || runtime->destroying || runtime->destroy_pending){runtime->error="Cannot set a variable recursively during widget propagation or settings callbacks";return false;}
         try
         {
             if (value->type != (lvgl_runtime_value_type_t)v->definition.type)

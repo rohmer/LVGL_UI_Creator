@@ -17,7 +17,12 @@
 #include "../ProjectThemes/ThemeGallery.h"
 #include "../Interactions/InteractionEditor.h"
 #include "../Validation/ScreenValidation.h"
+#include <Serialization/PersistentSettings.h>
 #include "ProductWindows.h"
+#include "../Utils/EditorDocking.h"
+#include "../Utils/NativeFileDialog.h"
+#include <cctype>
+#include <set>
 #include "../Updates/UpdateWindow.h"
 #include "../Utils/EditorControls.h"
 #include "../Utils/EditorTextInput.h"
@@ -89,6 +94,18 @@ UI::UI(lv_indev_t* kb_indev)
 #if LVGL_VERSION_MAJOR >= 9
     CreateMenuBar();
     CreateWorkspace();
+    propertyWindow->canUndockSelection=[this]{return CanUndockSelection();};
+    propertyWindow->undockSelection=[this]{MenuAction("undock");};
+    propertyWindow->selectionParentCaption=[this] {
+        std::set<lv_obj_t*> parents;
+        auto* screen=simWindow->GetDrawSurface();auto* tree=propertyWindow->GetObjectTree();
+        for(auto* object:propertyWindow->SelectionRoots())parents.insert(EditorDocking::Parent(tree,screen,object));
+        if(parents.size()!=1)return std::string("Multiple containers");
+        auto* parent=*parents.begin();
+        if(!parent||parent==screen)return std::string("Screen");
+        auto* node=tree->GetNodeByObject(parent);return node?node->GetName():std::string("Screen");
+    };
+    toolTray->onWidgetDropped=[this](lv_obj_t* object,lv_point_t point){DockWidgetsAt({object},point);};
     propertyWindow->editWidgetEvents=[this]{InteractionEditor::Open(propertyWindow,[this]{return ProjectDocument();});};
     propertyWindow->projectKeyboardSettings = [this] {
         return Serialization::ProjectKeyboard::Normalize(projectMetadata.value("advancedKeyboard",json::object()));
@@ -104,6 +121,34 @@ UI::UI(lv_indev_t* kb_indev)
         InvalidateDocument();
     };
     toolBar->variableDocument = [this] { return ProjectDocument(); };
+    propertyWindow->persistentSettingsVariables = [this] { return toolBar->VariablesToJSON(); };
+    propertyWindow->persistentSettingsScreen = [this] { return editingScreen; };
+    propertyWindow->applyPersistentSettingsVariables = [this](const json& records) {
+        EditorEdit::Scope edit(this);
+        const auto document=ProjectDocument();auto updated=records;
+        // Removing an automatic setting must not remove a value that the user
+        // subsequently connected to application code or widget-event actions.
+        for(const auto& record:document.value("variables",json::array())) {
+            auto variable=Serialization::LVVariable::FromJSON(record);
+            if(!Serialization::PersistentSettings::Contains(variable))continue;
+            bool retained=false;for(const auto& item:updated)if(Serialization::LVVariable::FromJSON(item).name==variable.name){retained=true;break;}
+            if(retained)continue;
+            const auto referenced=[&](const auto& self,const json& value)->bool {
+                if(value.is_object()) {
+                    if(value.contains("variable") && value["variable"]==variable.name)return true;
+                    for(const auto& item:value.items())if(self(self,item.value()))return true;
+                } else if(value.is_array())for(const auto& item:value)if(self(self,item))return true;
+                return false;
+            };
+            if(!variable.extra.contains("code") && !referenced(referenced,document))continue;
+            variable.extra.erase("persistentSetting");variable.extra.erase("settingsManaged");
+            variable.extra["bindings"]=json::array();variable.objectId=-1;variable.property.clear();
+            updated.push_back(Serialization::LVVariable::ToJSON(variable));
+        }
+        toolBar->RefreshVariableContext(document);
+        toolBar->LoadVariables(updated);
+        InvalidateDocument();
+    };
     propertyWindow->projectFontUsage = [this](const std::string& id) { return propertyWindow->Fonts().References(Serialization::ProjectScreens::Canonical(ProjectDocument()),id); };
     propertyWindow->prepareProjectFontChange = [this] {
         // Stored screens and component/shared styles may predate stable asset
@@ -131,6 +176,14 @@ UI::UI(lv_indev_t* kb_indev)
 #if LVGL_VERSION_MAJOR >= 9
 namespace
 {
+    std::string ProjectExtension(const std::filesystem::path& path)
+    {
+        auto extension = path.extension().u8string();
+        std::transform(extension.begin(), extension.end(), extension.begin(),
+            [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
+        return extension;
+    }
+
     lv_obj_t* CanvasHit(lv_obj_t* viewport, lv_point_t point)
     {
         auto* hit=lv_indev_search_obj(lv_layer_sys(),&point);
@@ -181,7 +234,7 @@ UI::~UI()
     CloseMenu();
     CommandPalette::Close();PerformanceWindow::Close();PreviewProfiles::Close();PreviewProfiles::CloseLayout();ScreenFlowWindow::Close();
     if(problemsDock){ProblemsPanel::Close(problemsDock);problemsDock=nullptr;}
-    DeviceWindow::SetContext({});toolTray->onWidgetChanged={};toolTray->onWidgetCreated={};
+    DeviceWindow::SetContext({});toolTray->onWidgetChanged={};toolTray->onWidgetCreated={};toolTray->onWidgetDropped={};
     runPreview.Stop();
     DeviceWindow::Shutdown(); ModelPlayground::Shutdown();
     ProjectThemeWindow::Close(); ComponentLibraryWindow::Close();
@@ -192,6 +245,12 @@ UI::~UI()
     propertyWindow->onSelectionChanged = {};
     propertyWindow->projectKeyboardSettings = {};
     propertyWindow->applyProjectKeyboardSettings = {};
+    propertyWindow->persistentSettingsVariables = {};
+    propertyWindow->applyPersistentSettingsVariables = {};
+    propertyWindow->persistentSettingsScreen = {};
+    propertyWindow->canUndockSelection = {};
+    propertyWindow->undockSelection = {};
+    propertyWindow->selectionParentCaption = {};
     simWindow->runtimeKeyboardSettings = {};
     propertyWindow->GetObjectTree()->selectionHandler = {};
     propertyWindow->GetObjectTree()->deleteSelectionHandler = {};
@@ -392,12 +451,13 @@ void UI::OpenProjectPath(const std::string& filename)
     std::ifstream input(path, std::ios::binary);
     if (!input) throw std::runtime_error("Cannot open project file: " + filename);
     Serialization::LoadedProject restored;
-    if (path.extension() == ".pb")
+    const auto extension = ProjectExtension(path);
+    if (extension == ".pb")
     {
         const Serialization::Binary bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
         restored = Serialization::Project::FromProtobuf(bytes);
     }
-    else if (path.extension() == ".xml" || path.extension() == ".XML") {
+    else if (extension == ".xml") {
         const std::string bytes((std::istreambuf_iterator<char>(input)),{});
         restored=Serialization::Project::FromXML(bytes);
     }
@@ -407,8 +467,65 @@ void UI::OpenProjectPath(const std::string& filename)
     catch (...) { restoringHistory = false; throw; }
     projectPath = filename;
     hasProjectPath=true;
+    RenewClipboardIdentity();
     history.Reset(CaptureHistory());
     MarkSaved();
+}
+bool UI::ShowNativeProjectDialog(bool save)
+{
+    if (nativeProjectDialogOpen) return false;
+    FinishSelectionGesture();
+    if (!save) SquareLineImportWindow::Close();
+    try
+    {
+        NativeFileDialog::Options options;
+        options.mode = save ? NativeFileDialog::Mode::Save : NativeFileDialog::Mode::Open;
+        options.title = save ? "Save project as" : "Open project";
+        if (save)
+        {
+            options.initial = std::filesystem::u8path(projectPath).replace_extension(".json");
+            options.defaultExtension = "json";
+            options.filters = {{"PanelForge project (*.json)", {"*.json"}}, {"All files", {"*"}}};
+        }
+        else
+        {
+            if (hasProjectPath) options.initial = std::filesystem::u8path(projectPath);
+            options.filters = {{"PanelForge projects (*.json; *.pb; *.xml)", {"*.json", "*.pb", "*.xml"}},
+                {"Editor projects (*.json)", {"*.json"}}, {"Device Protobuf (*.pb)", {"*.pb"}},
+                {"PanelForge XML (*.xml)", {"*.xml"}}, {"All files", {"*"}}};
+        }
+#ifdef _WIN32
+        if (auto* window = lv_sdl_window_get_window(lv_display_get_default()))
+            options.owner = SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+#endif
+        NativeFileDialog::Result result;
+        {
+            struct Reset { bool& active; ~Reset() { active = false; } } reset{nativeProjectDialogOpen};
+            nativeProjectDialogOpen = true;
+            lv_refr_now(lv_display_get_default());
+            result = NativeFileDialog::Show(options);
+        }
+        if (result.status == NativeFileDialog::Status::Cancelled) return false;
+        if (result.status != NativeFileDialog::Status::Selected)
+            throw std::runtime_error(result.error.empty() ? "The system file dialog could not be opened." : result.error);
+        if (result.paths.empty() || result.paths.front().empty()) throw std::runtime_error("No project file was selected.");
+        if (save) SaveProjectTo(result.paths.front());
+        else OpenProjectPath(result.paths.front().u8string());
+        return true;
+    }
+    catch (const std::exception& error)
+    {
+        ProductWindows::Message(save ? "Save project failed" : "Open project failed", error.what());
+        return false;
+    }
+}
+bool UI::SaveProject(bool saveAs)
+{
+    const auto path = std::filesystem::u8path(projectPath);
+    const auto extension = ProjectExtension(path);
+    if (saveAs || !hasProjectPath || extension == ".pb" || extension == ".xml") return ShowNativeProjectDialog(true);
+    try { SaveProjectTo(path); return true; }
+    catch (const std::exception& error) { ProductWindows::Message("Save project failed", error.what()); return false; }
 }
 void UI::ShowPreferences()
 {
@@ -624,7 +741,12 @@ bool UI::HandleShortcut(int key,bool control,bool shift,bool alt) {
     for (auto* parent = focusedInput; parent; parent = lv_obj_get_parent(parent))
         if (parent == simWindow->GetDrawSurface()) { canvasInput = true; break; }
     const bool editorInput = !Running() && !menuPopup && focusedInput && IsEditorInputControl(focusedInput) && !canvasInput;
-    if (!Running() && !menuPopup && control && !alt && HandleEditorTextShortcut(inputGroup, key)) return true;
+    if (!Running() && !menuPopup && control && !alt && key != 'c' && key != 'x' && key != 'v' &&
+        HandleEditorTextShortcut(inputGroup, key)) return true;
+    if (!Running() && !menuPopup && control && !alt && (key == 'c' || key == 'x' || key == 'v')) {
+        const std::string action = key == 'c' ? "copy" : key == 'x' ? "cut" : "paste";
+        if (ClipboardTextTarget(action) || CanClipboardAction(action)) { ClipboardAction(action); return true; }
+    }
     if (editorInput && !alt && ((!control && (key == SDLK_LEFT || key == SDLK_RIGHT || key == SDLK_UP ||
         key == SDLK_DOWN || key == SDLK_DELETE || key == SDLK_BACKSPACE)) || (control && key == 'd'))) return false;
     if(control&&shift&&key=='p'){MenuAction("commands");return true;}
@@ -654,9 +776,9 @@ bool UI::HandleShortcut(int key,bool control,bool shift,bool alt) {
     if(control && (key=='z' || key=='y')) {MenuAction((key=='y'||shift)?"redo":"undo");return true;}
     if(control && key=='d' && !fileDialog && !lv_obj_get_child_count(lv_layer_top())){MenuAction("duplicate");return true;}
     if(key == SDLK_DELETE && !control && !alt && !fileDialog && !lv_obj_get_child_count(lv_layer_top())) {
-        auto* focused=lv_group_get_focused(propertyWindow->GetKBGroup());
-        const auto objects=propertyWindow->GetObjectTree()->GetObjects();
-        if(focused && std::find(objects.begin(),objects.end(),focused)==objects.end() && (lv_obj_check_type(focused,&lv_textarea_class) || lv_obj_check_type(focused,&lv_spinbox_class)))return false;
+        // editorInput above protects property fields. A composite widget's
+        // internal entry belongs to the canvas selection even though it has
+        // no independent hierarchy row.
         if(SelectionCount()){MenuAction("delete");return true;}
     }
     if(control && key=='s' && !fileDialog){if(InteractionEditor::ApplyPending())MenuAction(shift?"save-as":"save");return true;}
@@ -691,6 +813,7 @@ void UI::CloseDocument()
 
 void UI::ShowFileDialog(bool save, bool binary, bool cCode, bool microPython, bool xml)
 {
+    if (!binary && !cCode && !microPython && !xml) { ShowNativeProjectDialog(save); return; }
     if(!save) SquareLineImportWindow::Close();
     if (fileDialog) lv_obj_delete(fileDialog);
     saving = save;
@@ -749,6 +872,10 @@ void UI::ShowFileDialog(bool save, bool binary, bool cCode, bool microPython, bo
 
 void UI::MenuAction(const std::string& action)
 {
+    if (nativeProjectDialogOpen) return;
+    if (action == "cut" || action == "copy" || action == "paste") {
+        CloseMenu(); ClipboardAction(action); return;
+    }
     FinishResizeGesture();
     if(!InteractionEditor::BeforeAction(action)){CloseMenu();return;}
     if(action!="commands"&&action!="property-search")CommandPalette::Close();
@@ -767,7 +894,9 @@ void UI::MenuAction(const std::string& action)
         return;
     }
     CloseMenu();
-    if(Running() && action!="run-toggle" && action!="run-stop" && action!="performance" && action!="commands" && action!="property-search")runPreview.Stop();
+    if(Running() && action!="run-toggle" && action!="run-stop" && action!="performance" && action!="commands" && action!="property-search") {
+        runPreview.Stop();propertyWindow->RefreshDockingSummary();
+    }
     if ((action == "new" || action == "open" || action == "exit" || action.rfind("recent:", 0) == 0 || action.rfind("template:", 0) == 0) && GuardDestructive(action)) return;
     if(action.rfind("view:",0)==0) {
         const auto name=action.substr(5);
@@ -789,6 +918,7 @@ void UI::MenuAction(const std::string& action)
             auto document=ProjectDocument();if(action!="run-application"&&Serialization::ProjectScreens::Multiple(document))document["activeScreen"]=editingScreen;
             runPreview.Start(std::move(document),std::filesystem::u8path(projectPath).parent_path().u8string(),[this]{MenuAction("run-stop");});
         } catch(const std::exception& error){ProductWindows::Message("Cannot run screen",error.what());}
+        propertyWindow->RefreshDockingSummary();
     }
     else if (action == "theme-gallery" || action == "component-library" || action=="device-previews" || action=="layout-designer") {
         ProjectAuthoring::DesignContext context;
@@ -813,15 +943,13 @@ void UI::MenuAction(const std::string& action)
         catch(const std::exception& error){ProductWindows::Message("Debug screen failed",error.what());}
     }
     else if (action == "debug-stop") debugPreview.Stop();
-    else if (action == "new") {SquareLineImportWindow::Close();restoringHistory=true;CloseDocument();restoringHistory=false;projectPath="project.json";hasProjectPath=false;history.Reset(CaptureHistory());MarkSaved(false);RefreshScreensDock();}
-    else if(action=="save"&&hasProjectPath&&std::filesystem::u8path(projectPath).extension()!=".pb"&&std::filesystem::u8path(projectPath).extension()!=".xml"&&std::filesystem::u8path(projectPath).extension()!=".XML"){
-        try{SaveProjectTo(std::filesystem::u8path(projectPath));}catch(const std::exception& error){ProductWindows::Message("Save failed",error.what());}
-    }
-    else if (action == "open" || action == "save" || action=="save-as") ShowFileDialog(action != "open");
+    else if (action == "new") {SquareLineImportWindow::Close();restoringHistory=true;CloseDocument();restoringHistory=false;projectPath="project.json";hasProjectPath=false;RenewClipboardIdentity();history.Reset(CaptureHistory());MarkSaved(false);RefreshScreensDock();}
+    else if (action == "open") ShowNativeProjectDialog(false);
+    else if (action == "save" || action == "save-as") SaveProject(action == "save-as");
     else if (action.rfind("recent:", 0) == 0)
     {
         try { OpenProjectPath(action.substr(7)); }
-        catch (const std::exception& error) { ShowFileDialog(false); lv_label_set_text(fileStatus, error.what()); }
+        catch (const std::exception& error) { ProductWindows::Message("Open project failed", error.what()); }
     }
     else if (action == "welcome") ProductWindows::Welcome(recentProjects, [this](std::string next){ MenuAction(next); });
     else if (action.rfind("template:", 0) == 0) toolTray->CreateBootstrapTemplate(action.substr(9));
@@ -872,11 +1000,13 @@ void UI::MenuAction(const std::string& action)
     else if (action.rfind("align-",0)==0) AlignSelection(action.substr(6));
     else if (action == "distribute-horizontal" || action == "distribute-vertical") DistributeSelection(action == "distribute-horizontal");
     else if (action == "delete") {FinishSelectionGesture();propertyWindow->DeleteSelectedObject();}
+    else if(action=="undock")UndockSelection();
     else if (action == "exit") { closeApproved = true; SDL_Event event{}; event.type = SDL_EVENT_QUIT; SDL_PushEvent(&event); }
     else if (action == "cancel-file") { ProductWindows::Close();if (fileDialog) {EditorWindow::ReleaseFocus(fileDialog);lv_obj_delete(fileDialog);} fileDialog = nullptr; projectPathField = nullptr; exportTarget = nullptr; pendingAction.clear(); }
     else if (action == "save-pending")
     {
-        const auto next = pendingAction; MenuAction("cancel-file"); pendingAction = next; ShowFileDialog(true);
+        const auto next = pendingAction; MenuAction("cancel-file");
+        if (SaveProject(false) && !next.empty()) MenuAction(next);
     }
     else if (action == "discard-pending")
     {
@@ -893,7 +1023,7 @@ void UI::MenuAction(const std::string& action)
             restoringHistory = true;
             try { InstallProject(std::move(restored)); restoringHistory = false; }
             catch (...) { restoringHistory = false; throw; }
-            projectPath = path; savedDocument.clear(); history.Reset(CaptureHistory());
+            projectPath = path; RenewClipboardIdentity(); savedDocument.clear(); history.Reset(CaptureHistory());
             MenuAction("cancel-file"); recoveryPending = false; recoveryDocument = json::object();
         }
         catch (const std::exception& error) { sessionNotice = error.what();if(fileDialog && fileStatus)lv_label_set_text(fileStatus,error.what()); }
@@ -1303,6 +1433,11 @@ bool UI::CanvasEvent(const SDL_Event &event)
         AppUpdateWindow::Close();
     }
     if(CommandPalette::HandleEvent(event))return true;
+    if (menuPopup && (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP) &&
+        event.button.button == SDL_BUTTON_RIGHT) {
+        if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) CloseMenu();
+        return true;
+    }
     if(!menuPopup&&!fileDialog&&!Running()&&PreviewProfiles::HandleEvent(event))return true;
     if (event.type == SDL_EVENT_KEY_DOWN) swallowMenuText = false;
     if ((event.type == SDL_EVENT_TEXT_INPUT || event.type == SDL_EVENT_TEXT_EDITING) && (menuPopup || swallowMenuText)) {
@@ -1318,12 +1453,27 @@ bool UI::CanvasEvent(const SDL_Event &event)
     if (!menuPopup && !Running()) {
         auto* group = EditorKeyboardGroup();
         auto* field = group ? lv_group_get_focused(group) : nullptr;
+        // In Design, Delete acts on the selected authored widget. Route it
+        // before text-selection/spinbox handlers can consume an internal
+        // entry's Delete key. Run mode retains normal text editing behavior.
+        if(event.type==SDL_EVENT_KEY_DOWN && event.key.key==SDLK_DELETE &&
+            !(event.key.mod&(SDL_KMOD_CTRL|SDL_KMOD_GUI|SDL_KMOD_ALT))) {
+            bool canvasInput=false;
+            for(auto* parent=field;parent;parent=lv_obj_get_parent(parent))
+                if(parent==simWindow->GetDrawSurface()){canvasInput=true;break;}
+            if(canvasInput && HandleShortcut(SDLK_DELETE,false,(event.key.mod&SDL_KMOD_SHIFT)!=0,false))return true;
+        }
         if (field && IsEditorInputControl(field) && !IsEditorControlAvailable(field) &&
             (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_TEXT_INPUT)) {
             lv_group_remove_all_objs(group);
             if (event.type == SDL_EVENT_TEXT_INPUT || !(event.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) ||
                 event.key.key == SDLK_A || event.key.key == SDLK_C || event.key.key == SDLK_X || event.key.key == SDLK_V)
                 return true;
+        }
+        if (event.type == SDL_EVENT_KEY_DOWN && uicreator_sdl3_primary_modifier(event.key.mod) &&
+            !(event.key.mod & SDL_KMOD_ALT) && (event.key.key == SDLK_C || event.key.key == SDLK_X || event.key.key == SDLK_V)) {
+            const std::string action = event.key.key == SDLK_C ? "copy" : event.key.key == SDLK_X ? "cut" : "paste";
+            if (!ClipboardTextTarget(action) && CanClipboardAction(action)) { ClipboardAction(action); return true; }
         }
         if (EditorSpinbox::HandleEvent(event, group)) return true;
         // LVGL moves the caret for Home/End but keeps an old mouse selection.
@@ -1448,10 +1598,11 @@ void UI::SelectWidget(lv_obj_t *object, bool toggle)
     propertyWindow->SetSelection(selected);
     lv_obj_invalidate(canvasViewport);
 }
-void UI::FinishSelectionGesture()
+void UI::FinishSelectionGesture(bool drop)
 {
     FinishResizeGesture();
     const bool moved = groupMoved;
+    if(moved&&drop)DockWidgetsAt(propertyWindow->SelectionRoots(),{int(gestureLastX),int(gestureLastY)});
     groupActive = groupMoved = marqueeActive = selectionClick = false;
     groupItems.clear();
     EditorGrid::Clear();
@@ -1463,6 +1614,36 @@ void UI::FinishSelectionGesture()
         EndEdit();
     }
     lv_obj_invalidate(canvasViewport);
+}
+bool UI::DockWidgetsAt(const std::vector<lv_obj_t*>& objects,lv_point_t point)
+{
+    if(Running()||fileDialog||menuPopup||lv_obj_get_child_count(lv_layer_top())||!CanvasHit(canvasViewport,point))return false;
+    auto* tree=propertyWindow->GetObjectTree();auto* screen=simWindow->GetDrawSurface();
+    auto* owner=EditorDocking::Target(tree,screen,objects,point);if(!owner)return false;
+    toolBar->CommitVariableTargets();
+    bool changed=false;for(auto* object:objects)changed=EditorDocking::Reparent(tree,screen,object,owner)||changed;
+    if(changed){screenContentDirty=true;InvalidateDocument();propertyWindow->RefreshDockingSummary();}
+    return changed;
+}
+bool UI::CanUndockSelection() const
+{
+    if(Running()||propertyWindow->ShowingProjectProperties())return false;
+    auto* tree=propertyWindow->GetObjectTree();auto* screen=simWindow->GetDrawSurface();
+    for(auto* object:propertyWindow->SelectionRoots()) {
+        auto* parent=EditorDocking::Parent(tree,screen,object);
+        if(parent&&parent!=screen&&EditorDocking::Movable(object))return true;
+    }
+    return false;
+}
+void UI::UndockSelection()
+{
+    FinishSelectionGesture();if(!CanUndockSelection())return;
+    EditorEdit::Scope edit(this);
+    toolBar->CommitVariableTargets();
+    auto* tree=propertyWindow->GetObjectTree();auto* screen=simWindow->GetDrawSurface();
+    const auto selection=propertyWindow->SelectedObjects();
+    for(auto* object:propertyWindow->SelectionRoots())EditorDocking::Reparent(tree,screen,object,screen);
+    screenContentDirty=true;InvalidateDocument();propertyWindow->SetSelection(selection);
 }
 void UI::AlignSelection(const std::string &alignment)
 {
@@ -1615,6 +1796,21 @@ void UI::DuplicateSelection()
     }
     Serialization::ProjectDesign::CloneDesignLinks(cloneRecords, document, std::map<int,int>(remap.begin(), remap.end()));
     for(auto& copy : cloneRecords) document["obj"].push_back(std::move(copy));
+    // A duplicated control remains connected to the same persistent setting,
+    // including controls nested inside a duplicated container.
+    if(document.contains("variables"))for(auto& record:document["variables"]) {
+        const auto variable=Serialization::LVVariable::FromJSON(record);
+        if(!Serialization::PersistentSettings::Contains(variable))continue;
+        auto bindings=json::array();
+        for(const auto& binding:Serialization::LVVariable::Bindings(variable)) {
+            bindings.push_back(Serialization::LVVariable::BindingToJSON(binding));
+            if(binding.screen==editingScreen && remap.count(binding.objectId)) {
+                auto clone=binding;clone.objectId=remap.at(binding.objectId);
+                bindings.push_back(Serialization::LVVariable::BindingToJSON(clone));
+            }
+        }
+        record["var"]["bindings"]=std::move(bindings);
+    }
     auto loaded = Serialization::Project::FromJSON(document);
     std::vector<lv_obj_t *> clones;
     for(auto* root:roots) {
@@ -1673,6 +1869,27 @@ bool UI::SelectionEvent(const SDL_Event &event)
             FinishSelectionGesture();
         return false;
     }
+    if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_RIGHT) {
+        if (Running() || restoringHistory || editDepth || canvasPanning || groupActive || marqueeActive || selectionClick ||
+            resizeGesture.object || linePointGesture.object) return false;
+        lv_point_t point{static_cast<int>(event.button.x), static_cast<int>(event.button.y)};
+        auto* hit = CanvasHit(canvasViewport, point);
+        if (!hit) return false;
+        auto* screen = simWindow->GetDrawSurface();
+        auto* object = hit;
+        const auto available = propertyWindow->GetObjectTree()->GetObjects();
+        while (object && object != screen && !InSelection(object, available)) object = lv_obj_get_parent(object);
+        if (!object && hit != canvasViewport) return false;
+        if (object && object != screen) {
+            bool selected = false;
+            for (auto* ancestor = object; ancestor && ancestor != screen; ancestor = lv_obj_get_parent(ancestor))
+                if (InSelection(ancestor, propertyWindow->SelectedObjects())) { selected = true; break; }
+            if (!selected) SelectWidget(object, false);
+        }
+        SetResizeCursor(-1);
+        OpenCanvasContextMenu(point.x, point.y);
+        return true;
+    }
     if (selectionClick)
     {
         if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_LEFT)
@@ -1727,6 +1944,7 @@ bool UI::SelectionEvent(const SDL_Event &event)
         }
         if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_LEFT)
         {
+            gestureLastX=event.button.x;gestureLastY=event.button.y;
             if (marqueeActive)
             {
                 gestureLastX = event.button.x;
@@ -1746,7 +1964,7 @@ bool UI::SelectionEvent(const SDL_Event &event)
                         }
                 propertyWindow->SetSelection(selected);
             }
-            FinishSelectionGesture();
+            FinishSelectionGesture(true);
             return true;
         }
         if (event.type == SDL_EVENT_MOUSE_WHEEL)

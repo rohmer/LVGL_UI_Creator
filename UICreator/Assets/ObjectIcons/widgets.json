@@ -109,7 +109,7 @@
     ["rect",3,4,26,24,3,"primary","none",1.8], ["rect",4,5,24,6,1,"none","muted",0], ["circle",7,8,1,"none","primary",0], ["circle",11,8,1,"none","primary",0],
     ["line",23,7,25,9,"accent",1.4], ["line",25,7,23,9,"accent",1.4], ["rect",7,15,7,9,1,"blue","none",1.6], ["line",18,16,25,16,"primary",1.6], ["line",18,22,23,22,"muted",1.6]
   ]},
-  {"id":30,"key":"widget.textbox","name":"Text box","commands":[
+  {"id":30,"key":"widget.textbox","name":"Value spinner","commands":[
     ["line",5,5,16,5,"muted",1.6], ["rect",3,10,26,14,3,"primary","none",1.8], ["line",7,17,16,17,"blue",1.8],
     ["line",22,13,22,21,"accent",1.6], ["line",20,13,24,13,"accent",1.6], ["line",20,21,24,21,"accent",1.6]
   ]},
@@ -154,5 +154,10 @@
     ["rect",2,4,18,23,2,"primary","none",1.6], ["line",6,10,14,10,"muted",1.7], ["rect",4,14,14,5,1,"none","blue",0],
     ["triangle",[[14,15],[17,16.5],[14,18]],"primary"], ["line",6,23,14,23,"muted",1.7], ["rect",20,13,10,15,2,"accent","none",1.6],
     ["line",23,18,27,18,"primary",1.6], ["line",23,23,27,23,"blue",1.6]
+  ]},
+  {"id":40,"key":"widget.clock","name":"Clock","commands":[
+    ["circle",16,15,12,"primary","none",1.8], ["line",16,6,16,8,"muted",1.6], ["line",25,15,23,15,"muted",1.6],
+    ["line",7,15,9,15,"muted",1.6], ["polyline",[[16,9],[16,15],[21,18]],"accent",2.2], ["circle",16,15,1.5,"none","accent",0],
+    ["rect",10,26,12,4,1.5,"blue","none",1.5], ["line",13,28,19,28,"primary",1.2]
   ]}
 ]

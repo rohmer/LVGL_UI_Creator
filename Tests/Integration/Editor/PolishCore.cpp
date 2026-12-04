@@ -1,4 +1,5 @@
 #include "PolishCore.h"
+#include "NativeProjectDialogTest.h"
 #include "../../../UICreator/Windows/UI.h"
 #include "../../../UICreator/Utils/CommandPalette.h"
 #include "../../../UICreator/Utils/EditorWindow.h"
@@ -36,10 +37,7 @@ void ClickFlow(const char* caption) {
 }
 json Read(const std::filesystem::path& path) { std::ifstream input(path);Require(bool(input),"Saved project is missing");return json::parse(input); }
 void SaveAs(UI& editor, const std::filesystem::path& path) {
-    editor.MenuAction("save-as");auto* title=Label(lv_layer_top(),"Save project");Require(title,"Save As did not open its path dialog");
-    auto* dialog=lv_obj_get_parent(lv_obj_get_parent(title));auto* field=lv_obj_get_child(EditorWindow::Content(dialog),0);
-    Require(lv_obj_has_class(field,&lv_textarea_class),"Save As path field is missing");
-    lv_textarea_set_text(field,path.u8string().c_str());editor.MenuAction("confirm-file");
+    NativeProjectDialogTest::Picker picker; picker.Select(path); editor.MenuAction("save-as"); picker.Check();
     Require(!Label(lv_layer_top(),"Save project"),"Save As failed to close after writing");
 }
 json Widget(int id,const char* type,const char* caption,int y) {
@@ -122,7 +120,8 @@ void CheckPolishCore(UI& editor,SdlSimulator& simulator) {
     editor.RenameScreen(0,"Saved directly");Require(editor.HandleShortcut('s',true),"Ctrl+S was not handled");
     Require(!Label(lv_layer_top(),"Save project")&&!editor.Dirty(),"Ctrl+S opened a path dialog instead of saving the known project");
     Require(Read(path)["screens"][0]["name"]=="Saved directly","Ctrl+S did not write the current document");
-    Require(editor.HandleShortcut('s',true,true)&&Label(lv_layer_top(),"Save project"),"Ctrl+Shift+S did not open Save As");editor.MenuAction("cancel-file");
+    { NativeProjectDialogTest::Picker picker; picker.Cancel();
+      Require(editor.HandleShortcut('s',true,true)&&picker.calls.size()==1&&picker.calls[0].mode==NativeFileDialog::Mode::Save,"Ctrl+Shift+S did not open native Save As"); picker.Check(); }
 
     const auto beforeCommands=editor.ScreenCount();Require(editor.HandleShortcut('p',true,true)&&CommandPalette::ActiveWindow(),"Command palette shortcut did not route to the palette");
     auto* query=SearchField(CommandPalette::ActiveWindow());Require(query,"Command palette query is missing");lv_textarea_set_text(query,"Add screen");Require(CommandPalette::ResultCount()==1,"Command palette did not filter the intended action");

@@ -4,6 +4,7 @@
 #include "../Utils/EditorWindow.h"
 #include "../Utils/EditorEvents.h"
 #include "../Utils/EditorStyle.h"
+#include "../Utils/EditorIcons.h"
 #include "ToolBar.h"
 #include "ToolTray.h"
 #include "Themes.h"
@@ -13,6 +14,7 @@
 #include "PropertyWindows/CustomProperties.h"
 #include "PropertyWindows/ImageProperties.h"
 #include "PropertyWindows/CommonProperties.h"
+#include "PropertyWindows/PersistentSettingsProperties.h"
 #include "../Fonts/BuiltinFonts.h"
 #include "../Fonts/FontConverterWindow.h"
 #include <Serialization/InteractionActions.h>
@@ -94,6 +96,11 @@ void PropertyWindow::RefreshSelectedObjectAsync(lv_obj_t* object)
     }, request) != LV_RESULT_OK)delete request;
 }
 
+void PropertyWindow::RefreshPersistentSettings()
+{
+    if(persistentSettings)persistentSettings->Update();
+}
+
 void PropertyWindow::RefreshProjectPropertiesAsync()
 {
     if(ShowingProjectProperties())RefreshSelectedObjectAsync(nullptr);
@@ -157,7 +164,9 @@ void PropertyWindow::createPropertyWin()
     createGlobalProps();
 #if LVGL_VERSION_MAJOR >= 9
     createObjProps();
+    createDockingProps();
     createEventProps();
+    persistentSettings=std::make_unique<PersistentSettingsProperties>(this);
     BaseProperties::CreateBaseObjProps(this);
 #else
     BaseProperties::CreateBaseObjProps(this);
@@ -199,6 +208,7 @@ void PropertyWindow::SetSelectedObject(lv_obj_t* object, bool synchronizeTree, b
     }
     selectedObject = object;
     RefreshEventSummary();
+    RefreshDockingSummary();
     if(onSelectionChanged)onSelectionChanged();
     objProps->SetVisible(true);
     if (synchronizeTree) treeView->ShowSelection(selectedObjects, object);
@@ -224,6 +234,7 @@ void PropertyWindow::SetSelectedObject(lv_obj_t* object, bool synchronizeTree, b
     lv_obj_set_user_data(object, objectData);
     BaseProperties::UpdateGlobalProps(this, j);
     updateCommonProperties();
+    RefreshPersistentSettings();
 #if LVGL_VERSION_MAJOR >= 9
     if (CustomProperties::Supports(object) || AdvancedProperties::Supports(object))
     {
@@ -259,8 +270,8 @@ void PropertyWindow::SetSelectedObject(lv_obj_t* object, bool synchronizeTree, b
         if (lv_obj_get_class(object) == &lv_image_class) ImageProperties::Update(this, j);
         else BasicProperties::Update(this, j);
     }
-    FitEditorPropertyRows(objProps->GetWindow());
     AddFontSelector();
+    FitEditorPropertyRows(objProps->GetWindow());
     StylePropertyControls(objProps->GetWindow());
     objProps->UpdateHeight(LV_SIZE_CONTENT);
 #endif
@@ -271,15 +282,28 @@ void PropertyWindow::AddFontSelector()
 {
     if(!GetSelectedObject())return;
     if(fontSelectorRow)lv_obj_delete(fontSelectorRow);
+    // Basic objects may have no widget-specific fields, but the common Font
+    // selector still makes their Object panel useful.
+    objProps->SetVisible(true);
     auto* content=lv_obj_get_child(objProps->GetWindow(),0);
     auto* row=lv_obj_create(content);lv_obj_set_size(row,LV_PCT(100),LV_SIZE_CONTENT);lv_obj_set_style_pad_all(row,4,0);lv_obj_set_style_border_width(row,0,0);lv_obj_set_flex_flow(row,LV_FLEX_FLOW_ROW);lv_obj_set_scrollable(row,false);
     fontSelectorRow=row;lv_obj_add_event_cb(row,[](lv_event_t* e){static_cast<PropertyWindow*>(lv_event_get_user_data(e))->fontSelectorRow=nullptr;},LV_EVENT_DELETE,this);
     auto* label=lv_label_create(row);lv_label_set_text(label,"Font");lv_obj_set_width(label,115);
     auto* dropdown=lv_dropdown_create(row);lv_obj_set_flex_grow(dropdown,1);EditorStyle::Control(dropdown);
-    std::string options="Inherit / theme";uint32_t selected=0,index=1;
+    bool appliedFont=false;
+    auto* object=GetSelectedObject();
+    for(uint32_t i=0;i<object->style_cnt;++i) {
+        const auto& style=object->styles[i];lv_style_value_t value{};
+        if(style.selector!=LV_PART_MAIN||style.is_local||style.is_theme||style.is_disabled||style.is_trans||Serialization::NativeStyles::IsTransientStyle(style.style))continue;
+        if(lv_style_get_prop(style.style,LV_STYLE_TEXT_FONT,&value)==LV_STYLE_RES_FOUND&&value.ptr){appliedFont=true;break;}
+    }
+    std::string options=appliedFont?"Default / applied style font":"Default / theme font";uint32_t selected=0,index=1;
     const auto id=FontLibrary::Selection(GetSelectedObject());
     for(const auto& font:fonts.ToJSON()){options+='\n';options+=font.at("name").get<std::string>();if(font.at("id")==id)selected=index;++index;}
-    if(id.empty()&&lv_obj_get_style_text_font(GetSelectedObject(),LV_PART_MAIN)!=(LV_FONT_DEFAULT)){options+="\nCustom / inherited font";selected=index++;}
+    // The screen or a shared theme can supply a non-default font. It is still
+    // inherited; only a local main-font override needs a custom-style entry.
+    lv_style_value_t localFont{};
+    if(id.empty()&&lv_obj_get_local_style_prop(GetSelectedObject(),LV_STYLE_TEXT_FONT,&localFont,LV_PART_MAIN)==LV_STYLE_RES_FOUND){options+="\nCustom style font";selected=index++;}
     const auto builtinStart=index;
     for(const auto& builtin:BuiltinFonts::Catalog()){options+="\nBuilt-in: ";options+=builtin.name;options+="...";}
     lv_dropdown_set_options(dropdown,options.c_str());lv_dropdown_set_selected(dropdown,selected);
@@ -334,6 +358,59 @@ void PropertyWindow::createObjProps()
     objProps->UpdateHeight(0);
 #endif
     cwm->AddWindow(objProps);
+}
+
+void PropertyWindow::createDockingProps()
+{
+#if LVGL_VERSION_MAJOR >= 9
+    dockingProps = new CollapsableWindow(propertyWin, "Docking", false, 10, 0, 375, 0);
+    auto* content = lv_cont_create(dockingProps->GetWindow(), nullptr);
+    lv_obj_set_size(content, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(content, 0, 0);
+    lv_obj_set_style_pad_row(content, 8, 0);
+    lv_obj_set_style_border_width(content, 0, 0);
+    lv_obj_set_style_bg_opa(content, LV_OPA_TRANSP, 0);
+    lv_obj_set_scrollable(content, false);
+    dockingSummary = lv_label_create(content);
+    lv_obj_set_width(dockingSummary, LV_PCT(100));
+    lv_label_set_long_mode(dockingSummary, LV_LABEL_LONG_MODE_WRAP);
+    lv_label_set_text(dockingSummary, "Container: Screen");
+    undockButton = lv_button_create(content);
+    lv_obj_set_size(undockButton, LV_PCT(100), EditorStyle::ControlHeight);
+    lv_obj_set_click_focusable(undockButton, false);
+    EditorStyle::Button(undockButton);
+    auto* label = lv_label_create(undockButton);
+    lv_label_set_text(label, "Undock to screen");
+    EditorIcons::Set(undockButton, "undock", false, 20);
+    lv_obj_add_event_cb(undockButton, [](lv_event_t* event) {
+        auto* properties = static_cast<PropertyWindow*>(lv_event_get_user_data(event));
+        if(properties->canUndockSelection && properties->canUndockSelection() && properties->undockSelection)
+            properties->undockSelection();
+    }, LV_EVENT_CLICKED, this);
+    EditorStyle::Help(content, "Drop widgets onto a container to move them together. Undock keeps their screen position.");
+    dockingProps->AddObjectToWindow(content);
+    dockingProps->UpdateHeight(LV_SIZE_CONTENT);
+    cwm->AddWindow(dockingProps);
+    RefreshDockingSummary();
+#endif
+}
+
+void PropertyWindow::RefreshDockingSummary()
+{
+#if LVGL_VERSION_MAJOR >= 9
+    if(!dockingProps || !dockingSummary || !undockButton)return;
+    const bool authored = !ShowingProjectProperties() && selectedObject &&
+        selectedObject != simWindow->GetDrawSurface() && lv_obj_is_valid(selectedObject);
+    dockingProps->SetVisible(authored);
+    const bool canUndock = authored && canUndockSelection && canUndockSelection() && undockSelection;
+    lv_obj_set_disabled(undockButton, !canUndock);
+    if(!authored)return;
+    std::string caption = selectionParentCaption ? selectionParentCaption() : std::string{};
+    if(caption.empty())caption = "Screen";
+    lv_label_set_text_fmt(dockingSummary, "Container: %s", caption.c_str());
+    dockingProps->UpdateHeight(LV_SIZE_CONTENT);
+#endif
 }
 
 void PropertyWindow::createEventProps()

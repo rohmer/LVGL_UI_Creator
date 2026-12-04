@@ -3,6 +3,7 @@
 #include <Serialization/ScaleNeedleSettings.h>
 #include "ProjectAssets.h"
 #include "CRuntime.h"
+#include "CPersistentSettings.h"
 #include "../LVSerial/Serialization/InteractionActions.h"
 #include "../LVSerial/Serialization/InteractionEvents.h"
 #include "../LVSerial/Serialization/ProjectDesign.h"
@@ -21,6 +22,7 @@
 #include "../LVSerial/Serialization/ProjectTries.h"
 #include <AdvancedKeyboardSource.h>
 #include <AdvancedControlsSource.h>
+#include <PersistentSettingsSource.h>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -81,14 +83,14 @@ const std::map<std::string,std::string> kinds={
     {"chart","chart"},{"table","table"},{"scale","scale"},{"keyboard","keyboard"},{"tabview","tabview"},
     {"tileview","tileview"},{"window","window"},{"messagebox","messagebox"},{"imagebutton","imagebutton"},
     {"page","page"},{"textBox","textBox"},{"layerView","layerView"},{"barcode","barcode"},{"qrcode","qrcode"},{"advancedKeyboard","advancedKeyboard"},
-    {"radioGroup","radioGroup"},{"checkboxButton","checkboxButton"},{"labeledCheckbox","labeledCheckbox"},{"datePicker","datePicker"},{"menu","menu"},{"object","object"}};
+    {"radioGroup","radioGroup"},{"checkboxButton","checkboxButton"},{"labeledCheckbox","labeledCheckbox"},{"datePicker","datePicker"},{"menu","menu"},{"clock","clock"},{"object","object"}};
 std::string kind(const json& r) {
     for(auto& k:kinds) if(r.contains(k.second) && k.first!="object") return k.first;
     if(r.contains("base")) return "object";
     throw std::runtime_error("Widget record has no base or supported widget type");
 }
 struct Generator {
-    std::ostringstream globals,body,assets,assetHeader,header,variableCode,variableInit,variableFree,variableWiring,keyboardFree,actionCode,actionInit,scaleStyleFree;
+    std::ostringstream globals,body,assets,assetHeader,header,variableCode,variableInit,variableFree,variableWiring,keyboardFree,actionCode,actionInit,scaleStyleFree,settingsCode;
     std::filesystem::path source;
     std::string target="9.6";
     std::set<std::string> requirements, keyboardLanguages;
@@ -106,6 +108,8 @@ struct Generator {
     bool usesAdvancedKeyboard=false;
     bool usesInputModes=false;
     bool usesPrediction=false;
+    bool usesPersistentSettings=false;
+    bool usesCompactClockFont=false;
     std::vector<std::pair<std::string,int32_t>> focusOwners;
     std::vector<std::pair<std::string,uint32_t>> screenTransitions;
     bool usesTransitions=false;
@@ -163,7 +167,7 @@ struct Generator {
                 const auto& type=types.at(key);
                 if(type=="textarea")targets.push_back(found->second);
                 else if(type=="textBox")targets.push_back(found->second+"_custom.entry");
-                else throw std::runtime_error("Advanced Keyboard target must be a text area or Text box");
+                else throw std::runtime_error("Advanced Keyboard target must be a text area or Value spinner");
             } else if(automatic) {
                 for(const auto& entry:textTargets)if(entry.first==keyboard.screen)targets.push_back(entry.second);
             }
@@ -443,7 +447,7 @@ void Generator::matrix(const std::string& o,const json& d) {
 
 std::string Generator::object(const json& r,const std::string& parent,const std::string& requested,bool temporary) {
     const auto t=kind(r);const auto& d=section(r,kinds.at(t).c_str());auto o=requested.empty()?unique("object"):requested;
-    const bool advanced=t=="radioGroup"||t=="checkboxButton"||t=="labeledCheckbox"||t=="datePicker"||t=="menu";
+    const bool advanced=t=="radioGroup"||t=="checkboxButton"||t=="labeledCheckbox"||t=="datePicker"||t=="menu"||t=="clock";
     if(requested.empty()) {
         if(temporary)line("lv_obj_t *"+o+";");
         else globals<<"static lv_obj_t *"<<o<<";\n";
@@ -758,9 +762,17 @@ void Generator::advancedControl(const std::string& object,const std::string& typ
     if(target!="9.6")throw std::invalid_argument("Advanced "+type+" requires the bundled LVGL 9.6 target");
     const auto data=Serialization::AdvancedControls::Normalize(type,input);
     advancedControls.emplace_back(object,type);
-    requirements.insert("LABEL");requirements.insert("FLEX");requirements.insert("BUTTON");
+    requirements.insert("LABEL");
+    if(type!="clock") {requirements.insert("FLEX");requirements.insert("BUTTON");}
     const auto checked=[&](const std::string& expression) {line("if (!("+expression+")) { ui_deinit(); return false; }");};
-    if(type=="radioGroup") {
+    if(type=="clock") {
+        line(object+" = ui_adv_clock_create("+parent+");");checked(object);
+        checked("ui_adv_clock_set_format("+object+", "+number(data.at("use24Hour"))+", "+number(data.at("showDate"))+")");
+        if(data.value("useCompactFont",false)) {
+            usesCompactClockFont=true;
+            checked("ui_adv_clock_set_compact_font("+object+", true)");
+        }
+    } else if(type=="radioGroup") {
         line(object+" = ui_adv_radio_create("+parent+", "+quote(data.at("title"))+", "+number(data.at("horizontal"))+");");
         checked(object);
         for(const auto& option:data.at("options"))checked("ui_adv_radio_add("+object+", "+quote(option.at("text"))+", "+number(option.at("disabled"))+")");
@@ -800,7 +812,13 @@ void Generator::advancedControl(const std::string& object,const std::string& typ
 std::string Generator::advancedControlAPI() const {
     if(advancedControls.empty())return {};
     std::ostringstream result;
-    result<<"lv_obj_t *ui_advanced_part(lv_obj_t *object, const char *name) { return object && name ? ui_adv_part(object, name) : NULL; }\n";
+    result<<"lv_obj_t *ui_advanced_part(lv_obj_t *object, const char *name) { if (!object || !name || !ui_ready) return NULL;\n";
+    bool legacy=false;
+    for(const auto& control:advancedControls) {
+        if(control.second=="clock")result<<"    if (object == "<<control.first<<") return ui_adv_clock_part(object, name);\n";
+        else legacy=true;
+    }
+    result<<(legacy?"    return ui_adv_part(object, name);\n}\n":"    return NULL;\n}\n");
     for(const auto& function:std::vector<std::pair<std::string,std::string>>{
         {"int32_t ui_advanced_get_selected(lv_obj_t *object)","return -1;"},
         {"bool ui_advanced_set_selected(lv_obj_t *object, int32_t value)","(void)value; return false;"},
@@ -826,6 +844,19 @@ std::string Generator::advancedControlAPI() const {
         }
         result<<"    "<<function.second<<"\n}\n";
     }
+    for(const auto& function:std::vector<std::pair<std::string,std::string>>{
+        {"bool ui_clock_set_format(lv_obj_t *object, bool use_24_hour, bool show_date)","return ui_adv_clock_set_format(object, use_24_hour, show_date);"},
+        {"bool ui_clock_set_time_source(lv_obj_t *object, ui_clock_time_source_t source, void *context)","return ui_adv_clock_set_time_source(object, source, context);"},
+        {"bool ui_clock_refresh(lv_obj_t *object)","return ui_adv_clock_refresh(object);"},
+        {"bool ui_clock_set_compact_font(lv_obj_t *object, bool enabled)","return ui_adv_clock_set_compact_font(object, enabled);"},
+        {"const char *ui_clock_get_text(lv_obj_t *object)","return ui_adv_clock_get_text(object);"}}) {
+        bool emitted=false;
+        for(const auto& control:advancedControls)if(control.second=="clock") {
+            if(!emitted){result<<function.first<<" {\n    if (!object || !ui_ready) return "<<(function.first.rfind("const char",0)==0?"NULL":"false")<<";\n";emitted=true;}
+            result<<"    if (object == "<<control.first<<") { "<<function.second<<" }\n";
+        }
+        if(emitted)result<<"    return "<<(function.first.rfind("const char",0)==0?"NULL":"false")<<";\n}\n";
+    }
     return result.str();
 }
 }
@@ -838,7 +869,7 @@ void Generator::custom(const std::string& o,const std::string& t,const json& d) 
     if(t=="textBox") {
         auto minimum=d.value("min",int64_t(0)),maximum=d.value("max",int64_t(100));
         const auto step=d.value("step",int64_t(1));
-        if(minimum>maximum||step<=0)throw std::invalid_argument("Text box requires an ordered range and a positive step");
+        if(minimum>maximum||step<=0)throw std::invalid_argument("Value spinner requires an ordered range and a positive step");
         if(d.value("inputMode",std::string("alphanumeric"))=="numeric") {minimum=std::max<int64_t>(0,minimum);maximum=std::max<int64_t>(0,maximum);}
         const auto value=d.value("numeric",true)?std::clamp(d.value("value",int64_t(0)),minimum,maximum):d.value("value",int64_t(0));
         const auto initialText=d.value("text",d.value("numeric",true)?std::to_string(value):std::string("0"));
@@ -1049,8 +1080,19 @@ void Generator::variables(const json& records) {
     const auto normalized=Serialization::LVVariable::NormalizeList(records);
     const auto identifiers=variableIdentifiers(normalized);std::ostringstream fields;
     std::vector<std::string> variableNames;
+    std::vector<std::string> settingEntries;
+    for(const auto& record:normalized)if(record.at("var").contains("persistentSetting"))usesPersistentSettings=true;
+    if(usesPersistentSettings) {
+        header<<"bool ui_set_settings_provider(const lvgl_settings_provider_t *provider, void *context);\n"
+            <<"bool ui_refresh_settings(void);\nbool ui_commit_settings(void);\nsize_t ui_settings_pending_count(void);\nconst char *ui_settings_error(void);\n";
+        globals<<"static bool ui_settings_loading;\nstatic void ui_settings_changed(size_t index);\n"
+            <<"static bool ui_settings_mutation_allowed(void);\nstatic bool ui_settings_io_busy(void);\nstatic void ui_settings_event(lv_event_t *event);\n";
+    }
     size_t index=0;for(const auto& record:normalized) {
         auto v=Serialization::LVVariable::FromJSON(record);const auto n=identifiers[index++];
+        const bool persistent=v.extra.contains("persistentSetting");
+        const size_t settingIndex=settingEntries.size();
+        const auto setting=persistent?v.extra.at("persistentSetting"):json::object();
         if(!actionVariables.emplace(v.name, ActionVariable{n,v}).second) throw std::runtime_error("Variable names must be unique: "+v.name);
         auto type=v.type==Serialization::VariableType::String?"const char *":v.type==Serialization::VariableType::Boolean?"bool":v.type==Serialization::VariableType::Float?"double":"int64_t";
         bool string=v.type==Serialization::VariableType::String;
@@ -1074,6 +1116,7 @@ void Generator::variables(const json& records) {
                            {"bindings",json::array()}};
         if(!codeSymbol.empty())metadata["symbol"]=codeSymbol;
         std::vector<std::pair<std::string,std::string>> outputs,inputs;
+        std::set<std::pair<std::string,std::string>> settingFinishEvents;
         std::vector<std::string> bindingValidators;
         bool needsLVGLNumber=false, needsText=false;
         for(const auto& target:Serialization::LVVariable::Bindings(v)) {
@@ -1121,7 +1164,19 @@ void Generator::variables(const json& records) {
                 const auto position=option.path.find_last_of('/');
                 if(option.path.substr(position==std::string::npos?0:position+1)==property) {readable=option.readable;break;}
             }
-            if(fromWidget&&readable&&!getter.empty())inputs.emplace_back(eventObject,getter);
+            if(fromWidget&&readable&&!getter.empty()) {
+                inputs.emplace_back(eventObject,getter);
+                if(persistent) {
+                    if(widget=="textarea" || widget=="textBox" || widget=="spinbox") {
+                        const auto editTarget=widget=="textBox"?object+"_custom.entry":eventObject;
+                        settingFinishEvents.emplace(editTarget,"LV_EVENT_READY");
+                        settingFinishEvents.emplace(editTarget,"LV_EVENT_DEFOCUSED");
+                    }
+                    if(widget=="slider" || widget=="arc" || widget=="spinbox" || widget=="bar")
+                        settingFinishEvents.emplace(eventObject,"LV_EVENT_RELEASED");
+                    else if(widget!="textarea" && widget!="textBox")settingFinishEvents.emplace(eventObject,"LV_EVENT_VALUE_CHANGED");
+                }
+            }
             else if(target.direction==Serialization::VariableBindingDirection::FromWidget)throw std::runtime_error("Variable input needs an interactive readable property: "+v.name+" -> "+path);
             if(toWidget) {
                 outputs.emplace_back(object,binding);
@@ -1155,6 +1210,7 @@ void Generator::variables(const json& records) {
             }
             metadata["bindings"].push_back(Serialization::LVVariable::BindingToJSON(target));
         }
+        if(persistent)metadata["persistentSetting"]=setting;
         manifest["variables"].push_back(std::move(metadata));
         auto& out=variableCode;
         if(!bindingValidators.empty()) {
@@ -1171,6 +1227,12 @@ void Generator::variables(const json& records) {
         for(const auto& binding:outputs)out<<"    if ("<<binding.first<<") { "<<binding.second<<" }\n";
         out<<"    ui_syncing_vars=false;\n}\n";
         out<<"bool ui_set_"<<n<<'('<<type<<" value) {\n    if (!ui_ready || ui_syncing_vars) return false;\n";
+        if(usesPersistentSettings)out<<"    if (!ui_settings_mutation_allowed()) return false;\n";
+        if(persistent) {
+            if(setting.at("type")=="uint64")out<<"    if (value < 0) return false;\n";
+            if(string)out<<"    if (value && "<<current<<" && strcmp(value,"<<current<<")==0) return true;\n";
+            else out<<"    if (value == "<<current<<") return true;\n";
+        }
         if(string)out<<"    char *copy;\n    size_t length;\n    if (!value) { return false; }\n    length=strlen(value);\n    if ("<<external<<" && length >= "<<external<<"_capacity) { return false; }\n";
         else if(v.type==Serialization::VariableType::Float) {
             out<<"    if (!isfinite(value)) return false;\n";
@@ -1201,6 +1263,7 @@ void Generator::variables(const json& records) {
         if(string)out<<"    if ("<<external<<") memmove("<<external<<", value, length+1);\n";
         else out<<"    if ("<<external<<") *"<<external<<"=("<<storageType<<")value;\n";
         out<<"    ui_apply_"<<n<<"(value);\n";
+        if(persistent)out<<"    ui_settings_changed("<<settingIndex<<");\n";
         out<<"    return true;\n}\nsize_t ui_history_"<<n<<"_count(void) { return "<<history<<"_count; }\nbool ui_history_"<<n<<"_get(size_t index, "<<type<<" *value) { if (!value || index >= "<<history<<"_count) return false; *value="<<history;
         if(!singleHistory) {
             out<<'[';
@@ -1210,16 +1273,32 @@ void Generator::variables(const json& records) {
         }
         out<<"; return true; }\n";
         out<<"bool ui_sync_"<<n<<"(void) {\n    if (!ui_ready) { return false; }\n    if (!"<<external<<") { return true; }\n";
+        if(usesPersistentSettings)out<<"    if (!ui_settings_mutation_allowed()) return false;\n";
         if(string)out<<"    if (!memchr("<<external<<", '\\0', "<<external<<"_capacity)) { return false; }\n    if ("<<current<<" && strcmp("<<current<<", "<<external<<")==0) { return true; }\n    return ui_set_"<<n<<'('<<external<<");\n";
         else out<<"    if ("<<current<<" == ("<<type<<")*"<<external<<") { return true; }\n    return ui_set_"<<n<<"(("<<type<<")*"<<external<<");\n";
         out<<"}\nbool ui_bind_"<<n<<'('<<storageType<<" *storage"<<(string?", size_t capacity":"")<<") {\n    "<<storageType<<" *previous="<<external<<";\n";
+        if(usesPersistentSettings)out<<"    if (!ui_settings_mutation_allowed()) return false;\n";
         if(string)out<<"    size_t previous_capacity="<<external<<"_capacity;\n    if (!ui_ready || ui_syncing_vars || !storage || !capacity || !memchr(storage, '\\0', capacity)) { return false; }\n    "<<external<<"_capacity=capacity;\n";
         else out<<"    if (!ui_ready || ui_syncing_vars || !storage) { return false; }\n";
-        out<<"    "<<external<<"=storage;\n    if (ui_sync_"<<n<<"()) { return true; }\n    "<<external<<"=previous;\n"<<(string?"    "+external+"_capacity=previous_capacity;\n":"")<<"    return false;\n}\nvoid ui_unbind_"<<n<<"(void) { "<<external<<"=NULL;"<<(string?" "+external+"_capacity=0;":"")<<" }\n";
+        out<<"    "<<external<<"=storage;\n    if (ui_sync_"<<n<<"()) { return true; }\n    "<<external<<"=previous;\n"<<(string?"    "+external+"_capacity=previous_capacity;\n":"")<<"    return false;\n}\nvoid ui_unbind_"<<n<<"(void) { "<<(usesPersistentSettings?"if (!ui_settings_mutation_allowed()) return; ":"")<<external<<"=NULL;"<<(string?" "+external+"_capacity=0;":"")<<" }\n";
         for(size_t i=0;i<inputs.size();++i) {
             const auto& input=inputs[i];const auto callback="ui_changed_"+n+"_"+std::to_string(i);
             out<<"static void "<<callback<<"(lv_event_t *event) { (void)event; if (ui_ready && "<<input.first<<" && !ui_syncing_vars) { if (!ui_set_"<<n<<"("<<input.second<<")) ui_apply_"<<n<<'('<<current<<"); } }\n";
             variableInit<<"    lv_obj_add_event_cb("<<input.first<<", "<<callback<<", LV_EVENT_VALUE_CHANGED, NULL);\n";
+        }
+        if(persistent) {
+            for(const auto& event:settingFinishEvents)
+                variableInit<<"    lv_obj_add_event_cb("<<event.first<<", ui_settings_event, "<<event.second<<", (void *)(uintptr_t)"<<settingIndex<<");\n";
+            const auto settingType=setting.at("type").get<std::string>();
+            const std::map<std::string,std::string> enumTypes={{"string","STRING"},{"int64","INT64"},{"uint64","UINT64"},{"double","DOUBLE"},{"bool","BOOL"},{"date","DATE"},{"time","TIME"},{"timestamp","TIMESTAMP"},{"duration","DURATION"}};
+            const auto enumeration="LVGL_SETTINGS_"+enumTypes.at(settingType);
+            const auto member=string?"string_value":v.type==Serialization::VariableType::Boolean?"boolean_value":v.type==Serialization::VariableType::Float?"real_value":settingType=="uint64"?"unsigned_value":"integer_value";
+            settingsCode<<"static lvgl_settings_value_t ui_settings_get_"<<n<<"(void) { lvgl_settings_value_t value={0}; value.type="<<enumeration<<"; value."<<member<<"="<<(settingType=="uint64"?"(uint64_t)":"")<<current<<"; return value; }\n";
+            settingsCode<<"static bool ui_settings_set_"<<n<<"(const lvgl_settings_value_t *value) { return ui_set_"<<n<<'('<<(settingType=="uint64"?"(int64_t)":"")<<"value->"<<member<<"); }\n";
+            settingsCode<<"static bool ui_settings_reset_"<<n<<"(void) { return ui_set_"<<n<<'('<<literal(v.defaultValue)<<"); }\n";
+            const auto policy=setting.value("save",std::string("on-edit"));
+            settingEntries.push_back("    {"+quote(setting.value("store",std::string("default")))+","+quote(setting.at("key"))+","+enumeration+","+
+                std::to_string(policy=="debounced"?1:policy=="manual"?2:0)+","+std::to_string(setting.value("debounceMs",500u))+",0,ui_settings_get_"+n+",ui_settings_set_"+n+",ui_settings_reset_"+n+","+(!inputs.empty()?"true":"false")+","+(!outputs.empty()?"true":"false")+",false,true,false},\n");
         }
         // Defaults establish the current value without allocating or recording
         // history. Immutable string defaults stay in the generated constant pool.
@@ -1253,6 +1332,17 @@ void Generator::variables(const json& records) {
     variableCode<<"    return result;\n}\n";
     header<<"typedef struct {\n"<<(fields.str().empty()?"    uint8_t reserved;\n":fields.str())<<"} ui_variables_t;\nextern ui_variables_t ui_variables;\n";
     globals<<"ui_variables_t ui_variables;\n";
+    if(usesPersistentSettings) {
+        settingsCode<<"typedef struct { const char *store, *key; lvgl_settings_type_t type; unsigned policy; uint32_t debounce_ms, changed_at;\n"
+            <<"    lvgl_settings_value_t (*get)(void); bool (*set)(const lvgl_settings_value_t *); bool (*reset)(void); bool writable, loadable, dirty, blocked, staged; } ui_setting_binding_t;\n"
+            <<"#define UI_SETTING_COUNT "<<settingEntries.size()<<"\nstatic ui_setting_binding_t ui_setting_bindings[UI_SETTING_COUNT] = {\n";
+        for(const auto& entry:settingEntries)settingsCode<<entry;
+        settingsCode<<"};\n"<<CGeneration::PersistentSettingsRuntime;
+        settingsCode<<"static bool ui_settings_mutation_allowed(void) { return !ui_settings_busy || ui_settings_applying; }\n"
+            <<"static bool ui_settings_io_busy(void) { return ui_settings_busy; }\n"
+            <<"static void ui_settings_event(lv_event_t *event) { ui_settings_finished((size_t)(uintptr_t)lv_event_get_user_data(event)); }\n";
+        variableFree<<"    ui_settings_free();\n";
+    }
 }
 
 void Generator::interactions(const json& project) {
@@ -1430,13 +1520,21 @@ std::map<std::string,std::string> Generator::files(const json& input) {
             <<"const char *ui_advanced_get_date(lv_obj_t *object);\nbool ui_advanced_set_date(lv_obj_t *object, const char *value);\n"
             <<"bool ui_advanced_open_date(lv_obj_t *object);\nbool ui_advanced_close_date(lv_obj_t *object);\n";
     }
-    std::string h="#pragma once\n#include <lvgl.h>\n#include <stdbool.h>\n#include <stdint.h>\n#include <stddef.h>\n#ifdef __cplusplus\nextern \"C\" {\n#endif\nbool ui_init(void);\nvoid ui_deinit(void);\nsize_t ui_screen_count(void);\nlv_obj_t *ui_get_screen(size_t index);\nlv_obj_t *ui_get_object(size_t screen, int32_t object_id);\nbool ui_show_screen(size_t index);\n"+header.str()+"#ifdef __cplusplus\n}\n#endif\n";
+    const bool usesClock=std::any_of(advancedControls.begin(),advancedControls.end(),[](const auto& control){return control.second=="clock";});
+    if(usesClock)header<<"/* Clock callbacks run on the LVGL thread. Keep context alive until detached or the clock is deleted. */\n"
+        <<"typedef bool (*ui_clock_time_source_t)(void *context, struct tm *output);\n"
+        <<"bool ui_clock_set_format(lv_obj_t *object, bool use_24_hour, bool show_date);\n"
+        <<"bool ui_clock_set_time_source(lv_obj_t *object, ui_clock_time_source_t source, void *context);\n"
+        <<"bool ui_clock_refresh(lv_obj_t *object);\nconst char *ui_clock_get_text(lv_obj_t *object);\n";
+    if(usesClock)header<<"/* Enabling the compact font requires an exported clock with useCompactFont selected. */\n"
+        <<"bool ui_clock_set_compact_font(lv_obj_t *object, bool enabled);\n";
+    std::string h="#pragma once\n#include <lvgl.h>\n#include <stdbool.h>\n#include <stdint.h>\n#include <stddef.h>\n"+std::string(usesClock?"#include <time.h>\n":"")+std::string(usesPersistentSettings?"#include \"lvgl_persistent_settings.h\"\n":"")+"#ifdef __cplusplus\nextern \"C\" {\n#endif\nbool ui_init(void);\nvoid ui_deinit(void);\nsize_t ui_screen_count(void);\nlv_obj_t *ui_get_screen(size_t index);\nlv_obj_t *ui_get_object(size_t screen, int32_t object_id);\nbool ui_show_screen(size_t index);\n"+header.str()+"#ifdef __cplusplus\n}\n#endif\n";
     std::ostringstream c;c<<"/* Generated by PanelForge Studio. LVGL and your display/input drivers must be initialized first. */\n#include \"ui.h\"\n#include \"ui_assets.h\"\n#include \"ui_requirements.h\"\n#include <math.h>\n#include <float.h>\n";
     if(!nativeHandlers.empty())c<<"#include \"ui_events.h\"\n";
     if(usesAdvancedKeyboard)c<<"#include \"advanced_keyboard/include/lv_advanced_keyboard.h\"\n#include \"advanced_keyboard/include/lv_advanced_keyboard_prediction.h\"\n";
     else if(usesInputModes)c<<"#include \"advanced_keyboard/include/lv_textarea_input_mode.h\"\n";
     if(!advancedControls.empty())c<<"#include \"ui_advanced_controls.h\"\n";
-    c<<CGeneration::Runtime<<globals.str()<<advancedControlAPI()<<focusCode()<<variableCode.str()<<actionCode.str()<<fontAccess.str();
+    c<<CGeneration::Runtime<<globals.str()<<advancedControlAPI()<<focusCode()<<variableCode.str()<<settingsCode.str()<<actionCode.str()<<fontAccess.str();
     if(usesTransitions) {
         c<<R"TRANSITION(
 static void ui_cancel_legacy_screen_transition(lv_obj_t *screen)
@@ -1474,6 +1572,7 @@ static void ui_cancel_legacy_screen_transition(lv_obj_t *screen)
         c<<"#endif\n";
     }
     c<<"size_t ui_screen_count(void) { return "<<screenCount<<"; }\nlv_obj_t *ui_get_screen(size_t index) { return index < "<<screenCount<<" ? ui_screens[index] : NULL; }\nbool ui_show_screen(size_t index) {\n    lv_obj_t *screen=ui_get_screen(index); if (!screen) return false;\n";
+    if(usesPersistentSettings)c<<"    if (ui_settings_io_busy()) return false;\n";
     if(usesTransitions)c<<"    ui_cancel_legacy_screen_transition(screen);\n";
     if(!focusOwners.empty())c<<"    ui_focus_activate(index);\n";
     if(usesTransitions) {
@@ -1519,8 +1618,10 @@ static void ui_cancel_legacy_screen_transition(lv_obj_t *screen)
         c<<"    default: return NULL;\n    }\n}\n";
     }
     c<<"void ui_deinit(void) {\n    size_t i; lv_obj_t *active;\n";
+    if(usesPersistentSettings)c<<"    if (ui_settings_io_busy()) return;\n";
     if(!actionInit.str().empty())c<<"    if (ui_deinitializing) return;\n    ui_deinitializing=true;\n    ui_initializing=false;\n    ui_ready=false;\n";
     if(!actionInit.str().empty())c<<"    ++ui_event_generation;\n";
+    if(usesPersistentSettings)c<<"    ui_settings_free(); ui_ready=false;\n";
     c<<"    active=lv_screen_active();\n";
     if(usesTransitions)c<<"    ui_cancel_legacy_screen_transition(active);\n";
     if(usesTransitions)c<<"    /* Cancel a pending first-screen transition even before it becomes active. */\n    if (active && active==ui_previous_screen) {\n        lv_obj_t *guard=lv_obj_create(NULL);\n        if (guard) {lv_screen_load(guard);lv_screen_load(ui_previous_screen);lv_obj_delete(guard);}\n    }\n";
@@ -1529,18 +1630,73 @@ static void ui_cancel_legacy_screen_transition(lv_obj_t *screen)
     c<<keyboardFree.str()<<variableFree.str()<<scaleStyleFree.str()<<"    if (ui_previous_screen) {\n        lv_obj_remove_event_cb_with_user_data(ui_previous_screen, ui_forget_object, &ui_previous_screen);\n    }\n    ui_previous_screen=NULL;\n    ui_ready=false;\n    ui_syncing_vars=false;\n";
     if(!actionInit.str().empty())c<<"    ui_deinitializing=false;\n";
     c<<"}\n";
-    c<<"bool ui_init(void) {\n    if (ui_ready) return true;\n    if (!lv_display_get_default()) return false;\n";
+    c<<"bool ui_init(void) {\n";
+    if(usesPersistentSettings)c<<"    if (ui_settings_io_busy()) return false;\n";
+    c<<"    if (ui_ready) return true;\n    if (!lv_display_get_default()) return false;\n";
     if(!actionInit.str().empty())c<<"    if (ui_deinitializing || ui_initializing) return false;\n    ui_initializing=true;\n";
     if(!actionInit.str().empty())c<<"    ++ui_event_generation;\n";
     c<<"    ui_previous_screen=lv_screen_active(); if (ui_previous_screen) ui_track_object(ui_previous_screen, &ui_previous_screen);\n    ui_ready=true;\n";
     if(!focusOwners.empty())c<<"    ui_focus_group=lv_group_get_default();\n";
-    c<<body.str()<<variableInit.str()<<actionInit.str();
+    if(usesPersistentSettings)c<<"    ui_settings_loading=true;\n";
+    c<<body.str()<<variableInit.str();
+    if(usesPersistentSettings)c<<"    ui_settings_loading=false;\n";
+    c<<actionInit.str();
     if(!focusOwners.empty())c<<"    if (!ui_focus_init()) {ui_deinit();return false;}\n";
     if(!actionInit.str().empty())c<<"    { bool shown=ui_show_screen("<<project.value("activeScreen",0u)<<"); ui_initializing=false; return shown; }\n}\n";
     else c<<"    return ui_show_screen("<<project.value("activeScreen",0u)<<");\n}\n";
     const std::string cmake="cmake_minimum_required(VERSION 3.24)\nproject(GeneratedUI LANGUAGES C)\nadd_library(generated_ui STATIC ui.c ui_assets.c)\nset_target_properties(generated_ui PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES)\ntarget_include_directories(generated_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})\nif(TARGET lvgl::lvgl)\n target_link_libraries(generated_ui PUBLIC lvgl::lvgl)\nelseif(TARGET lvgl)\n target_link_libraries(generated_ui PUBLIC lvgl)\nelse()\n message(FATAL_ERROR \"Add your LVGL target before adding this directory\")\nendif()\n";
     const std::string readme="# Generated LVGL project\n\nThese C11 sources target LVGL 9.6.x. No editor, C++, JSON, Protobuf, SDL, filesystem or image decoder is required on the device. PNG/JPEG/GIF assets are decoded during export to ARGB8888 arrays; GIF frames advance using LVGL timers. Fonts and widget maps are compiled into the assets. Canvas buffers are writable RAM. Budget flash for uncompressed images and RAM for screens, canvases and variable histories.\n\nAdd LVGL to your firmware build, configure the options listed in ui_requirements.h, then add_subdirectory(path/to/generated_ui) and link generated_ui. Your firmware supplies LVGL, the display/input drivers and periodic tick/timer handling. After initializing them:\n\n```c\n#include \"ui.h\"\nif (!ui_init()) { /* initialization failed */ }\n/* ui_init loads the initial screen. */\n```\n\nUse ui_get_screen(index), ui_show_screen(index), and ui_get_object(screen_index, saved_object_id). manifest.json maps original names and IDs to generated symbols. Variables are exposed in ui_variables; update them through ui_set_v_NAME to maintain bindings and history. String pointers are borrowed and expire on the next update or ui_deinit. History getters return oldest first; a configured history of zero grows until memory is exhausted. Setters report allocation failures. Interactive bindings update variables on VALUE_CHANGED. All calls must run on the LVGL thread.\n\nui_init is idempotent. ui_deinit releases generated screens, animation timers and variable storage, restoring the previous screen when available. Call it before deleting the display or deinitializing LVGL. Application-specific actions and hardware behavior should be attached by firmware after ui_init; editor-only drag settings are not exported. Re-export overwrites generated files, so keep application logic outside this directory.\n\nCLI: UICreatorCodeGen project.json output_directory (also accepts project.pb). The editor exports through File > Export C project. External image paths resolve relative to the saved project; embedded assets are preferred. Optional multi-screen project records use a screens array of {name,canvas,obj} plus activeScreen and shared variables (binding screen defaults to 0).\n";
     std::map<std::string,std::string> output={{"ui.h",h},{"ui.c",c.str()},{"ui_assets.h","#pragma once\n#include <lvgl.h>\n"+assetHeader.str()},{"ui_assets.c","#include \"ui_assets.h\"\n"+assets.str()},{"ui_requirements.h",requirementsFile.str()},{"CMakeLists.txt",cmake},{"README.md",readme},{"manifest.json",manifest.dump(2)+"\n"}};
+    if(usesPersistentSettings) {
+        const auto resources=CGeneration::PersistentSettingsSources();
+        output.insert(resources.begin(),resources.end());
+        output["README.md"]+=R"SETTINGS(
+
+## ESP-OS persistent settings
+
+Settings connections are ordinary shared typed variables. Initialize the ESP-OS
+persistent-settings module and its selected stores, call `ui_init()`, then attach
+your provider on the LVGL thread. The generated C does not link ESP-OS or perform
+filesystem/NVS work by itself. The optional C++20 ESP-OS bridge is bundled:
+
+```cpp
+#include "ui.h"
+#include "lvgl_persistent_settings_espos.hpp"
+
+static lvgl::persistent_settings::EspOsProvider settings;
+// After ESP-OS stores and LVGL are ready:
+if (!ui_init() || !ui_set_settings_provider(settings.provider(), &settings)) {
+    // Report ui_settings_error(); never save over an unreadable setting.
+}
+```
+
+The bridge header documents its ESP-OS component dependency. Include it only in
+application-owned C++20 source; `ui.c` and its public provider ABI remain C11.
+Other hosts may implement `lvgl_settings_provider_t` directly. Read callbacks
+return OK, MISSING, or ERROR. Missing settings restore authored defaults without
+saving them. A malformed value/read failure blocks writes to that key until a
+successful `ui_refresh_settings()`. Refresh preserves pending edits, reloads
+clean settings, and retries failed reads without overwriting those edits.
+Input-only connections never load a stored value. Strings returned by reads are borrowed only until
+the generated setter copies them. Date and Time values are `yyyy-mm-dd` and
+`HH:MM:SS` strings; timestamp and duration values are signed milliseconds.
+The existing variable model supports unsigned settings up to INT64_MAX.
+
+Widget edits and `ui_set_v_NAME` update memory and connected widgets immediately.
+On-edit saves occur when a text edit is accepted or loses focus, after releasing
+a slider/arc/spinbox, and on final choice/toggle changes. Debounced saves wait for
+the configured quiet interval; Manual saves require `ui_commit_settings()`.
+Load-only connections never mark a setting for saving. The provider write
+callback stages values; commit makes each affected store durable. Unchanged
+values are skipped. Failed writes or commits retain pending values for retry;
+inspect `ui_settings_pending_count()` and `ui_settings_error()`.
+`ui_commit_settings()` flushes all pending policies. Keep the provider/context
+alive until detach or `ui_deinit()`; commit pending edits before replacing it.
+All provider and UI calls run on the LVGL thread. Dispatch external setting
+changes to that thread before calling `ui_refresh_settings()`.
+Deinitialization cancels timers and discards pending edits without saving.
+)SETTINGS";
+    }
     if(!nativeHandlers.empty()) {
         std::ostringstream declarations, implementationsC, implementationsCpp;
         declarations<<"/* Authored event callbacks. Native application implementations may be C or C++. */\n#pragma once\n#include \"ui.h\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n";
@@ -1579,9 +1735,9 @@ for the original event target, and the public `ui_get_object`/variable APIs to
 work with other widgets. Child-created/changed/deleted events may have a child
 as their original target. Other handlers ignore bubbled child events.
 
-A custom Text box routes pointer, focus, key, Insert and Ready events through
+A custom Value spinner routes pointer, focus, key, Insert and Ready events through
 its native textarea, so those callbacks receive the actual input event. Built-in
-actions targeting "This widget" still act on the authored outer Text box;
+actions targeting "This widget" still act on the authored outer Value spinner;
 Value changed is emitted once by that outer control. Use `ui_get_object` when
 native code needs the authored container rather than its input textarea.
 
@@ -1610,13 +1766,22 @@ the project data is not a native-code interpreter.
     if(!advancedControls.empty()) {
         std::set<std::string> enabled;for(const auto& control:advancedControls)enabled.insert(control.second);
         std::string configuration;
-        for(const auto& gate:std::vector<std::pair<std::string,std::string>>{{"radioGroup","RADIO_GROUP"},{"checkboxButton","CHECKBOX_BUTTON"},{"labeledCheckbox","LABELED_CHECKBOX"},{"datePicker","DATE_PICKER"},{"menu","MENU"}})
+        for(const auto& gate:std::vector<std::pair<std::string,std::string>>{{"radioGroup","RADIO_GROUP"},{"checkboxButton","CHECKBOX_BUTTON"},{"labeledCheckbox","LABELED_CHECKBOX"},{"datePicker","DATE_PICKER"},{"menu","MENU"},{"clock","CLOCK"}})
             configuration+="#define UI_ADV_USE_"+gate.second+" "+(enabled.count(gate.first)?"1":"0")+"\n";
+        configuration+="#define UI_ADV_CLOCK_COMPACT_FONT "+std::string(usesCompactClockFont?"1":"0")+"\n";
         auto nativeSource=CGeneration::AdvancedControlsSource();
         const auto lvglInclude=nativeSource.find("#include <lvgl/lvgl.h>");
         if(lvglInclude!=std::string::npos)nativeSource.replace(lvglInclude,std::string("#include <lvgl/lvgl.h>").size(),"#include <lvgl.h>");
         output["ui_advanced_controls.h"]=configuration+nativeSource;
+        if(usesCompactClockFont) {
+            auto fontSource=CGeneration::ClockFontSource();
+            const auto fontInclude=fontSource.find("#include <lvgl/lvgl.h>");
+            if(fontInclude!=std::string::npos)fontSource.replace(fontInclude,std::string("#include <lvgl/lvgl.h>").size(),"#include <lvgl.h>");
+            output["ClockFont.h"]=std::move(fontSource);
+        }
         output["README.md"]+="\nNative advanced Radio Group, Checkbox, Checkbox nested in Label, Date Picker and Menu controls share the same C runtime as the editor and Protobuf/XML loader. Only controls used in this project are enabled in ui_advanced_controls.h; no C++ runtime or JSON parser is introduced. The root emits LV_EVENT_VALUE_CHANGED for user changes. Use the ui_advanced_* functions declared in ui.h to read or set selections, checked state and ISO dates, open/close the date popup, or access named internal parts. A returned date pointer belongs to the control and expires on its next date update or deletion. Programmatic setters are silent. Invalid controls, selections and out-of-range dates are rejected. The native helper header is an implementation detail; application code should include ui.h.\n";
+        if(usesClock)output["README.md"]+="\nClock displays local time immediately and refreshes every 30 seconds. It supports 12-hour time with AM/PM or 24-hour time, with an optional ISO date (YYYY-MM-DD) on a second line. Only LABEL is required for a clock-only project. Configure the device system clock and timezone using your firmware's RTC/SNTP facilities; the widget does not configure hardware or networking. Use ui_clock_set_format to change display options, ui_clock_refresh for an immediate update, or ui_clock_set_time_source with a local broken-down time callback for an application RTC. Pass NULL to restore the system time source. The callback runs on the LVGL thread and must not reenter or delete the clock. Time source contexts must outlive registration. ui_clock_get_text returns a borrowed pointer that expires on the next update or deletion. Clocks own their 30-second LVGL timer and release it when deleted; ui_deinit releases all generated clocks. Current time and timer state are not saved in project files.\n";
+        if(usesClock)output["README.md"]+="\nClocks inherit the current font by default; selecting another font in properties is preserved. Use compact font is an explicit opt-in. It includes only the clock's 16 required glyphs in a shared immutable 14px font, preserving their bitmap and kerning metrics. ClockFont.h is emitted only if at least one clock opts in; ordinary clocks add no font asset. ui_clock_set_compact_font can disable compact mode at runtime. Enabling it at runtime returns false unless a compact font was included by an authored clock.\n";
     }
     output["CMakeLists.txt"]+="\noption(UI_USE_STATIC_TEXT \"Keep authored fixed text in read-only storage\" ON)\ntarget_compile_definitions(generated_ui PRIVATE UI_USE_STATIC_TEXT=$<BOOL:${UI_USE_STATIC_TEXT}>)\n";
     output["README.md"]+="\nProject fonts are embedded automatically and shared by every widget that uses them. Export chooses C symbols; friendly font names can contain spaces or Unicode. Use ui_get_font(project_font_id) to retrieve an immutable font for application-created widgets. IDs survive renaming, and the returned font remains valid for the lifetime of the program. The source TTF/OTF, conversion settings and conversion tools are not needed on the device.\n\n";
