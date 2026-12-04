@@ -46,12 +46,13 @@ class LinuxMirrorTests(unittest.TestCase):
         self.write(self.source/'cmake/AdvancedKeyboardDependency.cmake')
         self.write(self.source/'.github/scripts/desktop.py')
         self.write(self.source/'Tools/NativeTrieGenerator/CMakeLists.txt')
+        self.write(self.source/'Tools/ClockFontBinary.cpp','standalone clock font exporter')
         self.write(self.source/'Tools/NativeTrieGenerator/bin/old-helper.exe','preserve original build')
         self.write(self.source/'Tools/CorpusWorkbench/bin/private-settings.json','preserve original settings')
         self.write(self.source/'Tools/CorpusCrawler/OpenNlp/java-home.txt','preserve original Java path')
         self.write(self.source/'3rdParty/Other/.git','gitdir: private')
         with patch.object(MODULE,'keyboard_checkout',return_value=None):MODULE.mirror(self.source,self.cache)
-        for name in ('cmake/AdvancedKeyboardDependency.cmake','.github/scripts/desktop.py','Tools/NativeTrieGenerator/CMakeLists.txt'):
+        for name in ('cmake/AdvancedKeyboardDependency.cmake','.github/scripts/desktop.py','Tools/NativeTrieGenerator/CMakeLists.txt','Tools/ClockFontBinary.cpp'):
             self.assertTrue((self.destination/name).is_file())
         self.assertFalse((self.destination/'3rdParty/Other/.git').exists())
         self.assertFalse((self.destination/'Tools/CorpusWorkbench').exists())

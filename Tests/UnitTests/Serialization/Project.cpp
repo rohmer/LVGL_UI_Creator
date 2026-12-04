@@ -507,6 +507,47 @@ TEST_CASE("Window generated parts retain explicitly authored geometry", "[window
     lv_obj_delete(restored); lv_obj_delete(window);
 }
 
+TEST_CASE("Window partial coordinate imports coexist with native style records", "[window][styles][geometry][legacy]")
+{
+    using namespace Serialization;
+    for (bool completeCoordinates : {false, true}) {
+        CAPTURE(completeCoordinates);
+        const json coordinates = completeCoordinates
+            ? json{{"x", 7}, {"y", 9}, {"width", 190}, {"height", 57}}
+            : json{{"height", 57}};
+        const json headerBase = {{"coords", coordinates}, {"nativeStyles", json::array({
+            {{"selector", 0}, {"values", {{"bg_color", 0xff123456u}, {"flex_flow", LV_FLEX_FLOW_COLUMN}}}}
+        })}};
+        const json contentBase = {{"coords", {{"height", 89}}}, {"nativeStyles", json::array({
+            {{"selector", 0}, {"values", {{"flex_grow", 2}}}}
+        })}};
+        auto* window = ObjectSerializer::DeserializeObject({
+            {"base", {{"coords", {{"x", 0}, {"y", 0}, {"width", 290}, {"height", 245}}}}},
+            {"window", {{"headerHeight", 40}, {"headerBase", headerBase}, {"contentBase", contentBase}}}});
+        REQUIRE(window != nullptr);
+        auto* header = ExtendedWidgets::WindowHeader(window);
+        auto* content = ExtendedWidgets::WindowContent(window);
+        CHECK(lv_obj_get_style_height(header, LV_PART_MAIN) == 57);
+        CHECK(lv_obj_get_style_flex_flow(header, LV_PART_MAIN) == LV_FLEX_FLOW_COLUMN);
+        CHECK(lv_color_eq(lv_obj_get_style_bg_color(header, LV_PART_MAIN), lv_color_hex(0x123456)));
+        CHECK(lv_obj_get_style_height(content, LV_PART_MAIN) == 89);
+        CHECK(lv_obj_get_style_flex_grow(content, LV_PART_MAIN) == 2);
+        const auto headerLocals = MainLocalValues(LVObject::ToJSON(header));
+        CHECK(headerLocals.at("height") == 57);
+        if (completeCoordinates) {
+            CHECK(headerLocals.at("x") == 7); CHECK(headerLocals.at("y") == 9);
+            CHECK(headerLocals.at("width") == 190);
+        }
+        const auto expected = ObjectSerializer::SerializeObject(window);
+        auto* restored = ObjectSerializer::DeserializeObject(expected);
+        REQUIRE(restored != nullptr);
+        const auto actual = ObjectSerializer::SerializeObject(restored);
+        INFO(json::diff(expected, actual).dump(2));
+        CHECK(actual == expected);
+        lv_obj_delete(restored); lv_obj_delete(window);
+    }
+}
+
 TEST_CASE("Coordinate imports and direct property edits coexist with native style records", "[styles][geometry][legacy]")
 {
     using namespace Serialization;

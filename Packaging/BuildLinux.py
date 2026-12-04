@@ -101,7 +101,7 @@ def mirror(source,base):
             dirs[:]=[name for name in dirs if name in {'3rdParty','CodeGeneration','ImgLib','Integrations','LVSerial','Runtime','UICreator','Tests','Packaging','Docs','Docker','Examples','cmake','.github','Tools'}]
         if relative==Path('Tools'):
             dirs[:]=[name for name in dirs if name in {'NativeTrieGenerator','RadixModel'}]
-            names=[name for name in names if name=='README.md']
+            names=[name for name in names if name in {'README.md','ClockFontBinary.cpp'}]
         elif relative.parts and relative.parts[0]=='Tools':
             # These are thin compatibility bridges. Retired managed projects,
             # ignored bin/obj trees and preserved user resources stay local.

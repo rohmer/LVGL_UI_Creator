@@ -26,8 +26,8 @@ namespace Serialization
         static json ToJSON(lv_obj_t* obj);
         static lv_obj_t* FromJSON(json j, lv_obj_t* widget = nullptr);
 #if LVGL_VERSION_MAJOR >= 9 || defined(LV_RUNTIME_PORTABLE)
-        // Generated compound-widget parts use native geometry as authored;
-        // their resolved coords are measurements, not new local overrides.
+        // Complete generated-part snapshots use authored native geometry;
+        // resolved measurements are not overrides. Partial imports keep coords.
         static void RestoreSnapshotGeometry(lv_obj_t* widget, const json& base);
 #endif
         static bool SetValue(lv_obj_t* obj, std::string key, int value);

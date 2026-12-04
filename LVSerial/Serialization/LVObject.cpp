@@ -180,6 +180,18 @@ namespace Serialization
     void LVObject::RestoreSnapshotGeometry(lv_obj_t* widget, const json& base)
     {
         if (!widget || !HasNativeStyleSnapshot(base)) return;
+        // Only a complete saved base contains resolved measurements. A partial
+        // imported base is a property patch: its coordinates remain explicit,
+        // even when unrelated native style records are supplied alongside them.
+        const auto& coords = ReadObject(base, "coords");
+        if (!base.contains("name") || !base.at("name").is_string() ||
+            !base.contains("flags") || !base.at("flags").is_object() ||
+            !base.contains("scroll") || !base.at("scroll").is_object()) return;
+        for (const auto* property : {"x", "y", "width", "height"})
+        {
+            const auto value = coords.find(property);
+            if (value == coords.end() || !value->is_number_integer()) return;
+        }
         static const std::pair<const char*, lv_style_prop_t> properties[] = {
             {"x", LV_STYLE_X}, {"y", LV_STYLE_Y},
             {"width", LV_STYLE_WIDTH}, {"height", LV_STYLE_HEIGHT}

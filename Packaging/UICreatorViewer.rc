@@ -2,8 +2,8 @@
 #include "ResourceIds.h"
 IDI_APP_ICON ICON "UICreator.ico"
 1 VERSIONINFO
-FILEVERSION 1,0,1,0
-PRODUCTVERSION 1,0,1,0
+FILEVERSION 1,0,2,0
+PRODUCTVERSION 1,0,2,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0
 FILEOS VOS_NT_WINDOWS32
@@ -15,11 +15,11 @@ BEGIN
   BEGIN
    VALUE "CompanyName", "PanelForge Studio contributors\0"
    VALUE "FileDescription", "PanelForge Studio Protobuf Viewer\0"
-   VALUE "FileVersion", "1.0.1\0"
+   VALUE "FileVersion", "1.0.2\0"
    VALUE "InternalName", "UICreatorViewer\0"
    VALUE "OriginalFilename", "UICreatorViewer.exe\0"
    VALUE "ProductName", "PanelForge Studio\0"
-   VALUE "ProductVersion", "1.0.1\0"
+   VALUE "ProductVersion", "1.0.2\0"
   END
  END
  BLOCK "VarFileInfo"
